@@ -153,7 +153,12 @@ func TestAListingOfIDsStopsAtItsLimit(t *testing.T) {
 		calls.Add(1)
 		page := 0
 		if token := r.URL.Query().Get("pageToken"); token != "" {
-			page, _ = strconv.Atoi(token)
+			parsed, err := strconv.Atoi(token)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			page = parsed
 		}
 		entries := make([]idEntry, pageSize)
 		for index := range entries {

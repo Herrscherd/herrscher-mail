@@ -22,7 +22,8 @@ func TestHoldsReportsOnlyAMailboxThatExists(t *testing.T) {
 	if err != nil || held {
 		t.Fatalf("Holds before the mailbox exists = %v, %v, want false and no error", held, err)
 	}
-	if err := os.Mkdir(filepath.Join(dir, name.String()), 0o700); err != nil {
+	err = os.Mkdir(filepath.Join(dir, name.String()), 0o700)
+	if err != nil {
 		t.Fatal(err)
 	}
 	held, err = testConnector("", nil).Holds(ctx, dir, name)
