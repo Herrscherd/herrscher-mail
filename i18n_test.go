@@ -1,0 +1,35 @@
+package mail
+
+import (
+	"testing"
+
+	"github.com/Herrscherd/herrscher-contracts/i18n"
+	"github.com/Herrscherd/herrscher-contracts/i18n/i18ntest"
+)
+
+func TestTheCatalogHoldsEveryKeyTheConnectorNamesInEveryLanguage(t *testing.T) {
+	i18ntest.Check(t, localeRoot{})
+	catalog, err := i18n.NewCatalog(nil, localeRoot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector := testConnector("http://unused.invalid", nil)
+	keys := []string{"mail.ls.empty", "mail.ls.truncated", "mail.labels.empty", "mail.read.subject", "mail.read.from", "mail.read.to", "mail.read.date", "mail.read.truncated"}
+	for _, spec := range connector.Operations() {
+		keys = append(keys, spec.Help)
+		for _, param := range spec.Params {
+			keys = append(keys, param.Help)
+		}
+	}
+	for _, kind := range connector.Kinds() {
+		keys = append(keys, kind.Help)
+		for _, setting := range kind.Settings {
+			keys = append(keys, setting.Help)
+		}
+	}
+	for _, key := range keys {
+		if !catalog.Has(key) {
+			t.Errorf("the catalog has no message %q", key)
+		}
+	}
+}

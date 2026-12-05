@@ -1,0 +1,138 @@
+package mail
+
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+type summary struct {
+	ID      string    `json:"id"`
+	Thread  string    `json:"thread"`
+	From    string    `json:"from"`
+	Subject string    `json:"subject"`
+	Date    time.Time `json:"date"`
+	Labels  []string  `json:"labels"`
+	Unread  bool      `json:"unread"`
+	Snippet string    `json:"snippet"`
+}
+
+type fullMessage struct {
+	summary
+
+	To        string `json:"to"`
+	Cc        string `json:"cc"`
+	Body      string `json:"body"`
+	Truncated bool   `json:"truncated"`
+}
+
+type listing struct {
+	Truncated bool `json:"truncated"`
+}
+
+const (
+	unreadLabel = "UNREAD"
+	textValue   = "Value"
+)
+
+func summarize(message Message, names map[string]string) summary {
+	return summary{
+		ID:      message.ID,
+		Thread:  message.Thread,
+		From:    message.From,
+		Subject: message.Subject,
+		Date:    message.Date,
+		Labels:  namesOf(message, names),
+		Unread:  hasLabel(message, names, unreadLabel),
+		Snippet: message.Snippet,
+	}
+}
+
+func full(message Message, names map[string]string) fullMessage {
+	return fullMessage{
+		summary:   summarize(message, names),
+		To:        message.To,
+		Cc:        message.Cc,
+		Body:      message.Body,
+		Truncated: message.Truncated,
+	}
+}
+
+func namesOf(message Message, names map[string]string) []string {
+	labels := make([]string, 0, len(message.LabelIDs))
+	for _, labelID := range message.LabelIDs {
+		if name, known := names[labelID]; known {
+			labels = append(labels, name)
+			continue
+		}
+		labels = append(labels, labelID)
+	}
+	return labels
+}
+
+func listText(view contracts.TextView) (string, error) {
+	var items []summary
+	if err := json.Unmarshal(view.Data, &items); err != nil {
+		return "", err
+	}
+	var cut listing
+	if len(view.Meta) > 0 {
+		if err := json.Unmarshal(view.Meta, &cut); err != nil {
+			return "", err
+		}
+	}
+	if len(items) == 0 {
+		return view.Text("mail.ls.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+	}
+	lines := make([]string, 0, len(items)+1)
+	for index := range items {
+		lines = append(lines, summaryLine(&items[index]))
+	}
+	if cut.Truncated {
+		lines = append(lines, view.Text("mail.ls.truncated", map[string]any{"Limit": ListMessages}))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func summaryLine(item *summary) string {
+	marker := " "
+	if item.Unread {
+		marker = "*"
+	}
+	return marker + " " + item.ID + "  " + item.Date.UTC().Format(time.RFC3339) + "  " + item.From + "  " + item.Subject
+}
+
+func readText(view contracts.TextView) (string, error) {
+	var message fullMessage
+	if err := json.Unmarshal(view.Data, &message); err != nil {
+		return "", err
+	}
+	head := []string{
+		view.Text("mail.read.subject", map[string]any{textValue: message.Subject}),
+		view.Text("mail.read.from", map[string]any{textValue: message.From}),
+		view.Text("mail.read.to", map[string]any{textValue: message.To}),
+		view.Text("mail.read.date", map[string]any{textValue: message.Date.UTC().Format(time.RFC3339)}),
+	}
+	text := strings.Join(head, "\n") + "\n\n" + message.Body
+	if message.Truncated {
+		text += "\n\n" + view.Text("mail.read.truncated", map[string]any{"Limit": maxStoredBytes})
+	}
+	return text, nil
+}
+
+func labelsText(view contracts.TextView) (string, error) {
+	var found []label
+	if err := json.Unmarshal(view.Data, &found); err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return view.Text("mail.labels.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+	}
+	lines := make([]string, 0, len(found))
+	for _, item := range found {
+		lines = append(lines, item.Name)
+	}
+	return strings.Join(lines, "\n"), nil
+}

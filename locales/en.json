@@ -1,0 +1,18 @@
+[
+  {"id": "mail.kind.gmail", "description": "Help of the kind gmail", "other": "Gmail, read only, signed in with the browser"},
+  {"id": "mail.setting.exclude", "description": "Help of the setting exclude", "other": "domains never read by an agent, comma separated, such as bank.example"},
+  {"id": "mail.op.ls", "description": "Help of the operation mail ls", "other": "list the synced messages of a mailbox, newest first"},
+  {"id": "mail.op.read", "description": "Help of the operation mail read", "other": "read one synced message of a mailbox"},
+  {"id": "mail.op.labels", "description": "Help of the operation mail labels", "other": "list the labels of a mailbox"},
+  {"id": "mail.param.mailbox", "description": "Help of the parameter mailbox", "other": "the mailbox, as mail list names it"},
+  {"id": "mail.param.label", "description": "Help of the parameter label of mail ls", "other": "only the messages with this label"},
+  {"id": "mail.param.id", "description": "Help of the parameter id of mail read", "other": "the message id, as mail ls lists it"},
+  {"id": "mail.ls.empty", "description": "Text of an empty listing", "other": "no synced message in {{.Mailbox}}"},
+  {"id": "mail.ls.truncated", "description": "Text of a listing cut at its limit", "other": "the listing stops at {{.Limit}} messages"},
+  {"id": "mail.labels.empty", "description": "Text of an empty label listing", "other": "no label in {{.Mailbox}}"},
+  {"id": "mail.read.subject", "description": "Heading of the subject of a message", "other": "Subject: {{.Value}}"},
+  {"id": "mail.read.from", "description": "Heading of the sender of a message", "other": "From: {{.Value}}"},
+  {"id": "mail.read.to", "description": "Heading of the recipients of a message", "other": "To: {{.Value}}"},
+  {"id": "mail.read.date", "description": "Heading of the date of a message", "other": "Date: {{.Value}}"},
+  {"id": "mail.read.truncated", "description": "Note under a message cut at its stored size", "other": "the message is cut at {{.Limit}} bytes"}
+]

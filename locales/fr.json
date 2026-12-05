@@ -1,0 +1,18 @@
+[
+  {"id": "mail.kind.gmail", "description": "Aide du type gmail", "other": "Gmail, en lecture seule, connexion par le navigateur"},
+  {"id": "mail.setting.exclude", "description": "Aide du réglage exclude", "other": "domaines jamais lus par un agent, séparés par des virgules, comme banque.exemple"},
+  {"id": "mail.op.ls", "description": "Aide de l'opération mail ls", "other": "lister les messages synchronisés d'une boîte, du plus récent"},
+  {"id": "mail.op.read", "description": "Aide de l'opération mail read", "other": "lire un message synchronisé d'une boîte"},
+  {"id": "mail.op.labels", "description": "Aide de l'opération mail labels", "other": "lister les libellés d'une boîte"},
+  {"id": "mail.param.mailbox", "description": "Aide du paramètre boîte", "other": "la boîte, comme la nomme mail list"},
+  {"id": "mail.param.label", "description": "Aide du paramètre label de mail ls", "other": "seulement les messages de ce libellé"},
+  {"id": "mail.param.id", "description": "Aide du paramètre id de mail read", "other": "l'identifiant du message, comme le liste mail ls"},
+  {"id": "mail.ls.empty", "description": "Texte d'une liste vide", "other": "aucun message synchronisé dans {{.Mailbox}}"},
+  {"id": "mail.ls.truncated", "description": "Texte d'une liste coupée à sa limite", "other": "la liste s'arrête à {{.Limit}} messages"},
+  {"id": "mail.labels.empty", "description": "Texte d'une liste de libellés vide", "other": "aucun libellé dans {{.Mailbox}}"},
+  {"id": "mail.read.subject", "description": "Titre de l'objet d'un message", "other": "Objet : {{.Value}}"},
+  {"id": "mail.read.from", "description": "Titre de l'expéditeur d'un message", "other": "De : {{.Value}}"},
+  {"id": "mail.read.to", "description": "Titre des destinataires d'un message", "other": "À : {{.Value}}"},
+  {"id": "mail.read.date", "description": "Titre de la date d'un message", "other": "Date : {{.Value}}"},
+  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message est coupé à {{.Limit}} octets"}
+]

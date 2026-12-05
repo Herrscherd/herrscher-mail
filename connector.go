@@ -1,0 +1,177 @@
+// Package mail is the herrscher connector for Gmail, read only and synced by the daemon.
+package mail
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	// Family is the first word of the connector's verbs.
+	Family = "mail"
+	// ListMessages is the most messages a listing returns.
+	ListMessages = 200
+	// SyncEvery is the period at which the daemon syncs each mailbox.
+	SyncEvery = 5 * time.Minute
+
+	googleAuthURL      = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleExchangeURL  = "https://oauth2.googleapis.com/token"
+	gmailReadScope     = "https://www.googleapis.com/auth/gmail.readonly"
+	googleClientID     = ""
+	googleClientSecret = ""
+
+	listDataBytes    = 4 << 20
+	messageDataBytes = 1 << 20
+	paramMailbox     = "mailbox"
+	paramLabel       = "label"
+	paramID          = "id"
+	operationLs      = "ls"
+	operationRead    = "read"
+	operationLabels  = "labels"
+	kindGmail        = "gmail"
+	settingExclude   = "exclude"
+)
+
+// Connector declares the mail connector.
+func Connector() *contracts.Connector {
+	return newConnector(googleClientID, googleClientSecret, defaultClient(), gmailAPI)
+}
+
+func newConnector(clientID, clientSecret string, client *http.Client, api string) *contracts.Connector {
+	return contracts.NewConnector(Family, kinds(clientID, clientSecret), buildFactory(client, api),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLs, Help: "mail.op.ls", Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue}},
+			MaxDataBytes: listDataBytes,
+		}, list).WithText(listText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRead, Help: "mail.op.read", Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: messageDataBytes,
+		}, read).WithText(readText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLabels, Help: "mail.op.labels", Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, labels).WithText(labelsText),
+	).WithHooks(contracts.ConnectorHooks{
+		Holds:     holds,
+		Forget:    forget,
+		Sync:      syncMailbox(client, api),
+		SyncEvery: SyncEvery,
+	})
+}
+
+func mailboxParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramMailbox, Help: "mail.param.mailbox", Role: contracts.ParamTarget, Required: true}
+}
+
+func kinds(clientID, clientSecret string) []contracts.ConnectorKind {
+	return []contracts.ConnectorKind{
+		{
+			Name: kindGmail, Help: "mail.kind.gmail", SignIn: contracts.SignInOAuth,
+			OAuth: contracts.OAuthEndpoint{
+				AuthURL:            googleAuthURL,
+				TokenURL:           googleExchangeURL,
+				ClientID:           clientID,
+				PublicClientSecret: clientSecret,
+				Scopes:             []string{gmailReadScope},
+			},
+			Settings: []contracts.ConnectorSetting{
+				{Key: settingExclude, Help: "mail.setting.exclude"},
+			},
+		},
+	}
+}
+
+func buildFactory(client *http.Client, api string) contracts.ConnectorFactory[*account] {
+	return func(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets) (*account, error) {
+		return newAccount(config, api, client)
+	}
+}
+
+func list(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	messages, err := mailbox.visible()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	names, err := mailbox.labelNames()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	wanted, filtered := call.Value(paramLabel)
+	summaries := make([]summary, 0, len(messages))
+	for index := range messages {
+		if filtered && !hasLabel(messages[index], names, wanted) {
+			continue
+		}
+		summaries = append(summaries, summarize(messages[index], names))
+	}
+	truncated := len(summaries) > ListMessages
+	if truncated {
+		summaries = summaries[:ListMessages]
+	}
+	return contracts.OperationOutput{Data: summaries, Meta: listing{Truncated: truncated}}, nil
+}
+
+func read(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	id, _ := call.Value(paramID)
+	message, err := mailbox.store.loadMessage(id)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	if mailbox.exclusions.excludes(message.From, message.To, message.Cc) {
+		return contracts.OperationOutput{}, ErrNoMessage
+	}
+	names, err := mailbox.labelNames()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: full(message, names)}, nil
+}
+
+func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, err := mailbox.store.labels()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	if found == nil {
+		found = []label{}
+	}
+	return contracts.OperationOutput{Data: found}, nil
+}
+
+func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {
+	_, err := os.Stat(filepath.Join(dir, instance.String()))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func forget(_ context.Context, config contracts.ConnectorConfig) error {
+	if config.Dir == "" {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
+}
+
+func syncMailbox(client *http.Client, api string) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
+		mailbox, err := newAccount(config, api, client)
+		if err != nil {
+			return err
+		}
+		secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
+		if err != nil {
+			return err
+		}
+		return mailbox.sync(ctx, secret.Reveal())
+	}
+}
