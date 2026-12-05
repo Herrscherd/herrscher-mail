@@ -37,6 +37,7 @@ const (
 	kindGmail        = "gmail"
 	settingExclude   = "exclude"
 	settingClientID  = "client_id"
+	keyUnavailable   = "mail.error.unavailable"
 )
 
 // Connector declares the mail connector.
@@ -65,12 +66,12 @@ func newConnector(client *http.Client, api string) *contracts.Connector {
 			Name: operationDraft, Help: "mail.op.draft", Effect: contracts.EffectAdmin,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: messageDataBytes,
-		}, unavailable).WithText(unavailableText),
+		}, unavailable),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationSend, Help: "mail.op.send", Effect: contracts.EffectAdmin,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: messageDataBytes,
-		}, unavailable).WithText(unavailableText),
+		}, unavailable),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    forget,
@@ -158,12 +159,22 @@ func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (con
 	return contracts.OperationOutput{Data: found}, nil
 }
 
-func unavailable(_ context.Context, _ *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	return contracts.OperationOutput{}, nil
+type unavailableError struct{}
+
+func (unavailableError) Error() string {
+	return "not available yet: no message was drafted or sent"
 }
 
-func unavailableText(view contracts.TextView) (string, error) {
-	return view.Text("mail.op.unavailable", nil), nil
+func (unavailableError) MessageKey() string {
+	return keyUnavailable
+}
+
+func (unavailableError) MessageParams() map[string]any {
+	return nil
+}
+
+func unavailable(_ context.Context, _ *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	return contracts.OperationOutput{}, unavailableError{}
 }
 
 func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {

@@ -8,6 +8,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
+	"github.com/Herrscherd/herrscher-contracts/i18n"
 )
 
 type tokenSecrets struct {
@@ -80,5 +81,26 @@ func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
 	scopes := kinds[0].OAuth.Scopes
 	if len(scopes) != 1 || scopes[0] != gmailReadScope {
 		t.Errorf("scopes = %v, want only %s", scopes, gmailReadScope)
+	}
+}
+
+func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
+	_, instance, _, config := testMailbox(t)
+	catalog, err := i18n.NewCatalog(nil, localeRoot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{operationDraft, operationSend} {
+		output, err := instance.Run(context.Background(), name, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
+		var keyed interface{ MessageKey() string }
+		if !errors.As(err, &keyed) {
+			t.Fatalf("%s = %+v, %v, want an error carrying a message key", name, output, err)
+		}
+		if keyed.MessageKey() != keyUnavailable {
+			t.Errorf("%s has message key %q, want %q", name, keyed.MessageKey(), keyUnavailable)
+		}
+		if !catalog.Has(keyed.MessageKey()) {
+			t.Errorf("the catalog has no message %q", keyed.MessageKey())
+		}
 	}
 }

@@ -14,7 +14,7 @@ func TestTheCatalogHoldsEveryKeyTheConnectorNamesInEveryLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	connector := testConnector("http://unused.invalid", nil)
-	keys := []string{"mail.ls.empty", "mail.ls.truncated", "mail.labels.empty", "mail.read.subject", "mail.read.from", "mail.read.to", "mail.read.date", "mail.read.truncated"}
+	keys := []string{"mail.ls.empty", "mail.ls.truncated", "mail.labels.empty", "mail.read.subject", "mail.read.from", "mail.read.to", "mail.read.date", "mail.read.truncated", keyUnavailable}
 	for _, spec := range connector.Operations() {
 		keys = append(keys, spec.Help)
 		for _, param := range spec.Params {

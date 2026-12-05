@@ -7,7 +7,7 @@
   {"id": "mail.op.labels", "description": "Help of the operation mail labels", "other": "list the labels of a mailbox"},
   {"id": "mail.op.draft", "description": "Help of the operation mail draft", "other": "draft a message in a mailbox (not available yet)"},
   {"id": "mail.op.send", "description": "Help of the operation mail send", "other": "send a message from a mailbox (not available yet)"},
-  {"id": "mail.op.unavailable", "description": "Text of a draft or send request, refused for now", "other": "not available yet: no message was drafted or sent"},
+  {"id": "mail.error.unavailable", "description": "Error of a draft or send request, refused for now", "other": "not available yet: no message was drafted or sent"},
   {"id": "mail.param.mailbox", "description": "Help of the parameter mailbox", "other": "the mailbox, as mail list names it"},
   {"id": "mail.param.label", "description": "Help of the parameter label of mail ls", "other": "only the messages with this label"},
   {"id": "mail.param.id", "description": "Help of the parameter id of mail read", "other": "the message id, as mail ls lists it"},
