@@ -1,5 +1,6 @@
 [
   {"id": "mail.kind.gmail", "description": "Aide du type gmail", "other": "Gmail, en lecture seule, connexion par le navigateur"},
+  {"id": "mail.setting.client_id", "description": "Aide du réglage client_id", "other": "identifiant client OAuth de votre application Google, obligatoire, non secret, comme 1234-abc.apps.googleusercontent.com"},
   {"id": "mail.setting.exclude", "description": "Aide du réglage exclude", "other": "domaines jamais lus par un agent, séparés par des virgules, comme banque.exemple"},
   {"id": "mail.op.ls", "description": "Aide de l'opération mail ls", "other": "lister les messages synchronisés d'une boîte, du plus récent"},
   {"id": "mail.op.read", "description": "Aide de l'opération mail read", "other": "lire un message synchronisé d'une boîte"},

@@ -2,6 +2,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/Herrscherd/herrscher-contracts v0.58.1-0.20261205152848-bbc00034f3ab h1:xzm7GlBm2IonGack8maewjhQzwjgc0vwNanN6YK/CCc=
 github.com/Herrscherd/herrscher-contracts v0.58.1-0.20261205152848-bbc00034f3ab/go.mod h1:9xVou24S7ZDfgr6bRRzXmd7Du4yJyY3duEoBGIeu2D8=
+github.com/Herrscherd/herrscher-contracts v0.58.1-0.20261205164151-6e75e1084d31 h1:YMoQzG5jGnxDuk9UVAvMsc10r9JZ+8QsgNAsMalj1rg=
+github.com/Herrscherd/herrscher-contracts v0.58.1-0.20261205164151-6e75e1084d31/go.mod h1:9xVou24S7ZDfgr6bRRzXmd7Du4yJyY3duEoBGIeu2D8=
 github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
 github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
 github.com/buger/jsonparser v1.1.1 h1:2PnMjfWD7wBILjqQbt530v576A/cAbQvEW9gGIpYMUs=

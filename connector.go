@@ -20,11 +20,9 @@ const (
 	// SyncEvery is the period at which the daemon syncs each mailbox.
 	SyncEvery = 5 * time.Minute
 
-	googleAuthURL      = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleExchangeURL  = "https://oauth2.googleapis.com/token"
-	gmailReadScope     = "https://www.googleapis.com/auth/gmail.readonly"
-	googleClientID     = ""
-	googleClientSecret = ""
+	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleExchangeURL = "https://oauth2.googleapis.com/token"
+	gmailReadScope    = "https://www.googleapis.com/auth/gmail.readonly"
 
 	listDataBytes    = 4 << 20
 	messageDataBytes = 1 << 20
@@ -38,15 +36,16 @@ const (
 	operationSend    = "send"
 	kindGmail        = "gmail"
 	settingExclude   = "exclude"
+	settingClientID  = "client_id"
 )
 
 // Connector declares the mail connector.
 func Connector() *contracts.Connector {
-	return newConnector(googleClientID, googleClientSecret, defaultClient(), gmailAPI)
+	return newConnector(defaultClient(), gmailAPI)
 }
 
-func newConnector(clientID, clientSecret string, client *http.Client, api string) *contracts.Connector {
-	return contracts.NewConnector(Family, kinds(clientID, clientSecret), buildFactory(client, api),
+func newConnector(client *http.Client, api string) *contracts.Connector {
+	return contracts.NewConnector(Family, kinds(), buildFactory(client, api),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue}},
@@ -84,18 +83,18 @@ func mailboxParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramMailbox, Help: "mail.param.mailbox", Role: contracts.ParamTarget, Required: true}
 }
 
-func kinds(clientID, clientSecret string) []contracts.ConnectorKind {
+func kinds() []contracts.ConnectorKind {
 	return []contracts.ConnectorKind{
 		{
 			Name: kindGmail, Help: "mail.kind.gmail", SignIn: contracts.SignInOAuth,
 			OAuth: contracts.OAuthEndpoint{
-				AuthURL:            googleAuthURL,
-				TokenURL:           googleExchangeURL,
-				ClientID:           clientID,
-				PublicClientSecret: clientSecret,
-				Scopes:             []string{gmailReadScope},
+				AuthURL:         googleAuthURL,
+				TokenURL:        googleExchangeURL,
+				ClientIDSetting: settingClientID,
+				Scopes:          []string{gmailReadScope},
 			},
 			Settings: []contracts.ConnectorSetting{
+				{Key: settingClientID, Help: "mail.setting.client_id", Required: true},
 				{Key: settingExclude, Help: "mail.setting.exclude"},
 			},
 		},

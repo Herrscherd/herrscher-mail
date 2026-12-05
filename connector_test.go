@@ -10,8 +10,6 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
 )
 
-const testClientID = "test-client"
-
 type tokenSecrets struct {
 	token string
 }
@@ -37,7 +35,7 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(testClientID, "test-secret", client, api)
+	return newConnector(client, api)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
@@ -72,9 +70,12 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 }
 
 func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
-	kinds := kinds(testClientID, "test-secret")
+	kinds := kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGmail {
 		t.Fatalf("kinds = %+v, want only gmail", kinds)
+	}
+	if kinds[0].OAuth.ClientIDSetting != settingClientID || kinds[0].OAuth.ClientID != "" {
+		t.Errorf("client id = %q with setting %q, want no built in value and the setting %s", kinds[0].OAuth.ClientID, kinds[0].OAuth.ClientIDSetting, settingClientID)
 	}
 	scopes := kinds[0].OAuth.Scopes
 	if len(scopes) != 1 || scopes[0] != gmailReadScope {
