@@ -16,8 +16,10 @@ const (
 	storeDirMode     = 0o700
 	messagesDir      = "messages"
 	labelsFile       = "labels.json"
+	indexFile        = "index.json"
 	maxStoredBytes   = 64 << 10
 	maxSnippetBytes  = 512
+	maxFieldBytes    = 1 << 10
 	maxStoredMessage = 500
 )
 
@@ -35,6 +37,8 @@ type Message struct {
 	ID        string    `json:"id"`
 	Thread    string    `json:"thread"`
 	From      string    `json:"from"`
+	Sender    string    `json:"sender"`
+	ReplyTo   string    `json:"reply_to"`
 	To        string    `json:"to"`
 	Cc        string    `json:"cc"`
 	Subject   string    `json:"subject"`
@@ -45,11 +49,36 @@ type Message struct {
 	Truncated bool      `json:"truncated"`
 }
 
+func (m Message) addresses() []string {
+	return []string{m.From, m.Sender, m.ReplyTo, m.To, m.Cc}
+}
+
+func (m Message) bounded() Message {
+	cut := false
+	for _, field := range []*string{&m.From, &m.Sender, &m.ReplyTo, &m.To, &m.Cc, &m.Subject} {
+		*field, cut = clip(*field, maxFieldBytes)
+		m.Truncated = m.Truncated || cut
+	}
+	m.Snippet, cut = clip(m.Snippet, maxSnippetBytes)
+	m.Truncated = m.Truncated || cut
+	m.Body, cut = clip(m.Body, maxStoredBytes)
+	m.Truncated = m.Truncated || cut
+	return m
+}
+
+func (m Message) indexed() Message {
+	m.Body = ""
+	return m
+}
+
 type store struct {
 	root string
 }
 
 func (s store) ensure() error {
+	if _, err := os.Stat(s.root); err != nil {
+		return err
+	}
 	return os.MkdirAll(filepath.Join(s.root, messagesDir), storeDirMode)
 }
 
@@ -112,6 +141,27 @@ func (s store) loadMessage(identifier string) (Message, error) {
 }
 
 func (s store) messages() ([]Message, error) {
+	var indexed []Message
+	err := s.loadJSON(indexFile, &indexed)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return indexed, err
+}
+
+func (s store) writeIndex() error {
+	stored, err := s.scan()
+	if err != nil {
+		return err
+	}
+	indexed := make([]Message, 0, len(stored))
+	for index := range stored {
+		indexed = append(indexed, stored[index].indexed())
+	}
+	return s.saveJSON(indexFile, indexed)
+}
+
+func (s store) scan() ([]Message, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root, messagesDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -142,7 +192,7 @@ func (s store) remove(identifier string) error {
 }
 
 func (s store) keepNewest(limit int) error {
-	messages, err := s.messages()
+	messages, err := s.scan()
 	if err != nil {
 		return err
 	}

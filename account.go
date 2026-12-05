@@ -2,7 +2,9 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -14,6 +16,7 @@ import (
 const (
 	refreshPerSync = 100
 	fetchPerSync   = 100
+	maxScanPerSync = 1000
 	httpTimeout    = 60 * time.Second
 )
 
@@ -73,13 +76,16 @@ func (a *account) labelNames() (map[string]string, error) {
 
 func (a *account) sync(ctx context.Context, token string) error {
 	if err := a.store.ensure(); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
 	}
-	client := gmailClient{base: a.api, http: a.http, token: token}
+	client := gmailClient{base: a.api, http: a.http, token: token, backoff: defaultBackoff}
 	if err := a.syncLabels(ctx, client); err != nil {
 		return err
 	}
-	identifiers, err := client.messageIDs(ctx, maxStoredMessage)
+	identifiers, err := client.messageIDs(ctx, maxScanPerSync)
 	if err != nil {
 		return err
 	}
@@ -89,7 +95,10 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err := a.dropExcluded(); err != nil {
 		return err
 	}
-	return a.store.keepNewest(maxStoredMessage)
+	if err := a.store.keepNewest(maxStoredMessage); err != nil {
+		return err
+	}
+	return a.store.writeIndex()
 }
 
 func (a *account) syncLabels(ctx context.Context, client gmailClient) error {
@@ -120,9 +129,12 @@ func (a *account) fetch(ctx context.Context, client gmailClient, identifiers []s
 		if fetched == fetchPerSync {
 			break
 		}
-		fetched++
-		if err := a.fetchNew(ctx, client, identifier); err != nil {
+		stored, err := a.fetchNew(ctx, client, identifier)
+		if err != nil {
 			return err
+		}
+		if stored {
+			fetched++
 		}
 	}
 	return nil
@@ -153,23 +165,26 @@ func (a *account) refreshLabels(ctx context.Context, client gmailClient, identif
 	return a.store.saveMessage(stored)
 }
 
-func (a *account) fetchNew(ctx context.Context, client gmailClient, identifier string) error {
+func (a *account) fetchNew(ctx context.Context, client gmailClient, identifier string) (bool, error) {
 	metadata, err := client.metadata(ctx, identifier)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if a.exclusions.excludes(metadata.headerValue(headerFrom), metadata.headerValue(headerTo), metadata.headerValue(headerCc)) {
-		return nil
+	if a.exclusions.excludes(metadata.addresses()...) {
+		return false, nil
 	}
 	full, err := client.full(ctx, identifier)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return a.store.saveMessage(newMessage(full))
+	if err := a.store.saveMessage(newMessage(full)); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (a *account) dropExcluded() error {
-	messages, err := a.store.messages()
+	messages, err := a.store.scan()
 	if err != nil {
 		return err
 	}
@@ -184,21 +199,20 @@ func (a *account) dropExcluded() error {
 }
 
 func newMessage(raw rawMessage) Message {
-	body, truncated := clip(raw.plainText(), maxStoredBytes)
-	snippet, _ := clip(raw.Snippet, maxSnippetBytes)
 	return Message{
-		ID:        raw.ID,
-		Thread:    raw.ThreadID,
-		From:      raw.headerValue(headerFrom),
-		To:        raw.headerValue(headerTo),
-		Cc:        raw.headerValue(headerCc),
-		Subject:   raw.headerValue(headerSubject),
-		Date:      raw.date(),
-		LabelIDs:  raw.LabelIDs,
-		Snippet:   snippet,
-		Body:      body,
-		Truncated: truncated,
-	}
+		ID:       raw.ID,
+		Thread:   raw.ThreadID,
+		From:     raw.headerValue(headerFrom),
+		Sender:   raw.headerValue(headerSender),
+		ReplyTo:  raw.headerValue(headerReplyTo),
+		To:       raw.headerValue(headerTo),
+		Cc:       raw.headerValue(headerCc),
+		Subject:  raw.headerValue(headerSubject),
+		Date:     raw.date(),
+		LabelIDs: raw.LabelIDs,
+		Snippet:  raw.Snippet,
+		Body:     raw.plainText(),
+	}.bounded()
 }
 
 func hasLabel(message Message, names map[string]string, wanted string) bool {

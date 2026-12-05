@@ -117,7 +117,7 @@ func readText(view contracts.TextView) (string, error) {
 	}
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
 	if message.Truncated {
-		text += "\n\n" + view.Text("mail.read.truncated", map[string]any{"Limit": maxStoredBytes})
+		text += "\n\n" + view.Text("mail.read.truncated", nil)
 	}
 	return text, nil
 }

@@ -17,7 +17,12 @@ const (
 	gmailAPI         = "https://gmail.googleapis.com/gmail/v1/users/me"
 	pageSize         = 100
 	maxResponseBytes = 8 << 20
+	maxAttempts      = 4
+	defaultBackoff   = time.Second
+	maxBackoff       = 30 * time.Second
 	headerFrom       = "From"
+	headerSender     = "Sender"
+	headerReplyTo    = "Reply-To"
 	headerTo         = "To"
 	headerCc         = "Cc"
 	headerSubject    = "Subject"
@@ -29,6 +34,8 @@ var (
 	ErrSignInExpired = errors.New("the Gmail sign in of this account expired: sign in again")
 	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
 	ErrResponseTooLarge = errors.New("the answer of Gmail is larger than the connector reads")
+
+	metadataHeaders = []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerSubject, headerDate}
 )
 
 type apiError struct {
@@ -40,9 +47,10 @@ func (e *apiError) Error() string {
 }
 
 type gmailClient struct {
-	base  string
-	http  *http.Client
-	token string
+	base    string
+	http    *http.Client
+	token   string
+	backoff time.Duration
 }
 
 type label struct {
@@ -123,7 +131,7 @@ func (c gmailClient) messageIDs(ctx context.Context, limit int) ([]string, error
 
 func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessage, error) {
 	query := url.Values{"format": {"metadata"}}
-	for _, name := range []string{headerFrom, headerTo, headerCc, headerSubject, headerDate} {
+	for _, name := range metadataHeaders {
 		query.Add("metadataHeaders", name)
 	}
 	var message rawMessage
@@ -137,44 +145,94 @@ func (c gmailClient) full(ctx context.Context, identifier string) (rawMessage, e
 	return message, err
 }
 
-func (c gmailClient) get(ctx context.Context, path string, query url.Values, into any) (err error) {
+func (c gmailClient) get(ctx context.Context, path string, query url.Values, into any) error {
 	target := c.base + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
+	for attempt := 1; ; attempt++ {
+		retryAfter, retryable, err := c.once(ctx, target, into)
+		if !retryable || attempt == maxAttempts {
+			return err
+		}
+		if err := pause(ctx, c.delay(attempt, retryAfter)); err != nil {
+			return err
+		}
+	}
+}
+
+func (c gmailClient) once(ctx context.Context, target string, into any) (retryAfter time.Duration, retryable bool, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	defer func() { err = errors.Join(err, response.Body.Close()) }()
 	if response.StatusCode == http.StatusUnauthorized {
-		return ErrSignInExpired
+		return 0, false, ErrSignInExpired
+	}
+	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+		return retryAfterOf(response), true, &apiError{code: response.StatusCode}
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return &apiError{code: response.StatusCode}
+		return 0, false, &apiError{code: response.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return err
+		return 0, false, err
 	}
 	if len(raw) > maxResponseBytes {
-		return ErrResponseTooLarge
+		return 0, false, ErrResponseTooLarge
 	}
-	return json.Unmarshal(raw, into)
+	return 0, false, json.Unmarshal(raw, into)
+}
+
+func retryAfterOf(response *http.Response) time.Duration {
+	seconds, err := strconv.Atoi(response.Header.Get("Retry-After"))
+	if err != nil || seconds < 0 {
+		return 0
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func (c gmailClient) delay(attempt int, retryAfter time.Duration) time.Duration {
+	wait := c.backoff << (attempt - 1)
+	if retryAfter > wait {
+		wait = retryAfter
+	}
+	return min(wait, maxBackoff)
+}
+
+func pause(ctx context.Context, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 func (m rawMessage) headerValue(name string) string {
+	var values []string
 	for _, item := range m.Payload.Headers {
 		if strings.EqualFold(item.Name, name) {
-			return item.Value
+			values = append(values, item.Value)
 		}
 	}
-	return ""
+	return strings.Join(values, ", ")
+}
+
+func (m rawMessage) addresses() []string {
+	return []string{
+		m.headerValue(headerFrom), m.headerValue(headerSender), m.headerValue(headerReplyTo),
+		m.headerValue(headerTo), m.headerValue(headerCc),
+	}
 }
 
 func (m rawMessage) date() time.Time {

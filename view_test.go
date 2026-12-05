@@ -68,7 +68,7 @@ func TestAMessageReadsItsHeadersThenItsBody(t *testing.T) {
 	if !strings.HasPrefix(text, "mail.read.subject map[Value:Colis]\nmail.read.from map[Value:a@shop.example]\nmail.read.to map[Value:me@example.test]\nmail.read.date map[Value:2026-01-02T03:04:05Z]\n\nBonjour") {
 		t.Fatalf("message = %q", text)
 	}
-	if !strings.HasSuffix(text, fmt.Sprintf("mail.read.truncated map[Limit:%d]", maxStoredBytes)) {
+	if !strings.HasSuffix(text, "mail.read.truncated map[]") {
 		t.Fatalf("a truncated message does not say so: %q", text)
 	}
 }

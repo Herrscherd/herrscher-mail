@@ -44,6 +44,9 @@ func TestKeepNewestDropsTheOldestBeyondTheLimit(t *testing.T) {
 	if err := s.keepNewest(3); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.writeIndex(); err != nil {
+		t.Fatal(err)
+	}
 	kept, err := s.messages()
 	if err != nil {
 		t.Fatal(err)

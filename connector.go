@@ -34,6 +34,8 @@ const (
 	operationLs      = "ls"
 	operationRead    = "read"
 	operationLabels  = "labels"
+	operationDraft   = "draft"
+	operationSend    = "send"
 	kindGmail        = "gmail"
 	settingExclude   = "exclude"
 )
@@ -60,6 +62,16 @@ func newConnector(clientID, clientSecret string, client *http.Client, api string
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationDraft, Help: "mail.op.draft", Effect: contracts.EffectAdmin,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: messageDataBytes,
+		}, unavailable).WithText(unavailableText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSend, Help: "mail.op.send", Effect: contracts.EffectAdmin,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: messageDataBytes,
+		}, unavailable).WithText(unavailableText),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    forget,
@@ -126,7 +138,7 @@ func read(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if mailbox.exclusions.excludes(message.From, message.To, message.Cc) {
+	if mailbox.exclusions.excludesMessage(message) {
 		return contracts.OperationOutput{}, ErrNoMessage
 	}
 	names, err := mailbox.labelNames()
@@ -145,6 +157,14 @@ func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (con
 		found = []label{}
 	}
 	return contracts.OperationOutput{Data: found}, nil
+}
+
+func unavailable(_ context.Context, _ *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	return contracts.OperationOutput{}, nil
+}
+
+func unavailableText(view contracts.TextView) (string, error) {
+	return view.Text("mail.op.unavailable", nil), nil
 }
 
 func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {

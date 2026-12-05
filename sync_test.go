@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -137,6 +138,9 @@ func syncedMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance,
 		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
 	}
+	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
@@ -250,6 +254,9 @@ func TestAListingCutAtItsLimitSaysSo(t *testing.T) {
 		if err := stored.saveMessage(Message{ID: id, From: "a@shop.example", Date: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := stored.writeIndex(); err != nil {
+		t.Fatal(err)
 	}
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
 	if err != nil {

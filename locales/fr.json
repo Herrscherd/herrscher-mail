@@ -4,6 +4,9 @@
   {"id": "mail.op.ls", "description": "Aide de l'opération mail ls", "other": "lister les messages synchronisés d'une boîte, du plus récent"},
   {"id": "mail.op.read", "description": "Aide de l'opération mail read", "other": "lire un message synchronisé d'une boîte"},
   {"id": "mail.op.labels", "description": "Aide de l'opération mail labels", "other": "lister les libellés d'une boîte"},
+  {"id": "mail.op.draft", "description": "Aide de l'opération mail draft", "other": "rédiger un message dans une boîte (pas encore disponible)"},
+  {"id": "mail.op.send", "description": "Aide de l'opération mail send", "other": "envoyer un message depuis une boîte (pas encore disponible)"},
+  {"id": "mail.op.unavailable", "description": "Texte d'une demande de rédaction ou d'envoi, refusée pour l'instant", "other": "pas encore disponible : aucun message n'a été rédigé ni envoyé"},
   {"id": "mail.param.mailbox", "description": "Aide du paramètre boîte", "other": "la boîte, comme la nomme mail list"},
   {"id": "mail.param.label", "description": "Aide du paramètre label de mail ls", "other": "seulement les messages de ce libellé"},
   {"id": "mail.param.id", "description": "Aide du paramètre id de mail read", "other": "l'identifiant du message, comme le liste mail ls"},
@@ -14,5 +17,5 @@
   {"id": "mail.read.from", "description": "Titre de l'expéditeur d'un message", "other": "De : {{.Value}}"},
   {"id": "mail.read.to", "description": "Titre des destinataires d'un message", "other": "À : {{.Value}}"},
   {"id": "mail.read.date", "description": "Titre de la date d'un message", "other": "Date : {{.Value}}"},
-  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message est coupé à {{.Limit}} octets"}
+  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message a été coupé à sa taille stockée"}
 ]

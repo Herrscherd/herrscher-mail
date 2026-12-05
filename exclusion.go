@@ -51,7 +51,7 @@ func (e exclusions) excludes(headers ...string) bool {
 }
 
 func (e exclusions) excludesMessage(message Message) bool {
-	return e.excludes(message.From, message.To, message.Cc)
+	return e.excludes(message.addresses()...)
 }
 
 func (e exclusions) matches(domain string) bool {

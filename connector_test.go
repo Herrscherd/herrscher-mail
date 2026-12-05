@@ -44,22 +44,30 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 	connectortest.CheckConnectorDeclarations(t, testConnector("http://unused.invalid", http.DefaultClient))
 }
 
-func TestTheConnectorOnlyReadsAndDeclaresNoWriteOperation(t *testing.T) {
+func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T) {
 	connector := testConnector("http://unused.invalid", http.DefaultClient)
-	names := make(map[string]bool)
+	effects := make(map[string]contracts.Effect)
 	for _, spec := range connector.Operations() {
-		names[spec.Name] = true
-		if spec.Effect != contracts.EffectRead {
-			t.Errorf("operation %s has effect %v, want read", spec.Name, spec.Effect)
+		effects[spec.Name] = spec.Effect
+	}
+	wantEffects := map[string]contracts.Effect{
+		operationLs:     contracts.EffectRead,
+		operationRead:   contracts.EffectRead,
+		operationLabels: contracts.EffectRead,
+		operationDraft:  contracts.EffectAdmin,
+		operationSend:   contracts.EffectAdmin,
+	}
+	for name, want := range wantEffects {
+		got, declared := effects[name]
+		if !declared {
+			t.Errorf("operation %s is not declared", name)
+		}
+		if got != want {
+			t.Errorf("operation %s has effect %v, want %v", name, got, want)
 		}
 	}
-	for _, want := range []string{operationLs, operationRead, operationLabels} {
-		if !names[want] {
-			t.Errorf("operation %s is not declared", want)
-		}
-	}
-	if len(names) != 3 {
-		t.Errorf("declared operations = %v, want exactly ls, read and labels", names)
+	if len(effects) != len(wantEffects) {
+		t.Errorf("declared operations = %v, want exactly %d", effects, len(wantEffects))
 	}
 }
 
