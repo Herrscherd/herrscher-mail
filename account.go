@@ -114,16 +114,33 @@ func (a *account) fetch(ctx context.Context, client gmailClient, identifiers []s
 	if err != nil {
 		return err
 	}
-	fetched, refreshed := 0, 0
+	if err := a.refreshKnown(ctx, client, identifiers, known); err != nil {
+		return err
+	}
+	return a.fetchUnknown(ctx, client, identifiers, known)
+}
+
+func (a *account) refreshKnown(ctx context.Context, client gmailClient, identifiers []string, known map[string]bool) error {
+	refreshed := 0
+	for _, identifier := range identifiers {
+		if !known[identifier] {
+			continue
+		}
+		if refreshed == refreshPerSync {
+			break
+		}
+		refreshed++
+		if err := a.refreshLabels(ctx, client, identifier); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *account) fetchUnknown(ctx context.Context, client gmailClient, identifiers []string, known map[string]bool) error {
+	fetched := 0
 	for _, identifier := range identifiers {
 		if known[identifier] {
-			if refreshed == refreshPerSync {
-				continue
-			}
-			refreshed++
-			if err := a.refreshLabels(ctx, client, identifier); err != nil {
-				return err
-			}
 			continue
 		}
 		if fetched == fetchPerSync {

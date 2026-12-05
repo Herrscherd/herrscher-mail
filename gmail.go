@@ -34,9 +34,11 @@ var (
 	ErrSignInExpired = errors.New("the Gmail sign in of this account expired: sign in again")
 	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
 	ErrResponseTooLarge = errors.New("the answer of Gmail is larger than the connector reads")
-
-	metadataHeaders = []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerSubject, headerDate}
 )
+
+func metadataHeaders() []string {
+	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerSubject, headerDate}
+}
 
 type apiError struct {
 	code int
@@ -131,7 +133,7 @@ func (c gmailClient) messageIDs(ctx context.Context, limit int) ([]string, error
 
 func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessage, error) {
 	query := url.Values{"format": {"metadata"}}
-	for _, name := range metadataHeaders {
+	for _, name := range metadataHeaders() {
 		query.Add("metadataHeaders", name)
 	}
 	var message rawMessage
@@ -161,7 +163,7 @@ func (c gmailClient) get(ctx context.Context, path string, query url.Values, int
 	}
 }
 
-func (c gmailClient) once(ctx context.Context, target string, into any) (retryAfter time.Duration, retryable bool, err error) {
+func (c gmailClient) once(ctx context.Context, target string, into any) (time.Duration, bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
 		return 0, false, err
@@ -171,14 +173,17 @@ func (c gmailClient) once(ctx context.Context, target string, into any) (retryAf
 	if err != nil {
 		return 0, false, err
 	}
-	defer func() { err = errors.Join(err, response.Body.Close()) }()
-	if response.StatusCode == http.StatusUnauthorized {
+	retryAfter, retryable, err := answer(response, into)
+	return retryAfter, retryable, errors.Join(err, response.Body.Close())
+}
+
+func answer(response *http.Response, into any) (time.Duration, bool, error) {
+	switch {
+	case response.StatusCode == http.StatusUnauthorized:
 		return 0, false, ErrSignInExpired
-	}
-	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError:
 		return retryAfterOf(response), true, &apiError{code: response.StatusCode}
-	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
 		return 0, false, &apiError{code: response.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))

@@ -54,7 +54,7 @@ func (m Message) addresses() []string {
 }
 
 func (m Message) bounded() Message {
-	cut := false
+	var cut bool
 	for _, field := range []*string{&m.From, &m.Sender, &m.ReplyTo, &m.To, &m.Cc, &m.Subject} {
 		*field, cut = clip(*field, maxFieldBytes)
 		m.Truncated = m.Truncated || cut
