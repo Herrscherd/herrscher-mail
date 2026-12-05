@@ -61,6 +61,13 @@ func TestKeepNewestDropsTheOldestBeyondTheLimit(t *testing.T) {
 	}
 }
 
+func TestClipOfATextStartingInsideARuneCutsItToNothing(t *testing.T) {
+	cut, truncated := clip("\x80\x80\x80", 1)
+	if cut != "" || !truncated {
+		t.Fatalf("clip = %q, %v, want nothing and truncated", cut, truncated)
+	}
+}
+
 func TestClipNeverSplitsAUTF8Rune(t *testing.T) {
 	cut, truncated := clip("ééé", 3)
 	if cut != "é" || !truncated {

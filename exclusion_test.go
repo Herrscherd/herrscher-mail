@@ -38,6 +38,12 @@ func TestAnExcludedDomainThatIsNotADomainIsRefused(t *testing.T) {
 	}
 }
 
+func TestADomainOfAnAddressWithoutALocalPartIsWhatFollowsTheAt(t *testing.T) {
+	if got := domainOf("@bank.example"); got != "bank.example" {
+		t.Fatalf("domainOf = %q, want bank.example", got)
+	}
+}
+
 func TestAnEmptyExclusionSettingExcludesNothing(t *testing.T) {
 	excluded, err := parseExclusions("  ")
 	if err != nil || excluded.excludes("x@bank.example") {
