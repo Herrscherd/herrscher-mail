@@ -36,7 +36,10 @@ func TestAThrottledGmailIsRetriedThenAnswers(t *testing.T) {
 func TestAPersistentServerErrorStopsAfterTheAttemptBound(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls.Add(1)
+		if calls.Add(1) > maxAttempts {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)

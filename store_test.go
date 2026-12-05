@@ -78,3 +78,26 @@ func TestClipNeverSplitsAUTF8Rune(t *testing.T) {
 		t.Fatalf("clip of a text at its limit = %q, %v", whole, truncated)
 	}
 }
+
+func TestMessagesAreReadFromTheIndexNotFromTheMessageFiles(t *testing.T) {
+	s := store{root: t.TempDir()}
+	if err := s.ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveMessage(Message{ID: "0a1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.writeIndex(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveMessage(Message{ID: "0b2"}); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := s.messages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != "0a1" {
+		t.Fatalf("messages = %+v, want only the indexed message 0a1", listed)
+	}
+}
