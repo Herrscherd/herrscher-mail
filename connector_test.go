@@ -1,0 +1,106 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connectortest"
+	"github.com/Herrscherd/herrscher-contracts/i18n"
+)
+
+type tokenSecrets struct {
+	token string
+}
+
+func (s tokenSecrets) Secret(_ context.Context, key string) (contracts.ConnectorSecret, error) {
+	if key != contracts.ConnectorAccessToken {
+		return contracts.ConnectorSecret{}, contracts.ErrConnectorSecretMissing
+	}
+	return contracts.NewConnectorSecret(s.token)
+}
+
+func (tokenSecrets) Replace(context.Context, string, contracts.ConnectorSecret) error {
+	return errors.New("the mail connector replaces no secret")
+}
+
+func mustName(t *testing.T, raw string) contracts.ConnectorName {
+	t.Helper()
+	name, err := contracts.ParseConnectorName(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func testConnector(api string, client *http.Client) *contracts.Connector {
+	return newConnector(client, api)
+}
+
+func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
+	connectortest.CheckConnectorDeclarations(t, testConnector("http://unused.invalid", http.DefaultClient))
+}
+
+func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T) {
+	connector := testConnector("http://unused.invalid", http.DefaultClient)
+	effects := make(map[string]contracts.Effect)
+	for _, spec := range connector.Operations() {
+		effects[spec.Name] = spec.Effect
+	}
+	wantEffects := map[string]contracts.Effect{
+		operationLs:     contracts.EffectRead,
+		operationRead:   contracts.EffectRead,
+		operationLabels: contracts.EffectRead,
+		operationDraft:  contracts.EffectAdmin,
+		operationSend:   contracts.EffectAdmin,
+	}
+	for name, want := range wantEffects {
+		got, declared := effects[name]
+		if !declared {
+			t.Errorf("operation %s is not declared", name)
+		}
+		if got != want {
+			t.Errorf("operation %s has effect %v, want %v", name, got, want)
+		}
+	}
+	if len(effects) != len(wantEffects) {
+		t.Errorf("declared operations = %v, want exactly %d", effects, len(wantEffects))
+	}
+}
+
+func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
+	kinds := kinds()
+	if len(kinds) != 1 || kinds[0].Name != kindGmail {
+		t.Fatalf("kinds = %+v, want only gmail", kinds)
+	}
+	if kinds[0].OAuth.ClientIDSetting != settingClientID || kinds[0].OAuth.ClientID != "" {
+		t.Errorf("client id = %q with setting %q, want no built in value and the setting %s", kinds[0].OAuth.ClientID, kinds[0].OAuth.ClientIDSetting, settingClientID)
+	}
+	scopes := kinds[0].OAuth.Scopes
+	if len(scopes) != 1 || scopes[0] != gmailReadScope {
+		t.Errorf("scopes = %v, want only %s", scopes, gmailReadScope)
+	}
+}
+
+func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
+	_, instance, _, config := testMailbox(t)
+	catalog, err := i18n.NewCatalog(nil, localeRoot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{operationDraft, operationSend} {
+		output, err := instance.Run(context.Background(), name, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
+		var keyed interface{ MessageKey() string }
+		if !errors.As(err, &keyed) {
+			t.Fatalf("%s = %+v, %v, want an error carrying a message key", name, output, err)
+		}
+		if keyed.MessageKey() != keyUnavailable {
+			t.Errorf("%s has message key %q, want %q", name, keyed.MessageKey(), keyUnavailable)
+		}
+		if !catalog.Has(keyed.MessageKey()) {
+			t.Errorf("the catalog has no message %q", keyed.MessageKey())
+		}
+	}
+}

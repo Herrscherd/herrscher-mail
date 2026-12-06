@@ -1,0 +1,22 @@
+[
+  {"id": "mail.kind.gmail", "description": "Help of the kind gmail", "other": "Gmail, read only, signed in with the browser"},
+  {"id": "mail.setting.client_id", "description": "Help of the setting client_id", "other": "OAuth client ID of your Google application, required, not secret, such as 1234-abc.apps.googleusercontent.com"},
+  {"id": "mail.setting.exclude", "description": "Help of the setting exclude", "other": "domains never read by an agent, comma separated, such as bank.example"},
+  {"id": "mail.op.ls", "description": "Help of the operation mail ls", "other": "list the synced messages of a mailbox, newest first"},
+  {"id": "mail.op.read", "description": "Help of the operation mail read", "other": "read one synced message of a mailbox"},
+  {"id": "mail.op.labels", "description": "Help of the operation mail labels", "other": "list the labels of a mailbox"},
+  {"id": "mail.op.draft", "description": "Help of the operation mail draft", "other": "draft a message in a mailbox (not available yet)"},
+  {"id": "mail.op.send", "description": "Help of the operation mail send", "other": "send a message from a mailbox (not available yet)"},
+  {"id": "mail.error.unavailable", "description": "Error of a draft or send request, refused for now", "other": "not available yet: no message was drafted or sent"},
+  {"id": "mail.param.mailbox", "description": "Help of the parameter mailbox", "other": "the mailbox, as mail list names it"},
+  {"id": "mail.param.label", "description": "Help of the parameter label of mail ls", "other": "only the messages with this label"},
+  {"id": "mail.param.id", "description": "Help of the parameter id of mail read", "other": "the message id, as mail ls lists it"},
+  {"id": "mail.ls.empty", "description": "Text of an empty listing", "other": "no synced message in {{.Mailbox}}"},
+  {"id": "mail.ls.truncated", "description": "Text of a listing cut at its limit", "other": "the listing stops at {{.Limit}} messages"},
+  {"id": "mail.labels.empty", "description": "Text of an empty label listing", "other": "no label in {{.Mailbox}}"},
+  {"id": "mail.read.subject", "description": "Heading of the subject of a message", "other": "Subject: {{.Value}}"},
+  {"id": "mail.read.from", "description": "Heading of the sender of a message", "other": "From: {{.Value}}"},
+  {"id": "mail.read.to", "description": "Heading of the recipients of a message", "other": "To: {{.Value}}"},
+  {"id": "mail.read.date", "description": "Heading of the date of a message", "other": "Date: {{.Value}}"},
+  {"id": "mail.read.truncated", "description": "Note under a message cut to its stored size", "other": "the message was cut to its stored size"}
+]
