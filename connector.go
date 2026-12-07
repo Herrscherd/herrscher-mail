@@ -27,6 +27,7 @@ const (
 	listDataBytes    = 4 << 20
 	messageDataBytes = 1 << 20
 	paramMailbox     = "mailbox"
+	paramFolder      = "folder"
 	paramLabel       = "label"
 	paramID          = "id"
 	operationLs      = "ls"
@@ -63,12 +64,12 @@ func newConnector(client *http.Client, api string) *contracts.Connector {
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationDraft, Help: "mail.op.draft", Effect: contracts.EffectAdmin,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Name: operationDraft, Help: "mail.op.draft", Effect: contracts.EffectWrite,
+			Params:       []contracts.OperationParam{mailboxParam(), folderParam()},
 			MaxDataBytes: messageDataBytes,
 		}, unavailable),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationSend, Help: "mail.op.send", Effect: contracts.EffectAdmin,
+			Name: operationSend, Help: "mail.op.send", Effect: contracts.EffectSend,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: messageDataBytes,
 		}, unavailable),
@@ -82,6 +83,10 @@ func newConnector(client *http.Client, api string) *contracts.Connector {
 
 func mailboxParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramMailbox, Help: "mail.param.mailbox", Role: contracts.ParamTarget, Required: true}
+}
+
+func folderParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramFolder, Help: "mail.param.folder", Role: contracts.ParamScopedPath, Required: true}
 }
 
 func kinds() []contracts.ConnectorKind {
