@@ -53,8 +53,8 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationLs:     contracts.EffectRead,
 		operationRead:   contracts.EffectRead,
 		operationLabels: contracts.EffectRead,
-		operationDraft:  contracts.EffectAdmin,
-		operationSend:   contracts.EffectAdmin,
+		operationDraft:  contracts.EffectWrite,
+		operationSend:   contracts.EffectSend,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]
@@ -90,8 +90,16 @@ func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	folder, err := contracts.ParseScopedPath("Brouillons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]contracts.OperationCall{
+		operationDraft: {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}},
+		operationSend:  {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}},
+	}
 	for _, name := range []string{operationDraft, operationSend} {
-		output, err := instance.Run(context.Background(), name, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
+		output, err := instance.Run(context.Background(), name, calls[name])
 		var keyed interface{ MessageKey() string }
 		if !errors.As(err, &keyed) {
 			t.Fatalf("%s = %+v, %v, want an error carrying a message key", name, output, err)
