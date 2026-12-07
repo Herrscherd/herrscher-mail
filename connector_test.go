@@ -90,12 +90,16 @@ func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	folder, err := contracts.ParseScopedPath("Brouillons")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]contracts.OperationCall{
+		operationDraft: {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}},
+		operationSend:  {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}},
+	}
 	for _, name := range []string{operationDraft, operationSend} {
-		folder, err := contracts.ParseScopedPath("Brouillons")
-		if err != nil {
-			t.Fatal(err)
-		}
-		output, err := instance.Run(context.Background(), name, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}})
+		output, err := instance.Run(context.Background(), name, calls[name])
 		var keyed interface{ MessageKey() string }
 		if !errors.As(err, &keyed) {
 			t.Fatalf("%s = %+v, %v, want an error carrying a message key", name, output, err)
