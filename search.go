@@ -13,10 +13,8 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-var (
-	// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
-	ErrSearchParticipant = errors.New("a mail search names one or more participants, each an email address")
-)
+// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
+var ErrSearchParticipant = errors.New("a mail search names one or more participants, each an email address")
 
 type metadataSearch struct {
 	api  string

@@ -20,7 +20,7 @@ type searchServer struct {
 	token    string
 	messages map[string]rawMessage
 	order    []string
-	query    atomic.Value
+	query    atomic.Pointer[string]
 	reads    atomic.Int32
 	full     atomic.Int32
 }
@@ -31,7 +31,8 @@ func (s *searchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/messages" {
-		s.query.Store(r.URL.Query().Get("q"))
+		criteria := r.URL.Query().Get("q")
+		s.query.Store(&criteria)
 		var page idPage
 		for _, id := range s.order {
 			page.Messages = append(page.Messages, idEntry{ID: id})
@@ -67,7 +68,7 @@ func metadataMessage(id, thread, from, to, subject string, when time.Time) rawMe
 	}
 }
 
-func searchFixture(t *testing.T, limitOrder ...string) (*searchServer, contracts.MailMetadataSearcher, contracts.ConnectorConfig) {
+func searchFixture(t *testing.T) (*searchServer, contracts.MailMetadataSearcher) {
 	t.Helper()
 	when := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
 	server := &searchServer{t: t, token: "access-1", messages: map[string]rawMessage{
@@ -75,14 +76,10 @@ func searchFixture(t *testing.T, limitOrder ...string) (*searchServer, contracts
 		"m2": metadataMessage("m2", "t2", "Ana <ana@example.test>", "op@example.test", "Point budget", when.Add(time.Hour)),
 		"m3": metadataMessage("m3", "t3", "Banque <ceo@bank.example>", "op@example.test", "Point budget", when.Add(2*time.Hour)),
 	}, order: []string{"m1", "m2", "m3"}}
-	if len(limitOrder) > 0 {
-		server.order = limitOrder
-	}
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
 	searcher := newMetadataSearch(httpServer.URL, httpServer.Client())
-	config := contracts.ConnectorConfig{}
-	return server, searcher, config
+	return server, searcher
 }
 
 func searchQuery(thread string, limit int) contracts.MailSearchQuery {
@@ -98,7 +95,8 @@ func searchQuery(thread string, limit int) contracts.MailSearchQuery {
 }
 
 func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
-	server, searcher, config := searchFixture(t)
+	server, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10))
 	if err != nil {
 		t.Fatal(err)
@@ -125,11 +123,12 @@ func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 }
 
 func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
-	server, searcher, config := searchFixture(t)
+	server, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	if _, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10)); err != nil {
 		t.Fatal(err)
 	}
-	criteria, _ := server.query.Load().(string)
+	criteria := *server.query.Load()
 	for _, want := range []string{`subject:"point budget"`, "after:", "before:", "{from:ana@example.test to:ana@example.test cc:ana@example.test}"} {
 		if !strings.Contains(criteria, want) {
 			t.Errorf("criteria %q lacks %q", criteria, want)
@@ -138,7 +137,8 @@ func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 }
 
 func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
-	server, searcher, config := searchFixture(t)
+	server, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	for _, bad := range []string{"", "ana", "Ana <ana@example.test>", "ana@example.test OR x@example.test"} {
 		query := searchQuery("", 10)
 		query.Participants = []string{bad}
@@ -158,7 +158,8 @@ func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 }
 
 func TestSearchKeepsOnlyTheRequestedThread(t *testing.T) {
-	_, searcher, config := searchFixture(t)
+	_, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("t2", 10))
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +170,8 @@ func TestSearchKeepsOnlyTheRequestedThread(t *testing.T) {
 }
 
 func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
-	server, searcher, config := searchFixture(t)
+	server, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 2))
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +182,7 @@ func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
 }
 
 func TestSearchDropsExcludedDomains(t *testing.T) {
-	_, searcher, _ := searchFixture(t)
+	_, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}}
 	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10))
 	if err != nil {
@@ -194,7 +196,8 @@ func TestSearchDropsExcludedDomains(t *testing.T) {
 }
 
 func TestSearchRefusesAnInvalidQueryBeforeAnyCall(t *testing.T) {
-	server, searcher, config := searchFixture(t)
+	server, searcher := searchFixture(t)
+	config := contracts.ConnectorConfig{}
 	query := searchQuery("", 0)
 	if _, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, query); !errors.Is(err, contracts.ErrMailSearchLimit) {
 		t.Fatalf("err = %v, want ErrMailSearchLimit", err)
