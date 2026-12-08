@@ -25,12 +25,5 @@ The host decides which mail instances a search may query: the connector answers
 only the instance it is called for.
 
 Google Workspace accounts use the `gmail` kind and the Gmail API unchanged: the
-same OAuth endpoint, the same scope and the same search serve them.
-
-The IMAP search (`imap.go`) asks the server for the messages of INBOX that match
-the query (`SEARCH` with the window, the normalized subject and the participants
-in `FROM`, `TO` and `CC`), then reads their headers with
-`BODY.PEEK[HEADER.FIELDS (SUBJECT FROM TO CC DATE MESSAGE-ID REFERENCES IN-REPLY-TO)]`.
-It opens INBOX read only, never marks a message read, never asks for a body and
-authenticates with XOAUTH2 over TLS. Its account kind is not registered yet: the
-sign in of an IMAP provider has to be chosen first.
+same OAuth endpoint, the same scope and the same search serve them, and
+`search_test.go` checks the search on a Workspace account.
