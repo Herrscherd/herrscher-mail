@@ -206,3 +206,29 @@ func TestSearchRefusesAnInvalidQueryBeforeAnyCall(t *testing.T) {
 		t.Fatal("an invalid query must not call the mailbox")
 	}
 }
+
+func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
+	when := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	server := &searchServer{t: t, token: "access-1", messages: map[string]rawMessage{
+		"w1": metadataMessage("w1", "tw1", "Ana <ana@workspace.example>", "op@workspace.example", "Point budget", when),
+	}, order: []string{"w1"}}
+	httpServer := httptest.NewServer(server)
+	t.Cleanup(httpServer.Close)
+	searcher := newMetadataSearch(httpServer.URL, httpServer.Client())
+	query := searchQuery("", 10)
+	query.Participants = []string{"ana@workspace.example", "op@workspace.example"}
+
+	found, err := searcher.SearchMailMetadata(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].From != "ana@workspace.example" || found[0].Thread != "tw1" {
+		t.Fatalf("found %+v, want the Workspace mail", found)
+	}
+	if got := server.query.Load(); got == nil || !strings.Contains(*got, "from:ana@workspace.example") {
+		t.Fatalf("query = %v, want the Workspace participant in the Gmail search", got)
+	}
+	if server.full.Load() != 0 {
+		t.Fatalf("the search fetched %d full messages, want none", server.full.Load())
+	}
+}
