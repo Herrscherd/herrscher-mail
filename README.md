@@ -21,8 +21,9 @@ recipients and date.
 - The limit is enforced on the result, whatever Gmail returns.
 - The search needs the `gmail.readonly` scope the connector already declares.
 
-The host decides which mail instances a search may query: the connector answers
-only the instance it is called for.
+The connector exposes the search through its `MailSearch` hook, so the host reaches it
+through `contracts.Connector.SearchMailMetadata`. The host decides which mail instances
+a search may query: the connector answers only the instance it is called for.
 
 Google Workspace accounts use the `gmail` kind and the Gmail API unchanged: the
 same OAuth endpoint, the same scope and the same search serve them, and

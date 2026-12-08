@@ -232,3 +232,21 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 		t.Fatalf("the search fetched %d full messages, want none", server.full.Load())
 	}
 }
+
+func TestConnectorAnswersTheMailSearchThroughItsHook(t *testing.T) {
+	server, _ := searchFixture(t)
+	httpServer := httptest.NewServer(server)
+	t.Cleanup(httpServer.Close)
+	connector := newConnector(httpServer.Client(), httpServer.URL)
+
+	found, err := connector.SearchMailMetadata(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}, searchQuery("", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) == 0 {
+		t.Fatal("the connector's search found no mail, want the fixture's metadata")
+	}
+	if server.full.Load() != 0 {
+		t.Fatalf("the connector's search fetched %d full messages, want none", server.full.Load())
+	}
+}

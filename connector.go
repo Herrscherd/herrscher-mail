@@ -74,10 +74,11 @@ func newConnector(client *http.Client, api string) *contracts.Connector {
 			MaxDataBytes: messageDataBytes,
 		}, unavailable),
 	).WithHooks(contracts.ConnectorHooks{
-		Holds:     holds,
-		Forget:    forget,
-		Sync:      syncMailbox(client, api),
-		SyncEvery: SyncEvery,
+		Holds:      holds,
+		Forget:     forget,
+		Sync:       syncMailbox(client, api),
+		SyncEvery:  SyncEvery,
+		MailSearch: newMetadataSearch(api, client).SearchMailMetadata,
 	})
 }
 
