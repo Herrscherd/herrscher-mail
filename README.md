@@ -5,4 +5,23 @@
 herrscher does the rest: the verbs, the self tools, the access of each agent,
 the approval of each write, the journal and the local files.
 
-Status: bootstrap. The connector is not written yet.
+## Metadata search
+
+The connector implements `contracts.MailMetadataSearcher` for Gmail: it answers
+a `MailSearchQuery` (participants, normalized subject, window, optional thread,
+limit) with `contracts.MailMetadata` only: identifier, thread, subject, sender,
+recipients and date.
+
+- It reads the headers of each message (`format=metadata`) and never downloads
+  a body or an attachment (`format=full` is never requested by the search).
+- Each participant must be a bare email address; anything else is refused before
+  any call to Gmail, and so is a query without participant.
+- The search honours the `exclude` setting of the connector: a message with a
+  correspondent under an excluded domain never reaches the result.
+- The limit is enforced on the result, whatever Gmail returns.
+- The search needs the `gmail.readonly` scope the connector already declares.
+
+The host decides which mail instances a search may query: the connector answers
+only the instance it is called for.
+
+Status: Gmail only. IMAP and Google Workspace accounts are not implemented yet.
