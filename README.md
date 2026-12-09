@@ -26,5 +26,7 @@ through `contracts.Connector.SearchMailMetadata`. The host decides which mail in
 a search may query: the connector answers only the instance it is called for.
 
 Google Workspace accounts use the `gmail` kind and the Gmail API unchanged: the
-same OAuth endpoint, the same scope and the same search serve them, and
-`search_test.go` checks the search on a Workspace account.
+same OAuth endpoint, the same scope and the same search serve them. The tests
+of `search_test.go` run the search against a fake Gmail server, not against a
+Workspace account: they prove the requests (metadata format only, no bodies),
+not Workspace behaviour.

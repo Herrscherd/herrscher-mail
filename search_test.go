@@ -18,13 +18,13 @@ import (
 )
 
 type searchServer struct {
-	t        *testing.T
-	token    string
-	messages map[string]rawMessage
-	order    []string
-	query    atomic.Pointer[string]
-	reads    atomic.Int32
-	full     atomic.Int32
+	t           *testing.T
+	token       string
+	messages    map[string]rawMessage
+	order       []string
+	query       atomic.Pointer[string]
+	reads       atomic.Int32
+	notMetadata atomic.Int32
 }
 
 func (s *searchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,8 +43,8 @@ func (s *searchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	identifier := strings.TrimPrefix(r.URL.Path, "/messages/")
-	if r.URL.Query().Get("format") == "full" {
-		s.full.Add(1)
+	if r.URL.Query().Get("format") != "metadata" {
+		s.notMetadata.Add(1)
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -112,8 +112,8 @@ func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 	if len(found[0].Recipients) != 1 || found[0].Recipients[0] != "op@example.test" {
 		t.Fatalf("recipients = %v", found[0].Recipients)
 	}
-	if server.full.Load() != 0 {
-		t.Fatalf("the search fetched %d full messages, want none", server.full.Load())
+	if server.notMetadata.Load() != 0 {
+		t.Fatalf("the search read %d messages without format=metadata, want none", server.notMetadata.Load())
 	}
 	raw, err := json.Marshal(found)
 	if err != nil {
@@ -230,8 +230,8 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 	if got := server.query.Load(); got == nil || !strings.Contains(*got, "from:ana@workspace.example") {
 		t.Fatalf("query = %v, want the Workspace participant in the Gmail search", got)
 	}
-	if server.full.Load() != 0 {
-		t.Fatalf("the search fetched %d full messages, want none", server.full.Load())
+	if server.notMetadata.Load() != 0 {
+		t.Fatalf("the search read %d messages without format=metadata, want none", server.notMetadata.Load())
 	}
 }
 
@@ -256,7 +256,7 @@ func TestConnectorOffersTheMailSearchThroughItsPeerHook(t *testing.T) {
 	if len(found) == 0 {
 		t.Fatal("the connector's search found no mail, want the fixture's metadata")
 	}
-	if server.full.Load() != 0 {
-		t.Fatalf("the connector's search fetched %d full messages, want none", server.full.Load())
+	if server.notMetadata.Load() != 0 {
+		t.Fatalf("the connector's search read %d messages without format=metadata, want none", server.notMetadata.Load())
 	}
 }
