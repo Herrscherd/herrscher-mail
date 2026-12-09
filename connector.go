@@ -78,6 +78,7 @@ func newConnector(client *http.Client, api string) *contracts.Connector {
 		Forget:    forget,
 		Sync:      syncMailbox(client, api),
 		SyncEvery: SyncEvery,
+		Peer:      newMetadataSearch(api, client).peer,
 	})
 }
 
