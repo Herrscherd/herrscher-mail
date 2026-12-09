@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
 // ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
@@ -25,7 +27,21 @@ func newMetadataSearch(api string, client *http.Client) metadataSearch {
 	return metadataSearch{api: api, http: client}
 }
 
-func (s metadataSearch) SearchMailMetadata(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets, query contracts.MailSearchQuery) ([]contracts.MailMetadata, error) {
+type boundSearch struct {
+	search  metadataSearch
+	config  contracts.ConnectorConfig
+	secrets contracts.ConnectorSecrets
+}
+
+func (s metadataSearch) bind(config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) boundSearch {
+	return boundSearch{search: s, config: config, secrets: secrets}
+}
+
+func (s metadataSearch) peer(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (any, error) {
+	return s.bind(config, secrets), nil
+}
+
+func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailSearchQuery) ([]mailapi.MailMetadata, error) {
 	if err := query.Validate(); err != nil {
 		return nil, err
 	}
@@ -33,20 +49,20 @@ func (s metadataSearch) SearchMailMetadata(ctx context.Context, config contracts
 	if err != nil {
 		return nil, err
 	}
-	excluded, err := parseExclusions(config.Settings.Get(settingExclude))
+	excluded, err := parseExclusions(b.config.Settings.Get(settingExclude))
 	if err != nil {
 		return nil, err
 	}
-	secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	secret, err := b.secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
 		return nil, err
 	}
-	client := gmailClient{base: s.api, http: s.http, token: secret.Reveal(), backoff: defaultBackoff}
+	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: defaultBackoff}
 	identifiers, err := client.searchIDs(ctx, criteria, query.Limit)
 	if err != nil {
 		return nil, err
 	}
-	found := make([]contracts.MailMetadata, 0, len(identifiers))
+	found := make([]mailapi.MailMetadata, 0, len(identifiers))
 	for _, identifier := range identifiers {
 		raw, err := client.metadata(ctx, identifier)
 		if err != nil {
@@ -63,7 +79,7 @@ func (s metadataSearch) SearchMailMetadata(ctx context.Context, config contracts
 	return found, nil
 }
 
-func gmailCriteria(query contracts.MailSearchQuery) (string, error) {
+func gmailCriteria(query mailapi.MailSearchQuery) (string, error) {
 	if len(query.Participants) == 0 {
 		return "", ErrSearchParticipant
 	}
@@ -108,8 +124,8 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 	return ids, nil
 }
 
-func (m rawMessage) metadataResult() contracts.MailMetadata {
-	return contracts.MailMetadata{
+func (m rawMessage) metadataResult() mailapi.MailMetadata {
+	return mailapi.MailMetadata{
 		ID:         m.ID,
 		Thread:     m.ThreadID,
 		Subject:    m.headerValue(headerSubject),

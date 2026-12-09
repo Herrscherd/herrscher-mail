@@ -13,6 +13,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
 type searchServer struct {
@@ -68,7 +70,7 @@ func metadataMessage(id, thread, from, to, subject string, when time.Time) rawMe
 	}
 }
 
-func searchFixture(t *testing.T) (*searchServer, contracts.MailMetadataSearcher) {
+func searchFixture(t *testing.T) (*searchServer, metadataSearch) {
 	t.Helper()
 	when := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
 	server := &searchServer{t: t, token: "access-1", messages: map[string]rawMessage{
@@ -82,9 +84,9 @@ func searchFixture(t *testing.T) (*searchServer, contracts.MailMetadataSearcher)
 	return server, searcher
 }
 
-func searchQuery(thread string, limit int) contracts.MailSearchQuery {
+func searchQuery(thread string, limit int) mailapi.MailSearchQuery {
 	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	return contracts.MailSearchQuery{
+	return mailapi.MailSearchQuery{
 		Participants: []string{"ana@example.test", "op@example.test"},
 		Subject:      "point budget",
 		From:         from,
@@ -97,7 +99,7 @@ func searchQuery(thread string, limit int) contracts.MailSearchQuery {
 func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 	server, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
-	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10))
+	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery("", 10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 	server, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
-	if _, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10)); err != nil {
+	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery("", 10)); err != nil {
 		t.Fatal(err)
 	}
 	criteria := *server.query.Load()
@@ -142,14 +144,14 @@ func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 	for _, bad := range []string{"", "ana", "Ana <ana@example.test>", "ana@example.test OR x@example.test"} {
 		query := searchQuery("", 10)
 		query.Participants = []string{bad}
-		_, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, query)
+		_, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query)
 		if !errors.Is(err, ErrSearchParticipant) {
 			t.Errorf("participant %q: err = %v, want ErrSearchParticipant", bad, err)
 		}
 	}
 	query := searchQuery("", 10)
 	query.Participants = nil
-	if _, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, query); !errors.Is(err, ErrSearchParticipant) {
+	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query); !errors.Is(err, ErrSearchParticipant) {
 		t.Errorf("no participant: err = %v, want ErrSearchParticipant", err)
 	}
 	if server.reads.Load() != 0 || server.query.Load() != nil {
@@ -160,7 +162,7 @@ func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 func TestSearchKeepsOnlyTheRequestedThread(t *testing.T) {
 	_, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
-	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("t2", 10))
+	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery("t2", 10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +174,7 @@ func TestSearchKeepsOnlyTheRequestedThread(t *testing.T) {
 func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
 	server, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
-	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 2))
+	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery("", 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +186,7 @@ func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
 func TestSearchDropsExcludedDomains(t *testing.T) {
 	_, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}}
-	found, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, searchQuery("", 10))
+	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery("", 10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +201,7 @@ func TestSearchRefusesAnInvalidQueryBeforeAnyCall(t *testing.T) {
 	server, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
 	query := searchQuery("", 0)
-	if _, err := searcher.SearchMailMetadata(context.Background(), config, tokenSecrets{token: "access-1"}, query); !errors.Is(err, contracts.ErrMailSearchLimit) {
+	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query); !errors.Is(err, mailapi.ErrMailSearchLimit) {
 		t.Fatalf("err = %v, want ErrMailSearchLimit", err)
 	}
 	if server.query.Load() != nil {
@@ -218,7 +220,7 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 	query := searchQuery("", 10)
 	query.Participants = []string{"ana@workspace.example", "op@workspace.example"}
 
-	found, err := searcher.SearchMailMetadata(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}, query)
+	found, err := searcher.bind(contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,13 +235,21 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 	}
 }
 
-func TestConnectorAnswersTheMailSearchThroughItsHook(t *testing.T) {
+func TestConnectorOffersTheMailSearchThroughItsPeerHook(t *testing.T) {
 	server, _ := searchFixture(t)
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
 	connector := newConnector(httpServer.Client(), httpServer.URL)
 
-	found, err := connector.SearchMailMetadata(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}, searchQuery("", 10))
+	value, err := connector.Peer(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	searching, ok := value.(mailapi.MetadataSearcher)
+	if !ok {
+		t.Fatalf("the connector's peer value %T must answer mail searches", value)
+	}
+	found, err := searching.SearchMailMetadata(context.Background(), searchQuery("", 10))
 	if err != nil {
 		t.Fatal(err)
 	}
