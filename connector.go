@@ -39,6 +39,7 @@ const (
 	settingExclude   = "exclude"
 	settingClientID  = "client_id"
 	keyUnavailable   = "mail.error.unavailable"
+	resourceMailbox  = contracts.Resource("boîte")
 )
 
 // Connector declares the mail connector.
@@ -49,27 +50,27 @@ func Connector() *contracts.Connector {
 func newConnector(client *http.Client, api string) *contracts.Connector {
 	return contracts.NewConnector(Family, kinds(), buildFactory(client, api),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationLs, Help: "mail.op.ls", Effect: contracts.EffectRead,
+			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue}},
 			MaxDataBytes: listDataBytes,
 		}, list).WithText(listText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationRead, Help: "mail.op.read", Effect: contracts.EffectRead,
+			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, read).WithText(readText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationLabels, Help: "mail.op.labels", Effect: contracts.EffectRead,
+			Name: operationLabels, Help: "mail.op.labels", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationDraft, Help: "mail.op.draft", Effect: contracts.EffectWrite,
+			Name: operationDraft, Help: "mail.op.draft", Resource: resourceMailbox, Effect: contracts.EffectWrite,
 			Params:       []contracts.OperationParam{mailboxParam(), folderParam()},
 			MaxDataBytes: messageDataBytes,
 		}, unavailable),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationSend, Help: "mail.op.send", Effect: contracts.EffectSend,
+			Name: operationSend, Help: "mail.op.send", Resource: resourceMailbox, Effect: contracts.EffectSend,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: messageDataBytes,
 		}, unavailable),

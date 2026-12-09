@@ -1,0 +1,26 @@
+package mail
+
+import (
+	"testing"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
+	want := map[string]contracts.Access{
+		operationLs:     {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationRead:   {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationLabels: {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationDraft:  {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationSend:   {Resource: resourceMailbox, Level: contracts.LevelSend},
+	}
+	operations := Connector().Operations()
+	if len(operations) != len(want) {
+		t.Fatalf("the connector declares %d operations, want %d", len(operations), len(want))
+	}
+	for _, spec := range operations {
+		if got := spec.Access(); got != want[spec.Name] {
+			t.Errorf("operation %q declares %+v, want %+v", spec.Name, got, want[spec.Name])
+		}
+	}
+}
