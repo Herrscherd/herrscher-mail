@@ -151,10 +151,10 @@ func TestEachDeclaredPointerIsCheckedAgainstWhatItsVerbEmits(t *testing.T) {
 			}
 			fresh := mustLoad(t)
 			mutant := pointerSites(&fresh.Declaration)[index]
-			wrong := wrongRef(mutant.ref)
-			mutant.set(wrong)
-			if err := checkRef(wrong, mutant.rows, emitted); !errors.Is(err, errPointerUnresolved) {
-				t.Fatalf("a wrong key got %v, want %v", err, errPointerUnresolved)
+			mutant.set(wrongRef(mutant.ref))
+			reread := pointerSites(&fresh.Declaration)[index]
+			if err := checkRef(reread.ref, reread.rows, emitted); !errors.Is(err, errPointerUnresolved) {
+				t.Fatalf("a wrong key read back as %q got %v, want %v", reread.ref, err, errPointerUnresolved)
 			}
 		})
 	}
