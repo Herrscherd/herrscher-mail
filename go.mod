@@ -2,7 +2,7 @@ module github.com/Herrscherd/herrscher-mail
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require github.com/Herrscherd/herrscher-contracts v0.79.1-0.20261212171524-dbcffa75aa56
 
