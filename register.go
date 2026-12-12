@@ -6,7 +6,11 @@ import contracts "github.com/Herrscherd/herrscher-contracts"
 const Kind = "gmail"
 
 func init() {
-	contracts.Register(contracts.Plugin{
+	contracts.Register(pluginDeclaration())
+}
+
+func pluginDeclaration() contracts.Plugin {
+	return contracts.Plugin{
 		Manifest: contracts.Manifest{
 			Kind:     Kind,
 			Category: contracts.CategoryConnector,
@@ -14,5 +18,6 @@ func init() {
 		},
 		Connector: Connector(),
 		Catalog:   localeRoot{},
-	})
+		UI:        uiRoot{},
+	}
 }

@@ -1,0 +1,66 @@
+{
+  "rail": [
+    {
+      "id": "gmail.mail",
+      "label": "mail.ui.rail.mail",
+      "icon": "mail.svg",
+      "order": 60,
+      "opens": "gmail.mailboxes"
+    }
+  ],
+  "views": [
+    {
+      "id": "gmail.mailboxes",
+      "title": "mail.ui.view.mailboxes",
+      "root": {
+        "type": "list",
+        "empty": "mail.ui.empty.mailboxes",
+        "bind": {
+          "verb": ["mail", "list"],
+          "refresh": {
+            "everySeconds": 300
+          }
+        },
+        "children": [
+          {
+            "type": "card",
+            "title": "mail.ui.mailbox",
+            "icon": "mail.svg",
+            "children": [
+              {
+                "type": "fields",
+                "fields": [
+                  {"label": "mail.ui.field.name", "path": "/name"},
+                  {"label": "mail.ui.field.kind", "path": "/kind"}
+                ]
+              },
+              {
+                "type": "list",
+                "empty": "mail.ui.empty.messages",
+                "bind": {
+                  "verb": ["mail", "ls"],
+                  "params": {
+                    "mailbox": "$row/name"
+                  },
+                  "refresh": {
+                    "everySeconds": 300
+                  }
+                },
+                "children": [
+                  {
+                    "type": "fields",
+                    "fields": [
+                      {"label": "mail.ui.field.from", "path": "/from"},
+                      {"label": "mail.ui.field.subject", "path": "/subject"},
+                      {"label": "mail.ui.field.date", "path": "/date", "format": "time"}
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
