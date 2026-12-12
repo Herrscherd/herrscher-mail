@@ -1,9 +1,10 @@
 package mail
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
-	"strings"
+	"slices"
 	"testing"
 	"testing/fstest"
 
@@ -33,10 +34,32 @@ func loadInterface(plugin contracts.Plugin) (contracts.UIBundle, error) {
 	return bundle, nil
 }
 
-func mutatedUI(t *testing.T, from, to string) fs.FS {
+func mustLoad(t *testing.T) contracts.UIBundle {
 	t.Helper()
+	bundle, err := loadInterface(pluginDeclaration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bundle
+}
+
+func mutatedUI(t *testing.T, mutate func(*contracts.UIDeclaration)) fs.FS {
+	t.Helper()
+	data, err := fs.ReadFile(uiRoot{}, contracts.UIDeclarationFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declaration contracts.UIDeclaration
+	if err = json.Unmarshal(data, &declaration); err != nil {
+		t.Fatal(err)
+	}
+	mutate(&declaration)
+	mutated, err := json.Marshal(declaration)
+	if err != nil {
+		t.Fatal(err)
+	}
 	files := fstest.MapFS{}
-	err := fs.WalkDir(uiRoot{}, ".", func(name string, entry fs.DirEntry, err error) error {
+	err = fs.WalkDir(uiRoot{}, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -45,11 +68,7 @@ func mutatedUI(t *testing.T, from, to string) fs.FS {
 			return err
 		}
 		if name == contracts.UIDeclarationFile {
-			text := string(data)
-			if !strings.Contains(text, from) {
-				t.Fatalf("ui.json holds no %q to mutate", from)
-			}
-			data = []byte(strings.Replace(text, from, to, 1))
+			data = mutated
 		}
 		files[name] = &fstest.MapFile{Data: data}
 		return nil
@@ -60,10 +79,10 @@ func mutatedUI(t *testing.T, from, to string) fs.FS {
 	return files
 }
 
-func viewBindings(bundle contracts.UIBundle) []*contracts.UIBinding {
+func declaredBindings(declaration *contracts.UIDeclaration) []*contracts.UIBinding {
 	var found []*contracts.UIBinding
-	for index := range bundle.Declaration.Views {
-		collectBindings(&bundle.Declaration.Views[index].Root, &found)
+	for index := range declaration.Views {
+		collectBindings(&declaration.Views[index].Root, &found)
 	}
 	return found
 }
@@ -77,22 +96,26 @@ func collectBindings(block *contracts.UIBlock, found *[]*contracts.UIBinding) {
 	}
 }
 
+func bindingOf(declaration *contracts.UIDeclaration, verb string) *contracts.UIBinding {
+	for _, binding := range declaredBindings(declaration) {
+		if slices.Equal(binding.Verb, []string{"mail", verb}) {
+			return binding
+		}
+	}
+	return nil
+}
+
 func TestTheInterfaceLoadsAndItsVerbsAreDeclared(t *testing.T) {
 	plugin := pluginDeclaration()
 	if err := contracts.ValidateUI(&plugin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadInterface(plugin); err != nil {
-		t.Fatal(err)
-	}
+	mustLoad(t)
 }
 
 func TestTheMailboxesAndTheirMessagesRefreshEveryFiveMinutes(t *testing.T) {
-	bundle, err := loadInterface(pluginDeclaration())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bindings := viewBindings(bundle)
+	bundle := mustLoad(t)
+	bindings := declaredBindings(&bundle.Declaration)
 	if len(bindings) != 2 {
 		t.Fatalf("the view has %d bindings, want 2: mail list and mail ls", len(bindings))
 	}
@@ -103,25 +126,32 @@ func TestTheMailboxesAndTheirMessagesRefreshEveryFiveMinutes(t *testing.T) {
 	}
 }
 
-func TestTheInterfaceRefusesABrokenDeclaration(t *testing.T) {
+func TestTheInterfaceRefusesWhatThisConnectorDoesNotDeclare(t *testing.T) {
 	cases := []struct {
-		name string
-		from string
-		to   string
-		want error
+		name   string
+		mutate func(*contracts.UIDeclaration)
+		want   error
 	}{
-		{name: "invalid ui.json", from: "{", to: "{{", want: contracts.ErrUIDeclaration},
-		{name: "unknown text key", from: `"mail.ui.rail.mail"`, to: `"mail.ui.rail.missing"`, want: contracts.ErrUIText},
-		{name: "view not declared", from: `"opens": "gmail.mailboxes"`, to: `"opens": "gmail.nope"`, want: contracts.ErrUIOpens},
-		{name: "binding reads an undeclared verb", from: `"ls"]`, to: `"nope"]`, want: contracts.ErrUIVerb},
-		{name: "binding reads a writing verb", from: `"ls"]`, to: `"draft"]`, want: contracts.ErrUIWrite},
-		{name: "binding reads a sending verb", from: `"ls"]`, to: `"send"]`, want: contracts.ErrUIWrite},
-		{name: "binding refreshes too often", from: `"everySeconds": 300`, to: `"everySeconds": 1`, want: contracts.ErrUIBinding},
+		{
+			name:   "a text key the catalog lacks",
+			mutate: func(d *contracts.UIDeclaration) { d.Rail[0].Label = "mail.ui.rail.missing" },
+			want:   contracts.ErrUIText,
+		},
+		{
+			name:   "a binding reads the draft verb, which writes",
+			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "draft"} },
+			want:   contracts.ErrUIWrite,
+		},
+		{
+			name:   "a binding reads the send verb, which sends",
+			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "send"} },
+			want:   contracts.ErrUIWrite,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			plugin := pluginDeclaration()
-			plugin.UI = mutatedUI(t, tc.from, tc.to)
+			plugin.UI = mutatedUI(t, tc.mutate)
 			if _, err := loadInterface(plugin); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}

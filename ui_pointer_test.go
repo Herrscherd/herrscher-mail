@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-const mailboxesSample = `[{"name":"work","kind":"gmail"}]`
+const (
+	mailboxesSample  = `[{"name":"work","kind":"gmail"}]`
+	declaredPointers = 6
+)
 
 var (
 	errPointerUnresolved = errors.New("ui pointer resolves in no value the verb emits")
@@ -28,15 +33,14 @@ func emittedValues(t *testing.T) map[string]any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages := wireValue(t, output.Data)
 	var mailboxes []any
 	if err := json.Unmarshal([]byte(mailboxesSample), &mailboxes); err != nil {
 		t.Fatal(err)
 	}
-	return map[string]any{"mail ls": messages, "mail list": mailboxes}
+	return map[string]any{"mail ls": wireRows(t, output.Data), "mail list": mailboxes}
 }
 
-func wireValue(t *testing.T, value any) []any {
+func wireRows(t *testing.T, value any) []any {
 	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -65,93 +69,92 @@ func resolvePointer(value any, pointer string) error {
 	return nil
 }
 
-func checkParam(ref string, row any) error {
-	pointer, isRow := strings.CutPrefix(ref, "$row/")
-	if !isRow {
-		return nil
+func checkRef(ref, rows string, emitted map[string]any) error {
+	items, isRows := emitted[rows].([]any)
+	if !isRows || len(items) == 0 {
+		return fmt.Errorf("%q: %w", rows, errNoSample)
 	}
-	return resolvePointer(row, "/"+pointer)
-}
-
-func checkBlock(block *contracts.UIBlock, row any, emitted map[string]any) error {
-	if block.Bind == nil {
-		return checkScope(block, row, emitted)
+	pointer := ref
+	if row, isParam := strings.CutPrefix(ref, "$row/"); isParam {
+		pointer = "/" + row
 	}
-	for name, ref := range block.Bind.Params {
-		if err := checkParam(ref, row); err != nil {
-			return fmt.Errorf("param %q: %w", name, err)
-		}
-	}
-	verb := strings.Join(block.Bind.Verb, " ")
-	rows, isRows := emitted[verb].([]any)
-	if !isRows || len(rows) == 0 {
-		return fmt.Errorf("%q: %w", verb, errNoSample)
-	}
-	for _, item := range rows {
-		if err := checkScope(block, item, emitted); err != nil {
+	for _, item := range items {
+		if err := resolvePointer(item, pointer); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func checkScope(block *contracts.UIBlock, row any, emitted map[string]any) error {
-	for _, field := range block.Fields {
-		if err := resolvePointer(row, field.Path); err != nil {
-			return fmt.Errorf("field %q: %w", field.Path, err)
+func wrongRef(ref string) string {
+	if strings.HasPrefix(ref, "$row/") {
+		return "$row/missing"
+	}
+	return "/missing"
+}
+
+type pointerSite struct {
+	name string
+	rows string
+	ref  string
+	set  func(string)
+}
+
+func pointerSites(declaration *contracts.UIDeclaration) []pointerSite {
+	var sites []pointerSite
+	for index := range declaration.Views {
+		collectSites(&declaration.Views[index].Root, "", &sites)
+	}
+	return sites
+}
+
+func collectSites(block *contracts.UIBlock, rows string, sites *[]pointerSite) {
+	scope := rows
+	if block.Bind != nil {
+		binding := block.Bind
+		verb := strings.Join(binding.Verb, " ")
+		for _, param := range slices.Sorted(maps.Keys(binding.Params)) {
+			*sites = append(*sites, pointerSite{
+				name: verb + " param " + param,
+				rows: rows,
+				ref:  binding.Params[param],
+				set:  func(ref string) { binding.Params[param] = ref },
+			})
 		}
+		scope = verb
+	}
+	for index := range block.Fields {
+		field := &block.Fields[index]
+		*sites = append(*sites, pointerSite{
+			name: scope + " field " + field.Path,
+			rows: scope,
+			ref:  field.Path,
+			set:  func(ref string) { field.Path = ref },
+		})
 	}
 	for index := range block.Children {
-		if err := checkBlock(&block.Children[index], row, emitted); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func checkPointers(bundle contracts.UIBundle, emitted map[string]any) error {
-	for index := range bundle.Declaration.Views {
-		view := &bundle.Declaration.Views[index]
-		if err := checkBlock(&view.Root, nil, emitted); err != nil {
-			return fmt.Errorf("view %s: %w", view.ID, err)
-		}
-	}
-	return nil
-}
-
-func TestTheDeclaredPointersResolveInWhatTheVerbsEmit(t *testing.T) {
-	bundle, err := loadInterface(pluginDeclaration())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := checkPointers(bundle, emittedValues(t)); err != nil {
-		t.Fatal(err)
+		collectSites(&block.Children[index], scope, sites)
 	}
 }
 
-func TestTheDeclaredPointersRefuseAWrongKey(t *testing.T) {
-	cases := []struct {
-		name string
-		from string
-		to   string
-	}{
-		{name: "sender column reads a key the verb does not emit", from: `"path": "/from"`, to: `"path": "/sender"`},
-		{name: "subject column reads the key in the wrong case", from: `"path": "/subject"`, to: `"path": "/Subject"`},
-		{name: "date column reads another key", from: `"path": "/date"`, to: `"path": "/received"`},
-		{name: "mailbox param reads the listing in the wrong case", from: `"$row/name"`, to: `"$row/Name"`},
-		{name: "mailbox kind read under another key", from: `"path": "/kind"`, to: `"path": "/Kind"`},
-	}
+func TestEachDeclaredPointerIsCheckedAgainstWhatItsVerbEmits(t *testing.T) {
 	emitted := emittedValues(t)
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			plugin := pluginDeclaration()
-			plugin.UI = mutatedUI(t, tc.from, tc.to)
-			bundle, err := loadInterface(plugin)
-			if err != nil {
-				t.Fatal(err)
+	bundle := mustLoad(t)
+	sites := pointerSites(&bundle.Declaration)
+	if len(sites) != declaredPointers {
+		t.Fatalf("the declaration holds %d pointers, want %d", len(sites), declaredPointers)
+	}
+	for index, site := range sites {
+		t.Run(site.name, func(t *testing.T) {
+			if err := checkRef(site.ref, site.rows, emitted); err != nil {
+				t.Fatalf("the declared pointer does not resolve: %v", err)
 			}
-			if err := checkPointers(bundle, emitted); !errors.Is(err, errPointerUnresolved) {
-				t.Fatalf("got %v, want %v", err, errPointerUnresolved)
+			fresh := mustLoad(t)
+			mutant := pointerSites(&fresh.Declaration)[index]
+			wrong := wrongRef(mutant.ref)
+			mutant.set(wrong)
+			if err := checkRef(wrong, mutant.rows, emitted); !errors.Is(err, errPointerUnresolved) {
+				t.Fatalf("a wrong key got %v, want %v", err, errPointerUnresolved)
 			}
 		})
 	}
