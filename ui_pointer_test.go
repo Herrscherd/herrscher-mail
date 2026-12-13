@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	mailboxesSample  = `[{"name":"work","kind":"gmail"}]`
+	mailboxesSample  = `[{"name":"bravo","kind":"linked","folders":["Projets"],"default":"read","agents":{"agent-a":"write"}},{"name":"alpha","kind":"gmail","default":"none"}]`
 	declaredPointers = 6
 )
 
