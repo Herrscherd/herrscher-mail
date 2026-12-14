@@ -19,5 +19,15 @@
   {"id": "mail.read.from", "description": "Heading of the sender of a message", "other": "From: {{.Value}}"},
   {"id": "mail.read.to", "description": "Heading of the recipients of a message", "other": "To: {{.Value}}"},
   {"id": "mail.read.date", "description": "Heading of the date of a message", "other": "Date: {{.Value}}"},
-  {"id": "mail.read.truncated", "description": "Note under a message cut to its stored size", "other": "the message was cut to its stored size"}
+  {"id": "mail.read.truncated", "description": "Note under a message cut to its stored size", "other": "the message was cut to its stored size"},
+  {"id": "mail.ui.rail.mail", "description": "Interface text mail.ui.rail.mail", "other": "Mail"},
+  {"id": "mail.ui.view.mailboxes", "description": "Interface text mail.ui.view.mailboxes", "other": "Mailboxes"},
+  {"id": "mail.ui.mailbox", "description": "Interface text mail.ui.mailbox", "other": "Connected mailbox"},
+  {"id": "mail.ui.field.name", "description": "Interface text mail.ui.field.name", "other": "Name"},
+  {"id": "mail.ui.field.kind", "description": "Interface text mail.ui.field.kind", "other": "Kind"},
+  {"id": "mail.ui.field.from", "description": "Interface text mail.ui.field.from", "other": "From"},
+  {"id": "mail.ui.field.subject", "description": "Interface text mail.ui.field.subject", "other": "Subject"},
+  {"id": "mail.ui.field.date", "description": "Interface text mail.ui.field.date", "other": "Date"},
+  {"id": "mail.ui.empty.mailboxes", "description": "Interface text mail.ui.empty.mailboxes", "other": "No mailbox is connected yet. Add one with the mail add command."},
+  {"id": "mail.ui.empty.messages", "description": "Interface text mail.ui.empty.messages", "other": "No synced message in this mailbox."}
 ]

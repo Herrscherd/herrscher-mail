@@ -30,3 +30,7 @@ same OAuth endpoint, the same scope and the same search serve them. The tests
 of `search_test.go` run the search against a fake Gmail server, not against a
 Workspace account: they prove the requests (metadata format only, no bodies),
 not Workspace behaviour.
+
+## Desktop interface
+
+The desktop app adds a Mail entry to its rail. Its Mailboxes view lists the connected mailboxes and the newest synced messages of each one (sender, subject and date), read only. The declaration is the `ui/` folder, `ui/ui.json` and its icons, embedded in the plugin and checked by the tests.

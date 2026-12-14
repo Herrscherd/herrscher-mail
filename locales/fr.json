@@ -19,5 +19,15 @@
   {"id": "mail.read.from", "description": "Titre de l'expéditeur d'un message", "other": "De : {{.Value}}"},
   {"id": "mail.read.to", "description": "Titre des destinataires d'un message", "other": "À : {{.Value}}"},
   {"id": "mail.read.date", "description": "Titre de la date d'un message", "other": "Date : {{.Value}}"},
-  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message a été coupé à sa taille stockée"}
+  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message a été coupé à sa taille stockée"},
+  {"id": "mail.ui.rail.mail", "description": "Texte d'interface mail.ui.rail.mail", "other": "Mail"},
+  {"id": "mail.ui.view.mailboxes", "description": "Texte d'interface mail.ui.view.mailboxes", "other": "Boîtes"},
+  {"id": "mail.ui.mailbox", "description": "Texte d'interface mail.ui.mailbox", "other": "Boîte connectée"},
+  {"id": "mail.ui.field.name", "description": "Texte d'interface mail.ui.field.name", "other": "Nom"},
+  {"id": "mail.ui.field.kind", "description": "Texte d'interface mail.ui.field.kind", "other": "Type"},
+  {"id": "mail.ui.field.from", "description": "Texte d'interface mail.ui.field.from", "other": "Expéditeur"},
+  {"id": "mail.ui.field.subject", "description": "Texte d'interface mail.ui.field.subject", "other": "Sujet"},
+  {"id": "mail.ui.field.date", "description": "Texte d'interface mail.ui.field.date", "other": "Date"},
+  {"id": "mail.ui.empty.mailboxes", "description": "Texte d'interface mail.ui.empty.mailboxes", "other": "Aucune boîte n'est connectée pour l'instant. Ajoute-en une avec la commande mail add."},
+  {"id": "mail.ui.empty.messages", "description": "Texte d'interface mail.ui.empty.messages", "other": "Aucun message synchronisé dans cette boîte."}
 ]
