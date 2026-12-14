@@ -13,12 +13,13 @@ import (
 
 const mailboxRefreshSeconds = 300
 
-func declaredVerbs() []contracts.Cmd {
+func declaredVerbs() []contracts.UIVerb {
 	plugin := pluginDeclaration()
 	family := plugin.Connector.Family()
-	verbs := []contracts.Cmd{{Path: []string{family, "list"}, ReadOnly: true}}
+	owner := plugin.Manifest.Kind
+	verbs := []contracts.UIVerb{{Path: []string{family, "list"}, Owner: owner, ReadOnly: true}}
 	for _, spec := range plugin.Connector.Operations() {
-		verbs = append(verbs, contracts.Cmd{Path: []string{family, spec.Name}, ReadOnly: spec.Effect == contracts.EffectRead})
+		verbs = append(verbs, contracts.UIVerb{Path: []string{family, spec.Name}, Owner: owner, ReadOnly: spec.Effect == contracts.EffectRead})
 	}
 	return verbs
 }
@@ -28,7 +29,7 @@ func loadInterface(plugin contracts.Plugin) (contracts.UIBundle, error) {
 	if err != nil {
 		return contracts.UIBundle{}, err
 	}
-	if err := bundle.CheckVerbs(declaredVerbs(), nil); err != nil {
+	if err := bundle.CheckVerbs(declaredVerbs()); err != nil {
 		return contracts.UIBundle{}, err
 	}
 	return bundle, nil
