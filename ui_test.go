@@ -148,6 +148,11 @@ func TestTheInterfaceRefusesWhatThisConnectorDoesNotDeclare(t *testing.T) {
 			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "send"} },
 			want:   contracts.ErrUIWrite,
 		},
+		{
+			name:   "a binding reads a verb mail does not have",
+			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "nope"} },
+			want:   contracts.ErrUIVerb,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
