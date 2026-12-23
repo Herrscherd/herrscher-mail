@@ -104,10 +104,13 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
+	if err := lib.prepare(); err != nil {
+		return err
+	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: defaultBackoff}
 	pass, err := newGmailSync(lib, a.exclusions, client)
 	if err != nil {
-		return err
+		return errors.Join(err, lib.flush())
 	}
 	err = pass.run(ctx)
 	if err == nil {

@@ -49,6 +49,22 @@ type gmailClient struct {
 	http    *http.Client
 	token   string
 	backoff time.Duration
+	budget  *requestBudget
+}
+
+type requestBudget struct {
+	left int
+}
+
+func (b *requestBudget) spend() error {
+	if b == nil {
+		return nil
+	}
+	if b.left == 0 {
+		return errBudgetSpent
+	}
+	b.left--
+	return nil
 }
 
 type header struct {
@@ -154,6 +170,12 @@ func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessag
 	return message, err
 }
 
+func (c gmailClient) minimal(ctx context.Context, identifier string) (rawMessage, error) {
+	var message rawMessage
+	err := c.get(ctx, "/messages/"+identifier, url.Values{"format": {"minimal"}}, &message)
+	return message, err
+}
+
 func (c gmailClient) full(ctx context.Context, identifier string) (rawMessage, error) {
 	var message rawMessage
 	err := c.get(ctx, "/messages/"+identifier, url.Values{"format": {"full"}}, &message)
@@ -166,6 +188,9 @@ func (c gmailClient) get(ctx context.Context, path string, query url.Values, int
 		target += "?" + query.Encode()
 	}
 	for attempt := 1; ; attempt++ {
+		if err := c.budget.spend(); err != nil {
+			return err
+		}
 		retryAfter, retryable, err := c.once(ctx, target, into)
 		if !retryable || attempt == maxAttempts {
 			return err
@@ -184,7 +209,10 @@ func (c gmailClient) once(ctx context.Context, target string, into any) (time.Du
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return 0, false, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, false, ctxErr
+		}
+		return 0, false, ErrUnreachable
 	}
 	retryAfter, retryable, err := answer(response, into)
 	return retryAfter, retryable, errors.Join(err, response.Body.Close())
@@ -206,7 +234,10 @@ func answer(response *http.Response, into any) (time.Duration, bool, error) {
 	if len(raw) > maxResponseBytes {
 		return 0, false, ErrResponseTooLarge
 	}
-	return 0, false, json.Unmarshal(raw, into)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return 0, false, errUnreadableAnswer
+	}
+	return 0, false, nil
 }
 
 func retryAfterOf(response *http.Response) time.Duration {

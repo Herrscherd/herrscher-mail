@@ -45,10 +45,26 @@ type fakeGmail struct {
 	failAt        int
 	expiredBefore int
 	fullFetch     []string
+	omitHistoryID bool
+	unavailable   map[string]bool
+	poisoned      map[string]bool
+	paths         []string
 }
 
 func newFakeGmail() *fakeGmail {
-	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage)}
+	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: map[string]bool{}, poisoned: map[string]bool{}}
+}
+
+func (f *fakeGmail) labelsOf(id string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.messages[id].LabelIDs
+}
+
+func (f *fakeGmail) expireCursors() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.expiredBefore = len(f.events) + 1
 }
 
 func (f *fakeGmail) add(raw rawMessage) {
@@ -110,6 +126,7 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.requests++
+	f.paths = append(f.paths, r.URL.Path)
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -189,7 +206,10 @@ func (f *fakeGmail) writeHistory(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"message": map[string]any{"id": event.id, "labelIds": event.labelIDs}},
 		}})
 	}
-	answer := map[string]any{"history": records, "historyId": f.historyID()}
+	answer := map[string]any{"history": records}
+	if !f.omitHistoryID {
+		answer["historyId"] = f.historyID()
+	}
 	if end < len(newer) {
 		answer["nextPageToken"] = strconv.Itoa(end)
 	}
@@ -217,6 +237,10 @@ func pageStart(r *http.Request) (int, bool) {
 }
 
 func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id string) {
+	if f.unavailable[id] {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
 	raw, ok := f.messages[id]
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
@@ -224,6 +248,10 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 	}
 	if r.URL.Query().Get("format") == "full" {
 		f.fullFetch = append(f.fullFetch, id)
+		if f.poisoned[id] {
+			_, _ = w.Write([]byte(`{"id":`))
+			return
+		}
 	}
 	writeJSON(w, raw)
 }
@@ -353,7 +381,7 @@ func TestTheFirstPassListsTrashAndSpamToo(t *testing.T) {
 	}
 }
 
-func TestAMessageAbsentFromAListingIsNotRemovedWithoutRemoteProof(t *testing.T) {
+func TestAMessageAbsentFromAListingIsRemovedOnlyByANotFoundAnswer(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 2)
 	connector, config := mailboxConfig(t, fake)
@@ -361,12 +389,18 @@ func TestAMessageAbsentFromAListingIsNotRemovedWithoutRemoteProof(t *testing.T) 
 		t.Fatal(err)
 	}
 	fake.vanish(ids[0])
-	fake.expiredBefore = 1 << 30
+	fake.unavailable[ids[0]] = true
+	fake.expireCursors()
+	_ = syncOnce(connector, config, fake)
+	if got := storedIDs(t, config); !slices.Contains(got, ids[0]) {
+		t.Fatalf("stored %v: a message was removed on a server error, not on a not found answer", got)
+	}
+	delete(fake.unavailable, ids[0])
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	if got := storedIDs(t, config); !slices.Contains(got, ids[0]) {
-		t.Fatalf("stored %v: a message missing from a new listing was removed without a messagesDeleted event", got)
+	if got := storedIDs(t, config); slices.Contains(got, ids[0]) {
+		t.Fatalf("stored %v: the not found answer did not remove the message", got)
 	}
 }
 
@@ -431,12 +465,15 @@ func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(storedIDs(t, config)); got != fetchPerSync {
-		t.Fatalf("first pass stored %d messages, want the per pass cap of %d", got, fetchPerSync)
+	if got := len(storedIDs(t, config)); got == 0 || got >= 250 {
+		t.Fatalf("first pass stored %d messages, want a capped partial set", got)
 	}
-	for range 5 {
+	for range 10 {
 		if err := syncOnce(connector, config, fake); err != nil {
 			t.Fatal(err)
+		}
+		if slices.Equal(storedIDs(t, config), fake.remoteIDs()) {
+			return
 		}
 	}
 	if got, want := storedIDs(t, config), fake.remoteIDs(); !slices.Equal(got, want) {

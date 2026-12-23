@@ -17,46 +17,55 @@ const (
 	maxStoredMessages = 5000
 )
 
+var errCorrupt = errors.New("a stored file is not readable JSON")
+
 type library struct {
 	root    string
 	entries map[string]Message
+	broken  map[string]bool
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message)}
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool)}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Join(root, messagesDir), storeDirMode); err != nil {
 		return nil, err
 	}
 	names, err := lib.storedIDs()
 	if err != nil {
 		return nil, err
 	}
-	var indexed []Message
+	var indexed []indexedEntry
 	found, err := lib.readJSON(indexFile, &indexed)
 	if err != nil && !errors.Is(err, errCorrupt) {
 		return nil, err
 	}
-	if found && err == nil && sameEntries(indexed, names) {
+	if found && err == nil && lib.indexMatches(indexed, names) {
 		lib.fill(indexed)
 		return lib, nil
 	}
-	if err := lib.rebuild(names); err != nil {
-		return nil, err
-	}
-	if err := lib.flush(); err != nil {
-		return nil, err
-	}
-	return lib, nil
+	return lib, lib.rebuild(names)
 }
 
-var errCorrupt = errors.New("a stored file is not readable JSON")
+func (l *library) prepare() error {
+	if err := os.MkdirAll(filepath.Join(l.root, messagesDir), storeDirMode); err != nil {
+		return err
+	}
+	err := os.Remove(filepath.Join(l.root, indexFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
 
-func sameEntries(indexed []Message, names []string) bool {
+type indexedEntry struct {
+	Message  Message `json:"message"`
+	Size     int64   `json:"size"`
+	Modified int64   `json:"modified"`
+}
+
+func (l *library) indexMatches(indexed []indexedEntry, names []string) bool {
 	if len(indexed) != len(names) {
 		return false
 	}
@@ -64,34 +73,54 @@ func sameEntries(indexed []Message, names []string) bool {
 	for _, identifier := range names {
 		stored[identifier] = true
 	}
-	for index := range indexed {
-		if !stored[indexed[index].ID] {
+	for _, entry := range indexed {
+		if !stored[entry.Message.ID] {
+			return false
+		}
+		size, modified, err := l.fileState(entry.Message.ID)
+		if err != nil || size != entry.Size || modified != entry.Modified {
 			return false
 		}
 	}
 	return true
 }
 
-func (l *library) fill(indexed []Message) {
-	for index := range indexed {
-		l.entries[indexed[index].ID] = indexed[index]
+func (l *library) fileState(identifier string) (int64, int64, error) {
+	info, err := os.Stat(filepath.Join(l.root, messagesDir, identifier+".json"))
+	if err != nil {
+		return 0, 0, err
+	}
+	return info.Size(), info.ModTime().UnixNano(), nil
+}
+
+func (l *library) fill(indexed []indexedEntry) {
+	for _, entry := range indexed {
+		l.entries[entry.Message.ID] = entry.Message
 	}
 }
 
 func (l *library) rebuild(names []string) error {
-	l.entries = make(map[string]Message, len(names))
 	for _, identifier := range names {
-		message, err := l.get(identifier)
-		if err != nil {
+		message, err := l.load(identifier)
+		switch {
+		case errors.Is(err, ErrNoMessage):
+			continue
+		case errors.Is(err, errCorrupt):
+			l.broken[identifier] = true
+		case err != nil:
 			return err
+		default:
+			l.entries[identifier] = message.indexed()
 		}
-		l.entries[identifier] = message.indexed()
 	}
 	return nil
 }
 
 func (l *library) storedIDs() ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(l.root, messagesDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +147,35 @@ func (l *library) has(identifier string) bool {
 	return known
 }
 
+func (l *library) identifiers() []string {
+	return slices.Sorted(func(yield func(string) bool) {
+		for identifier := range l.entries {
+			if !yield(identifier) {
+				return
+			}
+		}
+	})
+}
+
+func (l *library) brokenIDs() []string {
+	return slices.Sorted(func(yield func(string) bool) {
+		for identifier := range l.broken {
+			if !yield(identifier) {
+				return
+			}
+		}
+	})
+}
+
 func (l *library) get(identifier string) (Message, error) {
+	message, err := l.load(identifier)
+	if errors.Is(err, errCorrupt) {
+		return Message{}, &unreadableStoredMessage{id: identifier}
+	}
+	return message, err
+}
+
+func (l *library) load(identifier string) (Message, error) {
 	var message Message
 	if !validMessageID(identifier) {
 		return message, ErrNoMessage
@@ -137,10 +194,14 @@ func (l *library) put(message Message) error {
 	if !validMessageID(message.ID) {
 		return ErrNoMessage
 	}
+	if err := os.MkdirAll(filepath.Join(l.root, messagesDir), storeDirMode); err != nil {
+		return err
+	}
 	if err := l.writeJSON(filepath.Join(messagesDir, message.ID+".json"), message); err != nil {
 		return err
 	}
 	l.entries[message.ID] = message.indexed()
+	delete(l.broken, message.ID)
 	return nil
 }
 
@@ -153,6 +214,7 @@ func (l *library) remove(identifier string) error {
 		return err
 	}
 	delete(l.entries, identifier)
+	delete(l.broken, identifier)
 	return nil
 }
 
@@ -198,7 +260,16 @@ func (l *library) evict(limit int) error {
 }
 
 func (l *library) flush() error {
-	return l.writeJSON(indexFile, l.list())
+	messages := l.list()
+	indexed := make([]indexedEntry, 0, len(messages))
+	for _, message := range messages {
+		size, modified, err := l.fileState(message.ID)
+		if err != nil {
+			return err
+		}
+		indexed = append(indexed, indexedEntry{Message: message, Size: size, Modified: modified})
+	}
+	return l.writeJSON(indexFile, indexed)
 }
 
 func (l *library) labels() ([]Label, error) {
@@ -220,6 +291,9 @@ func (l *library) writeJSON(name string, value any) error {
 		return err
 	}
 	if _, err := temporary.Write(raw); err != nil {
+		return errors.Join(err, closeAndRemove(temporary))
+	}
+	if err := temporary.Sync(); err != nil {
 		return errors.Join(err, closeAndRemove(temporary))
 	}
 	if err := temporary.Close(); err != nil {
