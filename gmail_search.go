@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -14,9 +13,6 @@ import (
 
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
-
-// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
-var ErrSearchParticipant = errors.New("a mail search names one or more participants, each an email address")
 
 type metadataSearch struct {
 	api  string

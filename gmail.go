@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,27 +24,18 @@ const (
 	headerReplyTo    = "Reply-To"
 	headerTo         = "To"
 	headerCc         = "Cc"
+	headerBcc        = "Bcc"
 	headerSubject    = "Subject"
+	headerMessageID  = "Message-ID"
+	headerInReplyTo  = "In-Reply-To"
+	headerReferences = "References"
 	headerDate       = "Date"
 )
 
-var (
-	// ErrSignInExpired reports an account whose access Gmail refused: the operator signs in again.
-	ErrSignInExpired = errors.New("the Gmail sign in of this account expired: sign in again")
-	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
-	ErrResponseTooLarge = errors.New("the answer of Gmail is larger than the connector reads")
-)
+var historyTypes = []string{"messageAdded", "messageDeleted", "labelAdded", "labelRemoved"}
 
 func metadataHeaders() []string {
-	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerSubject, headerDate}
-}
-
-type apiError struct {
-	code int
-}
-
-func (e *apiError) Error() string {
-	return "Gmail answered status " + strconv.Itoa(e.code)
+	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences}
 }
 
 type gmailClient struct {
@@ -55,19 +45,15 @@ type gmailClient struct {
 	backoff time.Duration
 }
 
-type label struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
-}
-
 type header struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 
 type messagePart struct {
+	PartID   string        `json:"partId"`
 	MimeType string        `json:"mimeType"`
+	Filename string        `json:"filename"`
 	Headers  []header      `json:"headers"`
 	Body     partBody      `json:"body"`
 	Parts    []messagePart `json:"parts"`
@@ -75,6 +61,7 @@ type messagePart struct {
 
 type partBody struct {
 	Data string `json:"data"`
+	Size int64  `json:"size"`
 }
 
 type rawMessage struct {
@@ -86,18 +73,36 @@ type rawMessage struct {
 	Payload      messagePart `json:"payload"`
 }
 
+type messageRef struct {
+	ID       string   `json:"id"`
+	LabelIDs []string `json:"labelIds"`
+}
+
 type idPage struct {
-	Messages      []idEntry `json:"messages"`
-	NextPageToken string    `json:"nextPageToken"`
+	Messages      []messageRef `json:"messages"`
+	NextPageToken string       `json:"nextPageToken"`
 }
 
-type idEntry struct {
-	ID string `json:"id"`
+type historyRecord struct {
+	MessagesAdded   []historyItem `json:"messagesAdded"`
+	MessagesDeleted []historyItem `json:"messagesDeleted"`
+	LabelsAdded     []historyItem `json:"labelsAdded"`
+	LabelsRemoved   []historyItem `json:"labelsRemoved"`
 }
 
-func (c gmailClient) labels(ctx context.Context) ([]label, error) {
+type historyItem struct {
+	Message messageRef `json:"message"`
+}
+
+type historyPage struct {
+	History       []historyRecord `json:"history"`
+	NextPageToken string          `json:"nextPageToken"`
+	HistoryID     string          `json:"historyId"`
+}
+
+func (c gmailClient) labels(ctx context.Context) ([]Label, error) {
 	var answer struct {
-		Labels []label `json:"labels"`
+		Labels []Label `json:"labels"`
 	}
 	if err := c.get(ctx, "/labels", nil, &answer); err != nil {
 		return nil, err
@@ -105,30 +110,32 @@ func (c gmailClient) labels(ctx context.Context) ([]label, error) {
 	return answer.Labels, nil
 }
 
-func (c gmailClient) messageIDs(ctx context.Context, limit int) ([]string, error) {
-	var ids []string
-	pageToken := ""
-	for len(ids) < limit {
-		query := url.Values{"maxResults": {strconv.Itoa(pageSize)}}
-		if pageToken != "" {
-			query.Set("pageToken", pageToken)
-		}
-		var page idPage
-		if err := c.get(ctx, "/messages", query, &page); err != nil {
-			return nil, err
-		}
-		for _, entry := range page.Messages {
-			ids = append(ids, entry.ID)
-		}
-		if page.NextPageToken == "" {
-			break
-		}
-		pageToken = page.NextPageToken
+func (c gmailClient) profile(ctx context.Context) (string, error) {
+	var answer struct {
+		HistoryID string `json:"historyId"`
 	}
-	if len(ids) > limit {
-		ids = ids[:limit]
+	err := c.get(ctx, "/profile", nil, &answer)
+	return answer.HistoryID, err
+}
+
+func (c gmailClient) messagePage(ctx context.Context, token string) (idPage, error) {
+	query := url.Values{"maxResults": {strconv.Itoa(pageSize)}, "includeSpamTrash": {"true"}}
+	if token != "" {
+		query.Set("pageToken", token)
 	}
-	return ids, nil
+	var page idPage
+	err := c.get(ctx, "/messages", query, &page)
+	return page, err
+}
+
+func (c gmailClient) history(ctx context.Context, startHistoryID, token string) (historyPage, error) {
+	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": historyTypes, "maxResults": {strconv.Itoa(pageSize)}}
+	if token != "" {
+		query.Set("pageToken", token)
+	}
+	var page historyPage
+	err := c.get(ctx, "/history", query, &page)
+	return page, err
 }
 
 func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessage, error) {
@@ -236,7 +243,7 @@ func (m rawMessage) headerValue(name string) string {
 func (m rawMessage) addresses() []string {
 	return []string{
 		m.headerValue(headerFrom), m.headerValue(headerSender), m.headerValue(headerReplyTo),
-		m.headerValue(headerTo), m.headerValue(headerCc),
+		m.headerValue(headerTo), m.headerValue(headerCc), m.headerValue(headerBcc),
 	}
 }
 
@@ -248,26 +255,7 @@ func (m rawMessage) date() time.Time {
 	return time.UnixMilli(millis).UTC()
 }
 
-func (m rawMessage) plainText() string {
-	return plainTextOf(m.Payload)
-}
-
-func plainTextOf(part messagePart) string {
-	if part.MimeType == "text/plain" && part.Body.Data != "" {
-		return decodeBody(part.Body.Data)
-	}
-	for _, child := range part.Parts {
-		if text := plainTextOf(child); text != "" {
-			return text
-		}
-	}
-	return ""
-}
-
-func decodeBody(data string) string {
-	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
-	if err != nil {
-		return ""
-	}
-	return string(decoded)
+func isStatus(err error, code int) bool {
+	status, found := errors.AsType[*apiError](err)
+	return found && status.code == code
 }

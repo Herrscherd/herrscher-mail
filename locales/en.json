@@ -1,33 +1,197 @@
 [
-  {"id": "mail.kind.gmail", "description": "Help of the kind gmail", "other": "Gmail, read only, signed in with the browser"},
-  {"id": "mail.setting.client_id", "description": "Help of the setting client_id", "other": "OAuth client ID of your Google application, required, not secret, such as 1234-abc.apps.googleusercontent.com"},
-  {"id": "mail.setting.exclude", "description": "Help of the setting exclude", "other": "domains never read by an agent, comma separated, such as bank.example"},
-  {"id": "mail.op.ls", "description": "Help of the operation mail ls", "other": "list the synced messages of a mailbox, newest first"},
-  {"id": "mail.op.read", "description": "Help of the operation mail read", "other": "read one synced message of a mailbox"},
-  {"id": "mail.op.labels", "description": "Help of the operation mail labels", "other": "list the labels of a mailbox"},
-  {"id": "mail.op.draft", "description": "Help of the operation mail draft", "other": "draft a message in a mailbox (not available yet)"},
-  {"id": "mail.op.send", "description": "Help of the operation mail send", "other": "send a message from a mailbox (not available yet)"},
-  {"id": "mail.error.unavailable", "description": "Error of a draft or send request, refused for now", "other": "not available yet: no message was drafted or sent"},
-  {"id": "mail.param.folder", "description": "Help of the parameter folder of mail draft", "other": "the folder the draft is filed under, inside the mailbox"},
-  {"id": "mail.param.mailbox", "description": "Help of the parameter mailbox", "other": "the mailbox, as mail list names it"},
-  {"id": "mail.param.label", "description": "Help of the parameter label of mail ls", "other": "only the messages with this label"},
-  {"id": "mail.param.id", "description": "Help of the parameter id of mail read", "other": "the message id, as mail ls lists it"},
-  {"id": "mail.ls.empty", "description": "Text of an empty listing", "other": "no synced message in {{.Mailbox}}"},
-  {"id": "mail.ls.truncated", "description": "Text of a listing cut at its limit", "other": "the listing stops at {{.Limit}} messages"},
-  {"id": "mail.labels.empty", "description": "Text of an empty label listing", "other": "no label in {{.Mailbox}}"},
-  {"id": "mail.read.subject", "description": "Heading of the subject of a message", "other": "Subject: {{.Value}}"},
-  {"id": "mail.read.from", "description": "Heading of the sender of a message", "other": "From: {{.Value}}"},
-  {"id": "mail.read.to", "description": "Heading of the recipients of a message", "other": "To: {{.Value}}"},
-  {"id": "mail.read.date", "description": "Heading of the date of a message", "other": "Date: {{.Value}}"},
-  {"id": "mail.read.truncated", "description": "Note under a message cut to its stored size", "other": "the message was cut to its stored size"},
-  {"id": "mail.ui.rail.mail", "description": "Interface text mail.ui.rail.mail", "other": "Mail"},
-  {"id": "mail.ui.view.mailboxes", "description": "Interface text mail.ui.view.mailboxes", "other": "Mailboxes"},
-  {"id": "mail.ui.mailbox", "description": "Interface text mail.ui.mailbox", "other": "Connected mailbox"},
-  {"id": "mail.ui.field.name", "description": "Interface text mail.ui.field.name", "other": "Name"},
-  {"id": "mail.ui.field.kind", "description": "Interface text mail.ui.field.kind", "other": "Kind"},
-  {"id": "mail.ui.field.from", "description": "Interface text mail.ui.field.from", "other": "From"},
-  {"id": "mail.ui.field.subject", "description": "Interface text mail.ui.field.subject", "other": "Subject"},
-  {"id": "mail.ui.field.date", "description": "Interface text mail.ui.field.date", "other": "Date"},
-  {"id": "mail.ui.empty.mailboxes", "description": "Interface text mail.ui.empty.mailboxes", "other": "No mailbox is connected yet. Add one with the mail add command."},
-  {"id": "mail.ui.empty.messages", "description": "Interface text mail.ui.empty.messages", "other": "No synced message in this mailbox."}
+  {
+    "id": "mail.kind.gmail",
+    "description": "Help of the kind gmail",
+    "other": "Gmail, read only, signed in with the browser"
+  },
+  {
+    "id": "mail.setting.client_id",
+    "description": "Help of the setting client_id",
+    "other": "OAuth client ID of your Google application, required, not secret, such as 1234-abc.apps.googleusercontent.com"
+  },
+  {
+    "id": "mail.setting.exclude",
+    "description": "Help of the setting exclude",
+    "other": "domains never read by an agent, comma separated, such as bank.example"
+  },
+  {
+    "id": "mail.op.ls",
+    "description": "Help of the operation mail ls",
+    "other": "list the synced messages of a mailbox, newest first"
+  },
+  {
+    "id": "mail.op.read",
+    "description": "Help of the operation mail read",
+    "other": "read one synced message of a mailbox"
+  },
+  {
+    "id": "mail.op.labels",
+    "description": "Help of the operation mail labels",
+    "other": "list the labels of a mailbox"
+  },
+  {
+    "id": "mail.op.draft",
+    "description": "Help of the operation mail draft",
+    "other": "draft a message in a mailbox (not available yet)"
+  },
+  {
+    "id": "mail.op.send",
+    "description": "Help of the operation mail send",
+    "other": "send a message from a mailbox (not available yet)"
+  },
+  {
+    "id": "mail.error.unavailable",
+    "description": "Error of a draft or send request, refused for now",
+    "other": "not available yet: no message was drafted or sent"
+  },
+  {
+    "id": "mail.param.folder",
+    "description": "Help of the parameter folder of mail draft",
+    "other": "the folder the draft is filed under, inside the mailbox"
+  },
+  {
+    "id": "mail.param.mailbox",
+    "description": "Help of the parameter mailbox",
+    "other": "the mailbox, as mail list names it"
+  },
+  {
+    "id": "mail.param.label",
+    "description": "Help of the parameter label of mail ls",
+    "other": "only the messages with this label"
+  },
+  {
+    "id": "mail.param.id",
+    "description": "Help of the parameter id of mail read",
+    "other": "the message id, as mail ls lists it"
+  },
+  {
+    "id": "mail.ls.empty",
+    "description": "Text of an empty listing",
+    "other": "no synced message in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.ls.truncated",
+    "description": "Text of a listing cut at its limit",
+    "other": "the listing stops at {{.Limit}} messages"
+  },
+  {
+    "id": "mail.labels.empty",
+    "description": "Text of an empty label listing",
+    "other": "no label in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.read.subject",
+    "description": "Heading of the subject of a message",
+    "other": "Subject: {{.Value}}"
+  },
+  {
+    "id": "mail.read.from",
+    "description": "Heading of the sender of a message",
+    "other": "From: {{.Value}}"
+  },
+  {
+    "id": "mail.read.to",
+    "description": "Heading of the recipients of a message",
+    "other": "To: {{.Value}}"
+  },
+  {
+    "id": "mail.read.date",
+    "description": "Heading of the date of a message",
+    "other": "Date: {{.Value}}"
+  },
+  {
+    "id": "mail.read.truncated",
+    "description": "Note under a message cut to its stored size",
+    "other": "the message was cut to its stored size"
+  },
+  {
+    "id": "mail.ui.rail.mail",
+    "description": "Interface text mail.ui.rail.mail",
+    "other": "Mail"
+  },
+  {
+    "id": "mail.ui.view.mailboxes",
+    "description": "Interface text mail.ui.view.mailboxes",
+    "other": "Mailboxes"
+  },
+  {
+    "id": "mail.ui.mailbox",
+    "description": "Interface text mail.ui.mailbox",
+    "other": "Connected mailbox"
+  },
+  {
+    "id": "mail.ui.field.name",
+    "description": "Interface text mail.ui.field.name",
+    "other": "Name"
+  },
+  {
+    "id": "mail.ui.field.kind",
+    "description": "Interface text mail.ui.field.kind",
+    "other": "Kind"
+  },
+  {
+    "id": "mail.ui.field.from",
+    "description": "Interface text mail.ui.field.from",
+    "other": "From"
+  },
+  {
+    "id": "mail.ui.field.subject",
+    "description": "Interface text mail.ui.field.subject",
+    "other": "Subject"
+  },
+  {
+    "id": "mail.ui.field.date",
+    "description": "Interface text mail.ui.field.date",
+    "other": "Date"
+  },
+  {
+    "id": "mail.ui.empty.mailboxes",
+    "description": "Interface text mail.ui.empty.mailboxes",
+    "other": "No mailbox is connected yet. Add one with the mail add command."
+  },
+  {
+    "id": "mail.ui.empty.messages",
+    "description": "Interface text mail.ui.empty.messages",
+    "other": "No synced message in this mailbox."
+  },
+  {
+    "id": "mail.error.sign_in_expired",
+    "description": "Error of a mailbox whose Gmail sign in expired",
+    "other": "the Gmail sign in of this mailbox expired: sign in again"
+  },
+  {
+    "id": "mail.error.no_message",
+    "description": "Error of a message the mailbox does not hold",
+    "other": "no such message in this mailbox"
+  },
+  {
+    "id": "mail.error.bad_exclusion",
+    "description": "Error of an excluded domain that is not a domain name",
+    "other": "an excluded domain is a dotted domain name, such as bank.example"
+  },
+  {
+    "id": "mail.error.response_too_large",
+    "description": "Error of a Gmail answer above the read limit",
+    "other": "the answer of Gmail is larger than the connector reads"
+  },
+  {
+    "id": "mail.error.remote_status",
+    "description": "Error of a Gmail answer with a failing status",
+    "other": "Gmail answered status {{.Status}}"
+  },
+  {
+    "id": "mail.error.no_state_dir",
+    "description": "Error of a mail connector without a state directory",
+    "other": "the mail connector was given no state directory"
+  },
+  {
+    "id": "mail.error.search_participant",
+    "description": "Error of a mail search naming no address",
+    "other": "a mail search names one or more participants, each an email address"
+  },
+  {
+    "id": "mail.read.attachment",
+    "description": "Line naming an attachment of a message",
+    "other": "Attachment {{.Part}}: {{.Name}} ({{.Type}}, {{.Size}} bytes)"
+  }
 ]

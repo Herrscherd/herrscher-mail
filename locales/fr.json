@@ -1,33 +1,197 @@
 [
-  {"id": "mail.kind.gmail", "description": "Aide du type gmail", "other": "Gmail, en lecture seule, connexion par le navigateur"},
-  {"id": "mail.setting.client_id", "description": "Aide du réglage client_id", "other": "identifiant client OAuth de votre application Google, obligatoire, non secret, comme 1234-abc.apps.googleusercontent.com"},
-  {"id": "mail.setting.exclude", "description": "Aide du réglage exclude", "other": "domaines jamais lus par un agent, séparés par des virgules, comme banque.exemple"},
-  {"id": "mail.op.ls", "description": "Aide de l'opération mail ls", "other": "lister les messages synchronisés d'une boîte, du plus récent"},
-  {"id": "mail.op.read", "description": "Aide de l'opération mail read", "other": "lire un message synchronisé d'une boîte"},
-  {"id": "mail.op.labels", "description": "Aide de l'opération mail labels", "other": "lister les libellés d'une boîte"},
-  {"id": "mail.op.draft", "description": "Aide de l'opération mail draft", "other": "rédiger un message dans une boîte (pas encore disponible)"},
-  {"id": "mail.op.send", "description": "Aide de l'opération mail send", "other": "envoyer un message depuis une boîte (pas encore disponible)"},
-  {"id": "mail.error.unavailable", "description": "Erreur d'une demande de rédaction ou d'envoi, refusée pour l'instant", "other": "pas encore disponible : aucun message n'a été rédigé ni envoyé"},
-  {"id": "mail.param.folder", "description": "Aide du paramètre dossier de mail draft", "other": "le dossier où ranger le brouillon, dans la boîte"},
-  {"id": "mail.param.mailbox", "description": "Aide du paramètre boîte", "other": "la boîte, comme la nomme mail list"},
-  {"id": "mail.param.label", "description": "Aide du paramètre label de mail ls", "other": "seulement les messages de ce libellé"},
-  {"id": "mail.param.id", "description": "Aide du paramètre id de mail read", "other": "l'identifiant du message, comme le liste mail ls"},
-  {"id": "mail.ls.empty", "description": "Texte d'une liste vide", "other": "aucun message synchronisé dans {{.Mailbox}}"},
-  {"id": "mail.ls.truncated", "description": "Texte d'une liste coupée à sa limite", "other": "la liste s'arrête à {{.Limit}} messages"},
-  {"id": "mail.labels.empty", "description": "Texte d'une liste de libellés vide", "other": "aucun libellé dans {{.Mailbox}}"},
-  {"id": "mail.read.subject", "description": "Titre de l'objet d'un message", "other": "Objet : {{.Value}}"},
-  {"id": "mail.read.from", "description": "Titre de l'expéditeur d'un message", "other": "De : {{.Value}}"},
-  {"id": "mail.read.to", "description": "Titre des destinataires d'un message", "other": "À : {{.Value}}"},
-  {"id": "mail.read.date", "description": "Titre de la date d'un message", "other": "Date : {{.Value}}"},
-  {"id": "mail.read.truncated", "description": "Note sous un message coupé à sa taille stockée", "other": "le message a été coupé à sa taille stockée"},
-  {"id": "mail.ui.rail.mail", "description": "Texte d'interface mail.ui.rail.mail", "other": "Mail"},
-  {"id": "mail.ui.view.mailboxes", "description": "Texte d'interface mail.ui.view.mailboxes", "other": "Boîtes"},
-  {"id": "mail.ui.mailbox", "description": "Texte d'interface mail.ui.mailbox", "other": "Boîte connectée"},
-  {"id": "mail.ui.field.name", "description": "Texte d'interface mail.ui.field.name", "other": "Nom"},
-  {"id": "mail.ui.field.kind", "description": "Texte d'interface mail.ui.field.kind", "other": "Type"},
-  {"id": "mail.ui.field.from", "description": "Texte d'interface mail.ui.field.from", "other": "Expéditeur"},
-  {"id": "mail.ui.field.subject", "description": "Texte d'interface mail.ui.field.subject", "other": "Sujet"},
-  {"id": "mail.ui.field.date", "description": "Texte d'interface mail.ui.field.date", "other": "Date"},
-  {"id": "mail.ui.empty.mailboxes", "description": "Texte d'interface mail.ui.empty.mailboxes", "other": "Aucune boîte n'est connectée pour l'instant. Ajoute-en une avec la commande mail add."},
-  {"id": "mail.ui.empty.messages", "description": "Texte d'interface mail.ui.empty.messages", "other": "Aucun message synchronisé dans cette boîte."}
+  {
+    "id": "mail.kind.gmail",
+    "description": "Aide du type gmail",
+    "other": "Gmail, en lecture seule, connexion par le navigateur"
+  },
+  {
+    "id": "mail.setting.client_id",
+    "description": "Aide du réglage client_id",
+    "other": "identifiant client OAuth de votre application Google, obligatoire, non secret, comme 1234-abc.apps.googleusercontent.com"
+  },
+  {
+    "id": "mail.setting.exclude",
+    "description": "Aide du réglage exclude",
+    "other": "domaines jamais lus par un agent, séparés par des virgules, comme banque.exemple"
+  },
+  {
+    "id": "mail.op.ls",
+    "description": "Aide de l'opération mail ls",
+    "other": "lister les messages synchronisés d'une boîte, du plus récent"
+  },
+  {
+    "id": "mail.op.read",
+    "description": "Aide de l'opération mail read",
+    "other": "lire un message synchronisé d'une boîte"
+  },
+  {
+    "id": "mail.op.labels",
+    "description": "Aide de l'opération mail labels",
+    "other": "lister les libellés d'une boîte"
+  },
+  {
+    "id": "mail.op.draft",
+    "description": "Aide de l'opération mail draft",
+    "other": "rédiger un message dans une boîte (pas encore disponible)"
+  },
+  {
+    "id": "mail.op.send",
+    "description": "Aide de l'opération mail send",
+    "other": "envoyer un message depuis une boîte (pas encore disponible)"
+  },
+  {
+    "id": "mail.error.unavailable",
+    "description": "Erreur d'une demande de rédaction ou d'envoi, refusée pour l'instant",
+    "other": "pas encore disponible : aucun message n'a été rédigé ni envoyé"
+  },
+  {
+    "id": "mail.param.folder",
+    "description": "Aide du paramètre dossier de mail draft",
+    "other": "le dossier où ranger le brouillon, dans la boîte"
+  },
+  {
+    "id": "mail.param.mailbox",
+    "description": "Aide du paramètre boîte",
+    "other": "la boîte, comme la nomme mail list"
+  },
+  {
+    "id": "mail.param.label",
+    "description": "Aide du paramètre label de mail ls",
+    "other": "seulement les messages de ce libellé"
+  },
+  {
+    "id": "mail.param.id",
+    "description": "Aide du paramètre id de mail read",
+    "other": "l'identifiant du message, comme le liste mail ls"
+  },
+  {
+    "id": "mail.ls.empty",
+    "description": "Texte d'une liste vide",
+    "other": "aucun message synchronisé dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.ls.truncated",
+    "description": "Texte d'une liste coupée à sa limite",
+    "other": "la liste s'arrête à {{.Limit}} messages"
+  },
+  {
+    "id": "mail.labels.empty",
+    "description": "Texte d'une liste de libellés vide",
+    "other": "aucun libellé dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.read.subject",
+    "description": "Titre de l'objet d'un message",
+    "other": "Objet : {{.Value}}"
+  },
+  {
+    "id": "mail.read.from",
+    "description": "Titre de l'expéditeur d'un message",
+    "other": "De : {{.Value}}"
+  },
+  {
+    "id": "mail.read.to",
+    "description": "Titre des destinataires d'un message",
+    "other": "À : {{.Value}}"
+  },
+  {
+    "id": "mail.read.date",
+    "description": "Titre de la date d'un message",
+    "other": "Date : {{.Value}}"
+  },
+  {
+    "id": "mail.read.truncated",
+    "description": "Note sous un message coupé à sa taille stockée",
+    "other": "le message a été coupé à sa taille stockée"
+  },
+  {
+    "id": "mail.ui.rail.mail",
+    "description": "Texte d'interface mail.ui.rail.mail",
+    "other": "Mail"
+  },
+  {
+    "id": "mail.ui.view.mailboxes",
+    "description": "Texte d'interface mail.ui.view.mailboxes",
+    "other": "Boîtes"
+  },
+  {
+    "id": "mail.ui.mailbox",
+    "description": "Texte d'interface mail.ui.mailbox",
+    "other": "Boîte connectée"
+  },
+  {
+    "id": "mail.ui.field.name",
+    "description": "Texte d'interface mail.ui.field.name",
+    "other": "Nom"
+  },
+  {
+    "id": "mail.ui.field.kind",
+    "description": "Texte d'interface mail.ui.field.kind",
+    "other": "Type"
+  },
+  {
+    "id": "mail.ui.field.from",
+    "description": "Texte d'interface mail.ui.field.from",
+    "other": "Expéditeur"
+  },
+  {
+    "id": "mail.ui.field.subject",
+    "description": "Texte d'interface mail.ui.field.subject",
+    "other": "Sujet"
+  },
+  {
+    "id": "mail.ui.field.date",
+    "description": "Texte d'interface mail.ui.field.date",
+    "other": "Date"
+  },
+  {
+    "id": "mail.ui.empty.mailboxes",
+    "description": "Texte d'interface mail.ui.empty.mailboxes",
+    "other": "Aucune boîte n'est connectée pour l'instant. Ajoute-en une avec la commande mail add."
+  },
+  {
+    "id": "mail.ui.empty.messages",
+    "description": "Texte d'interface mail.ui.empty.messages",
+    "other": "Aucun message synchronisé dans cette boîte."
+  },
+  {
+    "id": "mail.error.sign_in_expired",
+    "description": "Erreur d'une boîte dont la connexion Gmail a expiré",
+    "other": "la connexion Gmail de cette boîte a expiré : reconnectez-vous"
+  },
+  {
+    "id": "mail.error.no_message",
+    "description": "Erreur d'un message que la boîte ne détient pas",
+    "other": "aucun message de cette boîte ne porte cet identifiant"
+  },
+  {
+    "id": "mail.error.bad_exclusion",
+    "description": "Erreur d'un domaine exclu qui n'est pas un nom de domaine",
+    "other": "un domaine exclu est un nom de domaine avec un point, par exemple bank.example"
+  },
+  {
+    "id": "mail.error.response_too_large",
+    "description": "Erreur d'une réponse de Gmail au-delà de la limite de lecture",
+    "other": "la réponse de Gmail dépasse la taille lue par le connecteur"
+  },
+  {
+    "id": "mail.error.remote_status",
+    "description": "Erreur d'une réponse de Gmail en échec",
+    "other": "Gmail a répondu avec le statut {{.Status}}"
+  },
+  {
+    "id": "mail.error.no_state_dir",
+    "description": "Erreur d'un connecteur mail sans dossier d'état",
+    "other": "le connecteur mail n'a reçu aucun dossier d'état"
+  },
+  {
+    "id": "mail.error.search_participant",
+    "description": "Erreur d'une recherche de courrier sans adresse",
+    "other": "une recherche de courrier nomme un ou plusieurs correspondants, chacun une adresse e-mail"
+  },
+  {
+    "id": "mail.read.attachment",
+    "description": "Ligne nommant une pièce jointe d'un message",
+    "other": "Pièce jointe {{.Part}} : {{.Name}} ({{.Type}}, {{.Size}} octets)"
+  }
 ]

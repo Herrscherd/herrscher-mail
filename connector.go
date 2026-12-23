@@ -127,7 +127,7 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	wanted, filtered := call.Value(paramLabel)
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
-		if filtered && !hasLabel(messages[index], names, wanted) {
+		if filtered && !messages[index].hasLabel(names, wanted) {
 			continue
 		}
 		summaries = append(summaries, summarize(messages[index], names))
@@ -141,12 +141,9 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 
 func read(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	id, _ := call.Value(paramID)
-	message, err := mailbox.store.loadMessage(id)
+	message, err := mailbox.message(id)
 	if err != nil {
 		return contracts.OperationOutput{}, err
-	}
-	if mailbox.exclusions.excludesMessage(message) {
-		return contracts.OperationOutput{}, ErrNoMessage
 	}
 	names, err := mailbox.labelNames()
 	if err != nil {
@@ -156,12 +153,12 @@ func read(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 }
 
 func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := mailbox.store.labels()
+	found, err := mailbox.labelList()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if found == nil {
-		found = []label{}
+		found = []Label{}
 	}
 	return contracts.OperationOutput{Data: found}, nil
 }

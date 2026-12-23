@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"errors"
 	"fmt"
 	"net/mail"
 	"regexp"
@@ -9,9 +8,6 @@ import (
 )
 
 var domainToken = regexp.MustCompile(`@([^\s<>,;"()]+)`)
-
-// ErrBadExclusion reports an excluded domain that is not a dotted domain name.
-var ErrBadExclusion = errors.New("an excluded domain is a dotted domain name, such as bank.example")
 
 type exclusions []string
 

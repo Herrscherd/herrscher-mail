@@ -22,20 +22,18 @@ type summary struct {
 type fullMessage struct {
 	summary
 
-	To        string `json:"to"`
-	Cc        string `json:"cc"`
-	Body      string `json:"body"`
-	Truncated bool   `json:"truncated"`
+	To          string       `json:"to"`
+	Cc          string       `json:"cc"`
+	Body        string       `json:"body"`
+	Truncated   bool         `json:"truncated"`
+	Attachments []Attachment `json:"attachments"`
 }
 
 type listing struct {
 	Truncated bool `json:"truncated"`
 }
 
-const (
-	unreadLabel = "UNREAD"
-	textValue   = "Value"
-)
+const textValue = "Value"
 
 func summarize(message Message, names map[string]string) summary {
 	return summary{
@@ -45,18 +43,19 @@ func summarize(message Message, names map[string]string) summary {
 		Subject: message.Subject,
 		Date:    message.Date,
 		Labels:  namesOf(message, names),
-		Unread:  hasLabel(message, names, unreadLabel),
+		Unread:  message.Unread,
 		Snippet: message.Snippet,
 	}
 }
 
 func full(message Message, names map[string]string) fullMessage {
 	return fullMessage{
-		summary:   summarize(message, names),
-		To:        message.To,
-		Cc:        message.Cc,
-		Body:      message.Body,
-		Truncated: message.Truncated,
+		summary:     summarize(message, names),
+		To:          message.To,
+		Cc:          message.Cc,
+		Body:        message.Body,
+		Truncated:   message.Truncated,
+		Attachments: message.Attachments,
 	}
 }
 
@@ -115,6 +114,11 @@ func readText(view contracts.TextView) (string, error) {
 		view.Text("mail.read.to", map[string]any{textValue: message.To}),
 		view.Text("mail.read.date", map[string]any{textValue: message.Date.UTC().Format(time.RFC3339)}),
 	}
+	for _, attachment := range message.Attachments {
+		head = append(head, view.Text("mail.read.attachment", map[string]any{
+			"Part": attachment.Part, "Name": attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
+		}))
+	}
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
 	if message.Truncated {
 		text += "\n\n" + view.Text("mail.read.truncated", nil)
@@ -123,7 +127,7 @@ func readText(view contracts.TextView) (string, error) {
 }
 
 func labelsText(view contracts.TextView) (string, error) {
-	var found []label
+	var found []Label
 	if err := json.Unmarshal(view.Data, &found); err != nil {
 		return "", err
 	}
