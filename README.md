@@ -7,45 +7,70 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-Each pass of the Gmail connector first lists the mailbox with
-`includeSpamTrash=true`, then follows `users.history.list` from the history
-identifier saved at the start of that listing. The cursor only advances once the
-changes it covers are written locally, so a capped or interrupted pass resumes
-where it stopped, with no gap and no repeat. A history cursor that Gmail no
-longer accepts (HTTP 404) makes the connector list the mailbox again.
+A pass of the Gmail connector runs three phases in order, each with its own
+position saved on disk, all within one budget of 500 Gmail requests:
 
-- A label change or a deletion comes from history. A message is removed locally
-  only on a `messagesDeleted` event from Gmail. A message missing from a listing
-  is never treated as deleted.
-- A pass that fails at any step deletes nothing locally.
-- Each pass examines at most a fixed number of unknown messages. Known messages
-  cost nothing; excluded messages are examined again on each pass until the
-  listing completes.
+1. **History.** `users.history.list` is followed from the saved history
+   identifier. A label change or a `messagesDeleted` event is applied, and the
+   cursor moves to the last identifier once the changes it covers are written.
+2. **Listing.** When a listing is pending, the mailbox is listed with
+   `includeSpamTrash=true` and each unknown message is fetched. The listing
+   examines at most 5000 messages, and a message that arrives during a listing
+   is picked up by the next pass.
+3. **Verification.** After a listing, or when the cursor was refused, each
+   stored message is checked with `format=minimal`. Its labels are updated, and
+   it is removed only when Gmail answers 404. A message is also removed when
+   a `messagesDeleted` event for it is applied in the history phase.
+
+A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
+without a history identifier, takes a new cursor before the listing and the
+verification are started again. Nothing is removed from a missing answer, from a
+server error or from an interruption: a pass that fails at any step deletes
+nothing locally, and the next pass resumes from the saved positions.
+
+- A message that is absent from a listing is never removed on that fact alone.
+- A Gmail identifier that is not a valid message identifier is skipped before
+  any request is sent for it.
+- A full message whose answer is too large or unreadable is stored with its
+  headers and snippet and marked `truncated`; a metadata answer that is
+  unreadable is skipped.
 
 ## Local storage
 
-Messages are kept as one JSON file per message, with an index that is a cache:
-when it is missing, stale or unreadable, it is rebuilt from the files. The
-library holds at most 5000 messages. The oldest are evicted first, and starred
-messages are never evicted.
+Messages are kept as one JSON file per message, written through a temporary file
+that is flushed to disk before it replaces the previous one. The index is a
+cache: it is reused only when each file still has the size and modification
+time recorded in it, and it is rebuilt from the files otherwise. Reads never
+write to the store.
+
+The library keeps at most 5000 unstarred messages. The oldest unstarred messages
+are evicted first. Starred messages are never evicted, so a library with many
+starred messages can hold more than 5000 messages.
+
+A message file that cannot be read is hidden from the listings and reading it
+returns an error that names the message. The next sync downloads it again.
 
 A stored message holds its headers (sender, recipients including Bcc, subject,
 Message-ID, In-Reply-To, References, date), its labels, a snippet and a text
 body. The body is the `text/plain` part, or the text of the `text/html` part
-with `script`, `style`, `head` and `template` skipped. Attachments are kept as
-metadata only (part identifier, name, type and size): their content is never
-stored or downloaded.
+with `script`, `style`, `head` and `template` skipped. The HTML is read as a
+token stream, so deeply nested markup does not exhaust the stack. Attachments
+are kept as metadata only (part identifier, name, type and size): their content
+is never stored or downloaded.
 
 A message whose Bcc, sender or recipient is under an excluded domain is never
-stored, and no read operation renders it.
+stored, and no read operation renders it. Domain names are compared in their
+ASCII form, so an internationalised domain and its punycode form match.
 
 ## Errors
 
 Every error an operator can see has a catalogue key in `locales/en.json` and
 `locales/fr.json`. Sign-in expiry is reported as `ErrSignInExpired`, matched with
 `errors.Is`. A Gmail answer with a failing status is reported with its status
-code, and an answer above the read limit as `ErrResponseTooLarge`. Errors never
-contain a token, a password or mail content.
+code, and an answer above the read limit as `ErrResponseTooLarge`. A transport
+failure is reported as `ErrUnreachable` without the request URL, so it carries
+neither a search term, an address nor a page token. Errors never contain a
+token, a password or mail content.
 
 ## Peer hook and mailapi
 
