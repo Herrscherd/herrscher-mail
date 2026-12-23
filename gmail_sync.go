@@ -50,11 +50,7 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient) (*gmail
 
 func (s *gmailSync) run(ctx context.Context) error {
 	s.budget = fetchPerSync
-	labels, err := s.client.labels(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.library.writeJSON(labelsFile, labels); err != nil {
+	if err := s.refreshLabels(ctx); err != nil {
 		return err
 	}
 	if !s.state.Listing && s.state.Cursor != "" {
@@ -64,12 +60,25 @@ func (s *gmailSync) run(ctx context.Context) error {
 		}
 	}
 	if !s.state.Listing {
-		if err = s.startListing(ctx); err != nil {
+		if err := s.startListing(ctx); err != nil {
 			return err
 		}
 	}
-	_, err = s.list(ctx)
+	_, err := s.list(ctx)
 	return err
+}
+
+func (s *gmailSync) refreshLabels(ctx context.Context) error {
+	labels, err := s.client.labels(ctx)
+	if err != nil {
+		return err
+	}
+	return s.library.writeJSON(labelsFile, labels)
+}
+
+type scan struct {
+	offset int
+	capped bool
 }
 
 func (s *gmailSync) startListing(ctx context.Context) error {
@@ -95,9 +104,9 @@ func (s *gmailSync) list(ctx context.Context) (bool, error) {
 		for _, ref := range page.Messages {
 			identifiers = append(identifiers, ref.ID)
 		}
-		next, capped, err := s.examine(ctx, identifiers)
-		s.state.Offset = next
-		if err != nil || capped {
+		pass, err := s.examine(ctx, identifiers)
+		s.state.Offset = pass.offset
+		if err != nil || pass.capped {
 			return false, errors.Join(err, s.save())
 		}
 		if page.NextPageToken == "" {
@@ -112,20 +121,20 @@ func (s *gmailSync) list(ctx context.Context) (bool, error) {
 	}
 }
 
-func (s *gmailSync) examine(ctx context.Context, identifiers []string) (next int, capped bool, err error) {
+func (s *gmailSync) examine(ctx context.Context, identifiers []string) (scan, error) {
 	for index := s.state.Offset; index < len(identifiers); index++ {
 		if s.library.has(identifiers[index]) {
 			continue
 		}
 		if s.budget == 0 {
-			return index, true, nil
+			return scan{offset: index, capped: true}, nil
 		}
 		s.budget--
-		if err = s.fetchNew(ctx, identifiers[index]); err != nil {
-			return index, false, err
+		if err := s.fetchNew(ctx, identifiers[index]); err != nil {
+			return scan{offset: index}, err
 		}
 	}
-	return len(identifiers), false, nil
+	return scan{offset: len(identifiers)}, nil
 }
 
 func (s *gmailSync) history(ctx context.Context) error {
@@ -138,9 +147,9 @@ func (s *gmailSync) history(ctx context.Context) error {
 		if err != nil {
 			return errors.Join(err, s.save())
 		}
-		next, capped, err := s.apply(ctx, eventsOf(page), s.state.Offset)
-		s.state.Offset = next
-		if err != nil || capped {
+		pass, err := s.apply(ctx, eventsOf(page), s.state.Offset)
+		s.state.Offset = pass.offset
+		if err != nil || pass.capped {
 			return errors.Join(err, s.save())
 		}
 		if page.NextPageToken == "" {
@@ -171,14 +180,14 @@ func eventsOf(page historyPage) []historyEvent {
 	return events
 }
 
-func (s *gmailSync) apply(ctx context.Context, events []historyEvent, from int) (int, bool, error) {
+func (s *gmailSync) apply(ctx context.Context, events []historyEvent, from int) (scan, error) {
 	for index := from; index < len(events); index++ {
 		capped, err := s.applyEvent(ctx, events[index])
 		if err != nil || capped {
-			return index, capped, err
+			return scan{offset: index, capped: capped}, err
 		}
 	}
-	return len(events), false, nil
+	return scan{offset: len(events)}, nil
 }
 
 func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) (bool, error) {

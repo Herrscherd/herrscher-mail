@@ -94,6 +94,7 @@ func reopenedCount(t *testing.T, root string) int {
 func indexDamages() map[string]func(t *testing.T, root string) {
 	return map[string]func(t *testing.T, root string){
 		"missing": func(t *testing.T, root string) {
+			t.Helper()
 			if err := os.Remove(filepath.Join(root, indexFile)); err != nil {
 				t.Fatal(err)
 			}
@@ -105,6 +106,7 @@ func indexDamages() map[string]func(t *testing.T, root string) {
 
 func writeIndex(content string) func(t *testing.T, root string) {
 	return func(t *testing.T, root string) {
+		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, indexFile), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}

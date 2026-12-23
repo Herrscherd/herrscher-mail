@@ -183,14 +183,14 @@ func (l *library) evict(limit int) error {
 	}
 	oldest := l.list()
 	slices.Reverse(oldest)
-	for _, message := range oldest {
+	for index := range oldest {
 		if len(l.entries) <= limit {
 			return nil
 		}
-		if message.Starred {
+		if oldest[index].Starred {
 			continue
 		}
-		if err := l.remove(message.ID); err != nil {
+		if err := l.remove(oldest[index].ID); err != nil {
 			return err
 		}
 	}

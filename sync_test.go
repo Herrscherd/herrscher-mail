@@ -305,8 +305,9 @@ func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, message := range lib.list() {
-		ids = append(ids, message.ID)
+	messages := lib.list()
+	for index := range messages {
+		ids = append(ids, messages[index].ID)
 	}
 	slices.Sort(ids)
 	return ids

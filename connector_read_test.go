@@ -11,7 +11,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig, *fakeGmail) {
+func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []Label{
@@ -27,11 +27,11 @@ func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.Co
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	return instance, config, fake
+	return instance, config
 }
 
 func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
-	instance, config, _ := syncedReadMailbox(t)
+	instance, config := syncedReadMailbox(t)
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 }
 
 func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
-	instance, config, _ := syncedReadMailbox(t)
+	instance, config := syncedReadMailbox(t)
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramLabel: "Projets"},
 	})
