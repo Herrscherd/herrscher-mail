@@ -17,8 +17,10 @@ func TestAMessageKeepsItsThreadingHeadersBccAndAttachmentsWithoutTheirContent(t 
 		Payload: messagePart{
 			MimeType: "multipart/mixed",
 			Headers: []header{
-				{Name: "From", Value: "a@shop.example"}, {Name: "Bcc", Value: "hidden@bank.example"},
-				{Name: "Message-ID", Value: "<m1@shop.example>"}, {Name: "In-Reply-To", Value: "<m0@shop.example>"},
+				{Name: "From", Value: "a@shop.example"},
+				{Name: "Bcc", Value: "hidden@bank.example"},
+				{Name: "Message-ID", Value: "<m1@shop.example>"},
+				{Name: "In-Reply-To", Value: "<m0@shop.example>"},
 				{Name: "References", Value: "<m0@shop.example>"},
 			},
 			Parts: []messagePart{

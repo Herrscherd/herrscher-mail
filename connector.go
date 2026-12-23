@@ -48,7 +48,8 @@ func Connector() *contracts.Connector {
 }
 
 func newConnector(client *http.Client, api string) *contracts.Connector {
-	return contracts.NewConnector(Family, kinds(), buildFactory(client, api),
+	return contracts.NewConnector(
+		Family, kinds(), buildFactory(client, api),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue}},
