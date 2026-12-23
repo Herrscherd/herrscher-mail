@@ -37,7 +37,7 @@ func (s *searchServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.query.Store(&criteria)
 		var page idPage
 		for _, id := range s.order {
-			page.Messages = append(page.Messages, idEntry{ID: id})
+			page.Messages = append(page.Messages, messageRef{ID: id})
 		}
 		writeJSON(w, page)
 		return

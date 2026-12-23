@@ -26,10 +26,7 @@ var (
 
 func emittedValues(t *testing.T) map[string]any {
 	t.Helper()
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatal(err)
-	}
+	instance, _, config, _ := syncedReadMailbox(t)
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
 	if err != nil {
 		t.Fatal(err)

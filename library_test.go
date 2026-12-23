@@ -1,0 +1,92 @@
+package mail
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"../labels", "a/b", "", "a.b", "..", "x y"} {
+		if err := lib.put(Message{ID: id}); !errors.Is(err, ErrNoMessage) {
+			t.Errorf("put(%q) = %v, want ErrNoMessage", id, err)
+		}
+		if _, err := lib.get(id); !errors.Is(err, ErrNoMessage) {
+			t.Errorf("get(%q) = %v, want ErrNoMessage", id, err)
+		}
+	}
+	if err := lib.put(Message{ID: "abc-DEF_9"}); err != nil {
+		t.Fatalf("a non hexadecimal Gmail-style identifier is refused: %v", err)
+	}
+}
+
+func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for index, id := range []string{"1", "2", "3", "4"} {
+		message := Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour), Starred: id == "1"}
+		if err := lib.put(message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := lib.evict(2); err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, message := range lib.list() {
+		kept = append(kept, message.ID)
+	}
+	if len(kept) != 2 || kept[0] != "4" || kept[1] != "1" {
+		t.Fatalf("kept %v, want the newest 4 and the starred 1", kept)
+	}
+	if _, err := os.Stat(filepath.Join(lib.root, messagesDir, "2.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the evicted message file is still there: %v", err)
+	}
+}
+
+func TestTheIndexIsRebuiltFromTheFilesWhenMissingStaleOrUnreadable(t *testing.T) {
+	root := t.TempDir()
+	lib, err := openLibrary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a1", "b2"} {
+		if err := lib.put(Message{ID: id, Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := lib.flush(); err != nil {
+		t.Fatal(err)
+	}
+	for name, index := range map[string]string{
+		"missing":    "",
+		"stale":      `[{"id":"a1"}]`,
+		"unreadable": `{not json`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if index == "" {
+				if err := os.Remove(filepath.Join(root, indexFile)); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(filepath.Join(root, indexFile), []byte(index), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := openLibrary(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(reopened.list()); got != 2 {
+				t.Fatalf("reopened library lists %d messages, want 2 rebuilt from the files", got)
+			}
+		})
+	}
+}

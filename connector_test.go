@@ -85,7 +85,7 @@ func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
 }
 
 func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
-	_, instance, _, config := testMailbox(t)
+	instance, _, config := builtMailbox(t, newFakeGmail())
 	catalog, err := i18n.NewCatalog(nil, localeRoot{})
 	if err != nil {
 		t.Fatal(err)

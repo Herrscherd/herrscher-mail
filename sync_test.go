@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,75 +21,223 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+const (
+	fakeListPage    = 3
+	fakeHistoryPage = 2
+	systemTrash     = "TRASH"
+)
+
+type fakeEvent struct {
+	seq      int
+	kind     string
+	id       string
+	labelIDs []string
+}
+
 type fakeGmail struct {
-	mu        sync.Mutex
-	token     string
-	labels    []label
-	messages  []rawMessage
-	failPath  string
-	failCode  int
-	fullFetch []string
+	mu            sync.Mutex
+	token         string
+	labels        []Label
+	order         []string
+	messages      map[string]rawMessage
+	events        []fakeEvent
+	requests      int
+	failAt        int
+	expiredBefore int
+	fullFetch     []string
+}
+
+func newFakeGmail() *fakeGmail {
+	return &fakeGmail{token: "access-1", messages: map[string]rawMessage{}}
+}
+
+func (f *fakeGmail) add(raw rawMessage) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messages[raw.ID] = raw
+	f.order = append(f.order, raw.ID)
+	f.record("messageAdded", raw.ID, raw.LabelIDs)
+}
+
+func (f *fakeGmail) remove(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forget(id)
+	f.record("messageDeleted", id, nil)
+}
+
+func (f *fakeGmail) vanish(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forget(id)
+}
+
+func (f *fakeGmail) relabel(id string, labelIDs []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	raw := f.messages[id]
+	raw.LabelIDs = labelIDs
+	f.messages[id] = raw
+	f.record("labelAdded", id, labelIDs)
+}
+
+func (f *fakeGmail) forget(id string) {
+	delete(f.messages, id)
+	f.order = slices.DeleteFunc(f.order, func(other string) bool { return other == id })
+}
+
+func (f *fakeGmail) record(kind, id string, labelIDs []string) {
+	f.events = append(f.events, fakeEvent{seq: len(f.events) + 1, kind: kind, id: id, labelIDs: labelIDs})
+}
+
+func (f *fakeGmail) historyID() string {
+	return strconv.Itoa(len(f.events))
+}
+
+func (f *fakeGmail) requestCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests
+}
+
+func (f *fakeGmail) failNext(offset int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failAt = f.requests + offset
 }
 
 func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.requests++
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if f.failPath != "" && strings.HasPrefix(r.URL.Path, f.failPath) {
-		w.WriteHeader(f.failCode)
+	if f.failAt == f.requests {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	path := strings.TrimPrefix(r.URL.Path, "/users/me")
 	switch {
-	case r.URL.Path == "/users/me/labels":
+	case path == "/profile":
+		writeJSON(w, map[string]any{"historyId": f.historyID()})
+	case path == "/labels":
 		writeJSON(w, map[string]any{"labels": f.labels})
-	case r.URL.Path == "/users/me/messages":
-		f.writeIDs(w, r)
-	case strings.HasPrefix(r.URL.Path, "/users/me/messages/"):
-		f.writeMessage(w, r)
+	case path == "/messages":
+		f.writeList(w, r)
+	case path == "/history":
+		f.writeHistory(w, r)
+	case strings.HasPrefix(path, "/messages/"):
+		f.writeMessage(w, r, strings.TrimPrefix(path, "/messages/"))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
 }
 
-func (f *fakeGmail) writeIDs(w http.ResponseWriter, r *http.Request) {
-	const perPage = 2
-	start := 0
-	if token := r.URL.Query().Get("pageToken"); token != "" {
-		parsed, err := strconv.Atoi(token)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
+func (f *fakeGmail) writeList(w http.ResponseWriter, r *http.Request) {
+	includeSpamTrash := r.URL.Query().Get("includeSpamTrash") == "true"
+	var visible []string
+	for _, id := range f.order {
+		if !includeSpamTrash && slices.Contains(f.messages[id].LabelIDs, systemTrash) {
+			continue
 		}
-		start = parsed
+		visible = append(visible, id)
 	}
-	end := min(start+perPage, len(f.messages))
-	var entries []map[string]string
-	for index := range f.messages[start:end] {
-		entries = append(entries, map[string]string{"id": f.messages[start+index].ID})
+	start, ok := pageStart(r)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	end := min(start+fakeListPage, len(visible))
+	entries := []map[string]string{}
+	for _, id := range visible[start:end] {
+		entries = append(entries, map[string]string{"id": id})
 	}
 	answer := map[string]any{"messages": entries}
-	if end < len(f.messages) {
+	if end < len(visible) {
 		answer["nextPageToken"] = strconv.Itoa(end)
 	}
 	writeJSON(w, answer)
 }
 
-func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/users/me/messages/")
-	for index := range f.messages {
-		if f.messages[index].ID != id {
-			continue
-		}
-		if r.URL.Query().Get("format") == "full" {
-			f.fullFetch = append(f.fullFetch, id)
-		}
-		writeJSON(w, f.messages[index])
+func (f *fakeGmail) writeHistory(w http.ResponseWriter, r *http.Request) {
+	start, err := strconv.Atoi(r.URL.Query().Get("startHistoryId"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	w.WriteHeader(http.StatusNotFound)
+	if start < f.expiredBefore {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	offset, ok := pageStart(r)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	var newer []fakeEvent
+	for _, event := range f.events {
+		if event.seq > start {
+			newer = append(newer, event)
+		}
+	}
+	end := min(offset+fakeHistoryPage, len(newer))
+	var records []map[string]any
+	for _, event := range newer[offset:end] {
+		records = append(records, map[string]any{historyKey(event.kind): []any{
+			map[string]any{"message": map[string]any{"id": event.id, "labelIds": event.labelIDs}},
+		}})
+	}
+	answer := map[string]any{"history": records, "historyId": f.historyID()}
+	if end < len(newer) {
+		answer["nextPageToken"] = strconv.Itoa(end)
+	}
+	writeJSON(w, answer)
+}
+
+func historyKey(kind string) string {
+	switch kind {
+	case "messageAdded":
+		return "messagesAdded"
+	case "messageDeleted":
+		return "messagesDeleted"
+	default:
+		return "labelsAdded"
+	}
+}
+
+func pageStart(r *http.Request) (int, bool) {
+	token := r.URL.Query().Get("pageToken")
+	if token == "" {
+		return 0, true
+	}
+	start, err := strconv.Atoi(token)
+	return start, err == nil
+}
+
+func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id string) {
+	raw, ok := f.messages[id]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if r.URL.Query().Get("format") == "full" {
+		f.fullFetch = append(f.fullFetch, id)
+	}
+	writeJSON(w, raw)
+}
+
+func (f *fakeGmail) remoteIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(func(yield func(string) bool) {
+		for id := range f.messages {
+			if !yield(id) {
+				return
+			}
+		}
+	})
 }
 
 func decoded[T any](t *testing.T, value any) T {
@@ -120,7 +269,8 @@ func gmailMessage(id, from, subject, body string, labels []string, when time.Tim
 		ID: id, ThreadID: "t" + id, LabelIDs: labels, Snippet: body,
 		InternalDate: strconv.FormatInt(when.UnixMilli(), 10),
 		Payload: messagePart{
-			Headers: []header{{Name: "From", Value: from}, {Name: "To", Value: "me@example.test"}, {Name: "Subject", Value: subject}},
+			MimeType: "multipart/mixed",
+			Headers:  []header{{Name: "From", Value: from}, {Name: "To", Value: "me@example.test"}, {Name: "Subject", Value: subject}},
 			Parts: []messagePart{{
 				MimeType: "text/plain",
 				Body:     partBody{Data: base64.RawURLEncoding.EncodeToString([]byte(body))},
@@ -129,7 +279,7 @@ func gmailMessage(id, from, subject, body string, labels []string, when time.Tim
 	}
 }
 
-func syncedMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfig(t *testing.T, fake *fakeGmail) (*contracts.Connector, contracts.ConnectorConfig) {
 	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
@@ -141,6 +291,285 @@ func syncedMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance,
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return connector, config
+}
+
+func syncOnce(connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) error {
+	return connector.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+}
+
+func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
+	t.Helper()
+	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, message := range lib.list() {
+		ids = append(ids, message.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) Message {
+	t.Helper()
+	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := lib.get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message
+}
+
+var syncWhen = time.Date(2026, 1, 3, 9, 0, 0, 0, time.UTC)
+
+func seedMessages(fake *fakeGmail, count int) []string {
+	ids := make([]string, 0, count)
+	for index := range count {
+		id := fmt.Sprintf("%x", 0x10+index)
+		fake.add(gmailMessage(id, "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX"}, syncWhen.Add(-time.Duration(index)*time.Hour)))
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func TestTheFirstPassListsTrashAndSpamToo(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 2)
+	fake.add(gmailMessage("0f0", "Shop <a@shop.example>", "Corbeille", "x", []string{systemTrash}, syncWhen))
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedIDs(t, config); !slices.Contains(got, "0f0") {
+		t.Fatalf("stored %v, want the trashed message too (includeSpamTrash=true)", got)
+	}
+}
+
+func TestAMessageAbsentFromAListingIsNotRemovedWithoutRemoteProof(t *testing.T) {
+	fake := newFakeGmail()
+	ids := seedMessages(fake, 2)
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	fake.vanish(ids[0])
+	fake.expiredBefore = 1 << 30
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedIDs(t, config); !slices.Contains(got, ids[0]) {
+		t.Fatalf("stored %v: a message missing from a new listing was removed without a messagesDeleted event", got)
+	}
+}
+
+func TestADeletionEventRemovesTheMessageLocally(t *testing.T) {
+	fake := newFakeGmail()
+	ids := seedMessages(fake, 2)
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	fake.remove(ids[0])
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedIDs(t, config); slices.Contains(got, ids[0]) || len(got) != 1 {
+		t.Fatalf("stored %v, want only %s after its messagesDeleted event", got, ids[1])
+	}
+}
+
+func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
+	fake := newFakeGmail()
+	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", gmailUnread}, syncWhen))
+	ids := []string{"0a1"}
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if !storedMessage(t, config, ids[0]).Unread {
+		t.Fatal("a message labelled UNREAD at first sync is not unread")
+	}
+	fake.relabel(ids[0], []string{"INBOX", gmailStarred})
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	message := storedMessage(t, config, ids[0])
+	if message.Unread || !message.Starred {
+		t.Fatalf("after the label event message is unread=%t starred=%t, want read and starred", message.Unread, message.Starred)
+	}
+}
+
+func TestAnExpiredCursorRelistsEverythingWithoutError(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 2)
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	fake.add(gmailMessage("0a9", "Shop <a@shop.example>", "Neuf", "x", []string{"INBOX"}, syncWhen))
+	fake.expiredBefore = len(fake.events) + 1
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := storedIDs(t, config), fake.remoteIDs(); !slices.Equal(got, want) {
+		t.Fatalf("after the expired cursor stored %v, want %v", got, want)
+	}
+}
+
+func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 250)
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(storedIDs(t, config)); got != fetchPerSync {
+		t.Fatalf("first pass stored %d messages, want the per pass cap of %d", got, fetchPerSync)
+	}
+	for range 5 {
+		if err := syncOnce(connector, config, fake); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := storedIDs(t, config), fake.remoteIDs(); !slices.Equal(got, want) {
+		t.Fatalf("after the capped passes stored %d messages, want the %d remote ones", len(got), len(want))
+	}
+}
+
+func TestAnExcludedMessageIsNeverFetchedInFull(t *testing.T) {
+	fake := newFakeGmail()
+	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen))
+	connector, config := mailboxConfig(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.fullFetch) != 0 {
+		t.Fatalf("full fetches %v, want none for a message excluded by its metadata", fake.fullFetch)
+	}
+}
+
+func TestAStaleSignInIsReportedAsSignInExpired(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 1)
+	connector, config := mailboxConfig(t, fake)
+	fake.token = "revoked"
+	err := connector.Sync(context.Background(), config, tokenSecrets{token: "access-1"})
+	if !errors.Is(err, ErrSignInExpired) {
+		t.Fatalf("sync with a revoked token = %v, want ErrSignInExpired", err)
+	}
+}
+
+func TestAFailedGmailCallIsAKeyedRemoteStatus(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 1)
+	connector, config := mailboxConfig(t, fake)
+	fake.failNext(1)
+	err := syncOnce(connector, config, fake)
+	status, found := errors.AsType[*apiError](err)
+	if !found || status.code != http.StatusForbidden {
+		t.Fatalf("sync error = %v, want an apiError with status 403", err)
+	}
+	if status.MessageKey() != keyRemoteStatus {
+		t.Fatalf("message key = %q, want %q", status.MessageKey(), keyRemoteStatus)
+	}
+}
+
+func TestAnInterruptedSyncLosesNothingAndTheNextPassCatchesUp(t *testing.T) {
+	cuts := requestsOfChangingPass(t)
+	for cut := 1; cut <= cuts; cut++ {
+		t.Run(fmt.Sprintf("request %d", cut), func(t *testing.T) {
+			fake, connector, config := changedMailbox(t, true)
+			before := storedIDs(t, config)
+			fake.failNext(cut)
+			if err := syncOnce(connector, config, fake); err == nil {
+				t.Fatalf("the pass completed although request %d was refused", cut)
+			}
+			after := storedIDs(t, config)
+			for _, id := range before {
+				if id != "10" && !slices.Contains(after, id) {
+					t.Fatalf("after the failed pass %v lost %s, stored before %v", after, id, before)
+				}
+			}
+			assertCatchesUp(t, fake, connector, config)
+		})
+	}
+}
+
+func TestAnInterruptedFirstSyncCatchesUpAtEveryRequest(t *testing.T) {
+	cuts := requestsOfFirstPass(t)
+	for cut := 1; cut <= cuts; cut++ {
+		t.Run(fmt.Sprintf("request %d", cut), func(t *testing.T) {
+			fake, connector, config := changedMailbox(t, false)
+			fake.failNext(cut)
+			if err := syncOnce(connector, config, fake); err == nil {
+				t.Fatalf("the first pass completed although request %d was refused", cut)
+			}
+			assertCatchesUp(t, fake, connector, config)
+		})
+	}
+}
+
+func requestsOfChangingPass(t *testing.T) int {
+	t.Helper()
+	fake, connector, config := changedMailbox(t, true)
+	before := fake.requestCount()
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	return fake.requestCount() - before
+}
+
+func requestsOfFirstPass(t *testing.T) int {
+	t.Helper()
+	fake, connector, config := changedMailbox(t, false)
+	before := fake.requestCount()
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	return fake.requestCount() - before
+}
+
+func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *contracts.Connector, contracts.ConnectorConfig) {
+	t.Helper()
+	fake := newFakeGmail()
+	ids := seedMessages(fake, 7)
+	connector, config := mailboxConfig(t, fake)
+	if synced {
+		if err := syncOnce(connector, config, fake); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake.remove(ids[0])
+	fake.relabel(ids[1], []string{"INBOX", gmailStarred})
+	for index := range 3 {
+		fake.add(gmailMessage(fmt.Sprintf("%x", 0x80+index), "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen.Add(time.Duration(index)*time.Minute)))
+	}
+	return fake, connector, config
+}
+
+func assertCatchesUp(t *testing.T, fake *fakeGmail, connector *contracts.Connector, config contracts.ConnectorConfig) {
+	t.Helper()
+	for range 3 {
+		if err := syncOnce(connector, config, fake); err != nil {
+			t.Fatalf("catch-up pass: %v", err)
+		}
+	}
+	if got, want := storedIDs(t, config), fake.remoteIDs(); !slices.Equal(got, want) {
+		t.Fatalf("after the catch-up stored %v, want the remote %v", got, want)
+	}
+	if message := storedMessage(t, config, "11"); !message.Starred {
+		t.Fatal("the relabelled message is not starred after the catch-up")
+	}
+}
+
+func builtMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
+	t.Helper()
+	connector, config := mailboxConfig(t, fake)
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
@@ -151,172 +580,4 @@ func syncedMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance,
 		}
 	})
 	return instance, connector, config
-}
-
-func testMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
-	t.Helper()
-	when := time.Date(2026, 1, 3, 9, 0, 0, 0, time.UTC)
-	fake := &fakeGmail{
-		token: "access-1",
-		labels: []label{
-			{ID: "INBOX", Name: "INBOX", Type: "system"},
-			{ID: "UNREAD", Name: "UNREAD", Type: "system"},
-			{ID: "Label_1", Name: "Projets", Type: "user"},
-		},
-		messages: []rawMessage{
-			gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, when),
-			gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, when.Add(-time.Hour)),
-			gmailMessage("0c3", "X <x@Sub.Bank.Example>", "Relevé", "Secret", []string{"INBOX"}, when.Add(-2*time.Hour)),
-			gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, when.Add(-3*time.Hour)),
-		},
-	}
-	instance, connector, config := syncedMailbox(t, fake)
-	return fake, instance, connector, config
-}
-
-func TestTheSyncKeepsOnlyTheMessagesOutsideTheExcludedDomains(t *testing.T) {
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatalf("Sync = %v", err)
-	}
-	for _, id := range fake.fullFetch {
-		if id == "0b2" || id == "0c3" {
-			t.Errorf("the excluded message %s was fetched in full", id)
-		}
-	}
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
-	if err != nil {
-		t.Fatal(err)
-	}
-	summaries := decoded[[]summary](t, output.Data)
-	if len(summaries) != 2 || summaries[0].ID != "0a1" || summaries[1].ID != "0d4" {
-		t.Fatalf("listing = %+v, want 0a1 then 0d4", summaries)
-	}
-	if !summaries[0].Unread || summaries[1].Unread {
-		t.Errorf("unread markers = %v, %v, want true then false", summaries[0].Unread, summaries[1].Unread)
-	}
-}
-
-func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatal(err)
-	}
-	stored := store{root: filepath.Join(config.Dir, config.Instance.String())}
-	if err := stored.saveMessage(Message{ID: "0e5", From: "x@bank.example", Date: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	call := contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramID: "0e5"}}
-	if _, err := instance.Run(context.Background(), operationRead, call); !errors.Is(err, ErrNoMessage) {
-		t.Fatalf("read of an excluded message = %v, want ErrNoMessage", err)
-	}
-	if _, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatal(err)
-	}
-	filtered, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramLabel: "projets"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decoded[[]summary](t, filtered.Data); len(got) != 1 || got[0].ID != "0d4" {
-		t.Fatalf("label filter = %+v, want only 0d4", got)
-	}
-	read, err := instance.Run(context.Background(), operationRead, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramID: "0a1"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if message := decoded[fullMessage](t, read.Data); message.Body != "Il arrive demain" || message.Subject != "Colis" {
-		t.Fatalf("read = %+v", message)
-	}
-	labels, err := instance.Run(context.Background(), operationLabels, contracts.OperationCall{Target: config.Instance})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decoded[[]label](t, labels.Data); len(got) != 3 {
-		t.Fatalf("labels = %+v, want 3", got)
-	}
-}
-
-func TestAListingCutAtItsLimitSaysSo(t *testing.T) {
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatal(err)
-	}
-	stored := store{root: filepath.Join(config.Dir, config.Instance.String())}
-	for index := range ListMessages + 1 {
-		id := fmt.Sprintf("%x", 0x1000+index)
-		if err := stored.saveMessage(Message{ID: id, From: "a@shop.example", Date: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := stored.writeIndex(); err != nil {
-		t.Fatal(err)
-	}
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decoded[[]summary](t, output.Data); len(got) != ListMessages || !decoded[listing](t, output.Meta).Truncated {
-		t.Fatalf("listing holds %d and truncated = %v, want %d and true", len(got), decoded[listing](t, output.Meta).Truncated, ListMessages)
-	}
-}
-
-func TestAFailedSyncRemovesNothingAlreadyKept(t *testing.T) {
-	fake, instance, connector, config := testMailbox(t)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	fake.failPath, fake.failCode = "/users/me/messages/", http.StatusInternalServerError
-	fake.mu.Unlock()
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
-		t.Fatal("Sync against a failing Gmail returned no error")
-	}
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decoded[[]summary](t, output.Data); len(got) != 2 {
-		t.Fatalf("after a failed sync the listing holds %d messages, want the 2 kept", len(got))
-	}
-}
-
-func TestAStaleSignInIsReportedAsSignInExpired(t *testing.T) {
-	_, _, connector, config := testMailbox(t)
-	err := connector.Sync(context.Background(), config, tokenSecrets{token: "revoked"})
-	if !errors.Is(err, ErrSignInExpired) {
-		t.Fatalf("Sync with a revoked token = %v, want ErrSignInExpired", err)
-	}
-}
-
-func TestAnAnswerAboveTheReadLimitIsRefused(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := w.Write([]byte(strings.Repeat(" ", maxResponseBytes+1))); err != nil {
-			t.Error(err)
-		}
-	}))
-	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t"}
-	if _, err := client.labels(context.Background()); !errors.Is(err, ErrResponseTooLarge) {
-		t.Fatalf("labels = %v, want ErrResponseTooLarge", err)
-	}
-}
-
-func TestANonSuccessAnswerIsAnAPIError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t"}
-	_, err := client.labels(context.Background())
-	var failure *apiError
-	if !errors.As(err, &failure) || failure.code != http.StatusForbidden {
-		t.Fatalf("labels = %v, want an apiError with status 403", err)
-	}
 }
