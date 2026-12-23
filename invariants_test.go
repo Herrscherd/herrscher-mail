@@ -309,3 +309,16 @@ func TestTheStoredMessagesStayUnderTheCapAndTheOldestAreNeverFetched(t *testing.
 		}
 	}
 }
+
+func TestAPassNeverSpendsMoreRequestsThanItsBudget(t *testing.T) {
+	fake := newFakeGmail()
+	seedMessages(fake, 250)
+	connector, config := mailboxConfig(t, fake)
+	before := fake.requestCount()
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if spent := fake.requestCount() - before; spent > requestsPerPass {
+		t.Fatalf("one pass sent %d requests, the budget is %d", spent, requestsPerPass)
+	}
+}
