@@ -193,5 +193,20 @@
     "id": "mail.read.attachment",
     "description": "Ligne nommant une pièce jointe d'un message",
     "other": "Pièce jointe {{.Part}} : {{.Name}} ({{.Type}}, {{.Size}} octets)"
+  },
+  {
+    "id": "mail.error.unreachable",
+    "description": "Erreur d'un appel à Gmail resté sans réponse",
+    "other": "Gmail est injoignable : réessayez plus tard"
+  },
+  {
+    "id": "mail.error.unreadable_answer",
+    "description": "Erreur d'une réponse de Gmail qui n'est pas du JSON valide",
+    "other": "la réponse de Gmail n'est pas lisible"
+  },
+  {
+    "id": "mail.error.unreadable_message",
+    "description": "Erreur d'un message stocké dont le fichier n'est pas lisible",
+    "other": "la copie stockée du message {{.ID}} est illisible : la prochaine synchro la télécharge à nouveau"
   }
 ]

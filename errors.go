@@ -29,6 +29,9 @@ const (
 	keyRemoteStatus      = "mail.error.remote_status"
 	keyNoStateDir        = "mail.error.no_state_dir"
 	keySearchParticipant = "mail.error.search_participant"
+	keyUnreachable       = "mail.error.unreachable"
+	keyUnreadableAnswer  = "mail.error.unreadable_answer"
+	keyUnreadableMessage = "mail.error.unreadable_message"
 )
 
 var (
@@ -44,7 +47,26 @@ var (
 	ErrNoStateDir = &messageError{text: "the mail connector was given no state directory", key: keyNoStateDir}
 	// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
 	ErrSearchParticipant = &messageError{text: "a mail search names one or more participants, each an email address", key: keySearchParticipant}
+	// ErrUnreachable reports a Gmail call that got no answer. It never carries the address, the query or the subject.
+	ErrUnreachable      = &messageError{text: "Gmail could not be reached: try again later", key: keyUnreachable}
+	errUnreadableAnswer = &messageError{text: "the answer of Gmail is not readable", key: keyUnreadableAnswer}
 )
+
+type unreadableStoredMessage struct {
+	id string
+}
+
+func (e *unreadableStoredMessage) Error() string {
+	return "the stored copy of message " + e.id + " is unreadable: the next sync fetches it again"
+}
+
+func (e *unreadableStoredMessage) MessageKey() string {
+	return keyUnreadableMessage
+}
+
+func (e *unreadableStoredMessage) MessageParams() map[string]any {
+	return map[string]any{"ID": e.id}
+}
 
 type apiError struct {
 	code int

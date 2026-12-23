@@ -193,5 +193,20 @@
     "id": "mail.read.attachment",
     "description": "Line naming an attachment of a message",
     "other": "Attachment {{.Part}}: {{.Name}} ({{.Type}}, {{.Size}} bytes)"
+  },
+  {
+    "id": "mail.error.unreachable",
+    "description": "Error of a Gmail call that got no answer",
+    "other": "Gmail could not be reached: try again later"
+  },
+  {
+    "id": "mail.error.unreadable_answer",
+    "description": "Error of a Gmail answer that is not valid JSON",
+    "other": "the answer of Gmail is not readable"
+  },
+  {
+    "id": "mail.error.unreadable_message",
+    "description": "Error of a stored message whose file is not readable",
+    "other": "the stored copy of message {{.ID}} is unreadable: the next sync fetches it again"
   }
 ]

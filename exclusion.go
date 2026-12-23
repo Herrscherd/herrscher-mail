@@ -5,6 +5,8 @@ import (
 	"net/mail"
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 var domainToken = regexp.MustCompile(`@([^\s<>,;"()]+)`)
@@ -14,7 +16,7 @@ type exclusions []string
 func parseExclusions(raw string) (exclusions, error) {
 	var domains exclusions
 	for _, field := range strings.Split(raw, ",") {
-		domain := strings.ToLower(strings.TrimSpace(field))
+		domain := asciiDomain(strings.ToLower(strings.TrimSpace(field)))
 		if domain == "" {
 			continue
 		}
@@ -74,7 +76,7 @@ func domainsOf(header string) []string {
 func domainsInText(header string) []string {
 	var domains []string
 	for _, match := range domainToken.FindAllStringSubmatch(header, -1) {
-		domains = append(domains, strings.ToLower(strings.Trim(match[1], ".")))
+		domains = append(domains, asciiDomain(strings.ToLower(strings.Trim(match[1], "."))))
 	}
 	return domains
 }
@@ -82,7 +84,15 @@ func domainsInText(header string) []string {
 func domainOf(address string) string {
 	separator := strings.LastIndex(address, "@")
 	if separator < 0 {
-		return strings.ToLower(strings.Trim(address, " <>"))
+		return asciiDomain(strings.ToLower(strings.Trim(address, " <>")))
 	}
-	return strings.ToLower(strings.Trim(address[separator+1:], " <>"))
+	return asciiDomain(strings.ToLower(strings.Trim(address[separator+1:], " <>")))
+}
+
+func asciiDomain(domain string) string {
+	ascii, err := idna.Lookup.ToASCII(domain)
+	if err != nil {
+		return domain
+	}
+	return ascii
 }
