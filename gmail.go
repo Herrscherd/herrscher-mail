@@ -32,7 +32,13 @@ const (
 	headerDate       = "Date"
 )
 
-var historyTypes = []string{"messageAdded", "messageDeleted", "labelAdded", "labelRemoved"}
+const paramMaxResults = "maxResults"
+
+const statusNotFound = http.StatusNotFound
+
+func historyKinds() []string {
+	return []string{"messageAdded", "messageDeleted", "labelAdded", "labelRemoved"}
+}
 
 func metadataHeaders() []string {
 	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences}
@@ -119,7 +125,7 @@ func (c gmailClient) profile(ctx context.Context) (string, error) {
 }
 
 func (c gmailClient) messagePage(ctx context.Context, token string) (idPage, error) {
-	query := url.Values{"maxResults": {strconv.Itoa(pageSize)}, "includeSpamTrash": {"true"}}
+	query := url.Values{paramMaxResults: {strconv.Itoa(pageSize)}, "includeSpamTrash": {"true"}}
 	if token != "" {
 		query.Set("pageToken", token)
 	}
@@ -129,7 +135,7 @@ func (c gmailClient) messagePage(ctx context.Context, token string) (idPage, err
 }
 
 func (c gmailClient) history(ctx context.Context, startHistoryID, token string) (historyPage, error) {
-	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": historyTypes, "maxResults": {strconv.Itoa(pageSize)}}
+	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": historyKinds(), paramMaxResults: {strconv.Itoa(pageSize)}}
 	if token != "" {
 		query.Set("pageToken", token)
 	}

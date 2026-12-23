@@ -4,15 +4,6 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/atom"
-)
-
-var (
-	skippedElements = map[atom.Atom]bool{atom.Script: true, atom.Style: true, atom.Head: true, atom.Template: true}
-	blockElements   = map[atom.Atom]bool{
-		atom.P: true, atom.Div: true, atom.Br: true, atom.Li: true, atom.Tr: true, atom.Table: true,
-		atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true,
-	}
 )
 
 func htmlText(markup string) string {
@@ -23,27 +14,43 @@ func htmlText(markup string) string {
 	if err != nil {
 		return ""
 	}
-	var builder strings.Builder
-	writeText(&builder, root)
-	return normalizeLines(builder.String())
+	var parts []string
+	writeText(&parts, root)
+	return normalizeLines(strings.Join(parts, ""))
 }
 
-func writeText(builder *strings.Builder, node *html.Node) {
-	if node.Type == html.ElementNode && skippedElements[node.DataAtom] {
+func skippedElement(name string) bool {
+	switch name {
+	case "script", "style", "head", "template":
+		return true
+	}
+	return false
+}
+
+func blockElement(name string) bool {
+	switch name {
+	case "p", "div", "br", "li", "tr", "table", "h1", "h2", "h3", "h4", "h5", "h6":
+		return true
+	}
+	return false
+}
+
+func writeText(parts *[]string, node *html.Node) {
+	if node.Type == html.ElementNode && skippedElement(node.Data) {
 		return
 	}
 	if node.Type == html.TextNode {
-		builder.WriteString(node.Data)
+		*parts = append(*parts, node.Data)
 	}
-	block := node.Type == html.ElementNode && blockElements[node.DataAtom]
+	block := node.Type == html.ElementNode && blockElement(node.Data)
 	if block {
-		builder.WriteByte('\n')
+		*parts = append(*parts, "\n")
 	}
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		writeText(builder, child)
+		writeText(parts, child)
 	}
 	if block {
-		builder.WriteByte('\n')
+		*parts = append(*parts, "\n")
 	}
 }
 

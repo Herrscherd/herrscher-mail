@@ -58,13 +58,13 @@ func (s *gmailSync) run(ctx context.Context) error {
 		return err
 	}
 	if !s.state.Listing && s.state.Cursor != "" {
-		err := s.history(ctx)
-		if err == nil || !errors.Is(err, errCursorExpired) {
-			return err
+		historyErr := s.history(ctx)
+		if historyErr == nil || !errors.Is(historyErr, errCursorExpired) {
+			return historyErr
 		}
 	}
 	if !s.state.Listing {
-		if err := s.startListing(ctx); err != nil {
+		if err = s.startListing(ctx); err != nil {
 			return err
 		}
 	}
@@ -112,7 +112,7 @@ func (s *gmailSync) list(ctx context.Context) (bool, error) {
 	}
 }
 
-func (s *gmailSync) examine(ctx context.Context, identifiers []string) (int, bool, error) {
+func (s *gmailSync) examine(ctx context.Context, identifiers []string) (next int, capped bool, err error) {
 	for index := s.state.Offset; index < len(identifiers); index++ {
 		if s.library.has(identifiers[index]) {
 			continue
@@ -121,7 +121,7 @@ func (s *gmailSync) examine(ctx context.Context, identifiers []string) (int, boo
 			return index, true, nil
 		}
 		s.budget--
-		if err := s.fetchNew(ctx, identifiers[index]); err != nil {
+		if err = s.fetchNew(ctx, identifiers[index]); err != nil {
 			return index, false, err
 		}
 	}
@@ -131,7 +131,7 @@ func (s *gmailSync) examine(ctx context.Context, identifiers []string) (int, boo
 func (s *gmailSync) history(ctx context.Context) error {
 	for {
 		page, err := s.client.history(ctx, s.state.Cursor, s.state.Token)
-		if isStatus(err, 404) {
+		if isStatus(err, statusNotFound) {
 			s.state = syncState{}
 			return errors.Join(errCursorExpired, s.save())
 		}
@@ -173,30 +173,35 @@ func eventsOf(page historyPage) []historyEvent {
 
 func (s *gmailSync) apply(ctx context.Context, events []historyEvent, from int) (int, bool, error) {
 	for index := from; index < len(events); index++ {
-		event := events[index]
-		switch event.kind {
-		case eventDeleted:
-			if err := s.library.remove(event.id); err != nil {
-				return index, false, err
-			}
-		case eventRelabeled:
-			if err := s.relabel(event); err != nil {
-				return index, false, err
-			}
-		case eventAdded:
-			if s.library.has(event.id) {
-				continue
-			}
-			if s.budget == 0 {
-				return index, true, nil
-			}
-			s.budget--
-			if err := s.fetchNew(ctx, event.id); err != nil {
-				return index, false, err
-			}
+		capped, err := s.applyEvent(ctx, events[index])
+		if err != nil || capped {
+			return index, capped, err
 		}
 	}
 	return len(events), false, nil
+}
+
+func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) (bool, error) {
+	switch event.kind {
+	case eventDeleted:
+		return false, s.library.remove(event.id)
+	case eventRelabeled:
+		return false, s.relabel(event)
+	case eventAdded:
+		return s.fetchAdded(ctx, event.id)
+	}
+	return false, nil
+}
+
+func (s *gmailSync) fetchAdded(ctx context.Context, identifier string) (bool, error) {
+	if s.library.has(identifier) {
+		return false, nil
+	}
+	if s.budget == 0 {
+		return true, nil
+	}
+	s.budget--
+	return false, s.fetchNew(ctx, identifier)
 }
 
 func (s *gmailSync) relabel(event historyEvent) error {
@@ -212,7 +217,7 @@ func (s *gmailSync) relabel(event historyEvent) error {
 
 func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 	metadata, err := s.client.metadata(ctx, identifier)
-	if isStatus(err, 404) {
+	if isStatus(err, statusNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -222,7 +227,7 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 		return nil
 	}
 	full, err := s.client.full(ctx, identifier)
-	if isStatus(err, 404) {
+	if isStatus(err, statusNotFound) {
 		return nil
 	}
 	if err != nil {

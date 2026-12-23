@@ -26,7 +26,7 @@ var (
 
 func emittedValues(t *testing.T) map[string]any {
 	t.Helper()
-	instance, _, config, _ := syncedReadMailbox(t)
+	instance, config, _ := syncedReadMailbox(t)
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
 	if err != nil {
 		t.Fatal(err)

@@ -98,7 +98,7 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 	var ids []string
 	pageToken := ""
 	for len(ids) < limit {
-		query := url.Values{"q": {criteria}, "maxResults": {strconv.Itoa(min(limit-len(ids), pageSize))}}
+		query := url.Values{"q": {criteria}, paramMaxResults: {strconv.Itoa(min(limit-len(ids), pageSize))}}
 		if pageToken != "" {
 			query.Set("pageToken", pageToken)
 		}

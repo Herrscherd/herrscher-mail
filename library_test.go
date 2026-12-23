@@ -55,6 +55,19 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 
 func TestTheIndexIsRebuiltFromTheFilesWhenMissingStaleOrUnreadable(t *testing.T) {
 	root := t.TempDir()
+	putTwoStoredMessages(t, root)
+	for name, damage := range indexDamages() {
+		t.Run(name, func(t *testing.T) {
+			damage(t, root)
+			if got := reopenedCount(t, root); got != 2 {
+				t.Fatalf("reopened library lists %d messages, want 2 rebuilt from the files", got)
+			}
+		})
+	}
+}
+
+func putTwoStoredMessages(t *testing.T, root string) {
+	t.Helper()
 	lib, err := openLibrary(root)
 	if err != nil {
 		t.Fatal(err)
@@ -67,26 +80,33 @@ func TestTheIndexIsRebuiltFromTheFilesWhenMissingStaleOrUnreadable(t *testing.T)
 	if err := lib.flush(); err != nil {
 		t.Fatal(err)
 	}
-	for name, index := range map[string]string{
-		"missing":    "",
-		"stale":      `[{"id":"a1"}]`,
-		"unreadable": `{not json`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			if index == "" {
-				if err := os.Remove(filepath.Join(root, indexFile)); err != nil {
-					t.Fatal(err)
-				}
-			} else if err := os.WriteFile(filepath.Join(root, indexFile), []byte(index), 0o600); err != nil {
+}
+
+func reopenedCount(t *testing.T, root string) int {
+	t.Helper()
+	reopened, err := openLibrary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(reopened.list())
+}
+
+func indexDamages() map[string]func(t *testing.T, root string) {
+	return map[string]func(t *testing.T, root string){
+		"missing": func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, indexFile)); err != nil {
 				t.Fatal(err)
 			}
-			reopened, err := openLibrary(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := len(reopened.list()); got != 2 {
-				t.Fatalf("reopened library lists %d messages, want 2 rebuilt from the files", got)
-			}
-		})
+		},
+		"stale":      writeIndex(`[{"id":"a1"}]`),
+		"unreadable": writeIndex(`{not json`),
+	}
+}
+
+func writeIndex(content string) func(t *testing.T, root string) {
+	return func(t *testing.T, root string) {
+		if err := os.WriteFile(filepath.Join(root, indexFile), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

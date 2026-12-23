@@ -23,7 +23,7 @@ type library struct {
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: map[string]Message{}}
+	lib := &library{root: root, entries: make(map[string]Message)}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
@@ -48,7 +48,10 @@ func openLibrary(root string) (*library, error) {
 	if err := lib.rebuild(names); err != nil {
 		return nil, err
 	}
-	return lib, lib.flush()
+	if err := lib.flush(); err != nil {
+		return nil, err
+	}
+	return lib, nil
 }
 
 var errCorrupt = errors.New("a stored file is not readable JSON")
@@ -155,17 +158,18 @@ func (l *library) remove(identifier string) error {
 
 func (l *library) list() []Message {
 	messages := make([]Message, 0, len(l.entries))
-	for _, message := range l.entries {
-		messages = append(messages, message)
+	for identifier := range l.entries {
+		messages = append(messages, l.entries[identifier])
 	}
 	newestFirst(messages)
 	return messages
 }
 
 func (l *library) dropWhere(drop func(Message) bool) error {
-	for _, message := range l.list() {
-		if drop(message) {
-			if err := l.remove(message.ID); err != nil {
+	messages := l.list()
+	for index := range messages {
+		if drop(messages[index]) {
+			if err := l.remove(messages[index].ID); err != nil {
 				return err
 			}
 		}

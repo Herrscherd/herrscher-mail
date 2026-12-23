@@ -48,7 +48,7 @@ type fakeGmail struct {
 }
 
 func newFakeGmail() *fakeGmail {
-	return &fakeGmail{token: "access-1", messages: map[string]rawMessage{}}
+	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage)}
 }
 
 func (f *fakeGmail) add(raw rawMessage) {
@@ -325,13 +325,15 @@ func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) Me
 	return message
 }
 
-var syncWhen = time.Date(2026, 1, 3, 9, 0, 0, 0, time.UTC)
+func syncWhen() time.Time {
+	return time.Date(2026, 1, 3, 9, 0, 0, 0, time.UTC)
+}
 
 func seedMessages(fake *fakeGmail, count int) []string {
 	ids := make([]string, 0, count)
 	for index := range count {
 		id := fmt.Sprintf("%x", 0x10+index)
-		fake.add(gmailMessage(id, "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX"}, syncWhen.Add(-time.Duration(index)*time.Hour)))
+		fake.add(gmailMessage(id, "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX"}, syncWhen().Add(-time.Duration(index)*time.Hour)))
 		ids = append(ids, id)
 	}
 	return ids
@@ -340,7 +342,7 @@ func seedMessages(fake *fakeGmail, count int) []string {
 func TestTheFirstPassListsTrashAndSpamToo(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 2)
-	fake.add(gmailMessage("0f0", "Shop <a@shop.example>", "Corbeille", "x", []string{systemTrash}, syncWhen))
+	fake.add(gmailMessage("0f0", "Shop <a@shop.example>", "Corbeille", "x", []string{systemTrash}, syncWhen()))
 	connector, config := mailboxConfig(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -385,7 +387,7 @@ func TestADeletionEventRemovesTheMessageLocally(t *testing.T) {
 
 func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 	fake := newFakeGmail()
-	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", gmailUnread}, syncWhen))
+	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", gmailUnread}, syncWhen()))
 	ids := []string{"0a1"}
 	connector, config := mailboxConfig(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
@@ -411,7 +413,7 @@ func TestAnExpiredCursorRelistsEverythingWithoutError(t *testing.T) {
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	fake.add(gmailMessage("0a9", "Shop <a@shop.example>", "Neuf", "x", []string{"INBOX"}, syncWhen))
+	fake.add(gmailMessage("0a9", "Shop <a@shop.example>", "Neuf", "x", []string{"INBOX"}, syncWhen()))
 	fake.expiredBefore = len(fake.events) + 1
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -443,7 +445,7 @@ func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
 
 func TestAnExcludedMessageIsNeverFetchedInFull(t *testing.T) {
 	fake := newFakeGmail()
-	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen))
+	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen()))
 	connector, config := mailboxConfig(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -547,7 +549,7 @@ func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *contracts.Connector
 	fake.remove(ids[0])
 	fake.relabel(ids[1], []string{"INBOX", gmailStarred})
 	for index := range 3 {
-		fake.add(gmailMessage(fmt.Sprintf("%x", 0x80+index), "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen.Add(time.Duration(index)*time.Minute)))
+		fake.add(gmailMessage(fmt.Sprintf("%x", 0x80+index), "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen().Add(time.Duration(index)*time.Minute)))
 	}
 	return fake, connector, config
 }

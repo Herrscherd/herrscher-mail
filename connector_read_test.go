@@ -11,7 +11,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []Label{
@@ -19,24 +19,24 @@ func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, *contracts.C
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
 	}
-	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, syncWhen))
-	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen.Add(-time.Hour)))
-	fake.add(gmailMessage("0c3", "X <x@Sub.Bank.Example>", "Relevé", "Secret", []string{"INBOX"}, syncWhen.Add(-2*time.Hour)))
-	fake.add(gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, syncWhen.Add(-3*time.Hour)))
+	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, syncWhen()))
+	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen().Add(-time.Hour)))
+	fake.add(gmailMessage("0c3", "X <x@Sub.Bank.Example>", "Relevé", "Secret", []string{"INBOX"}, syncWhen().Add(-2*time.Hour)))
+	fake.add(gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, syncWhen().Add(-3*time.Hour)))
 	instance, connector, config := builtMailbox(t, fake)
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	return instance, connector, config, fake
+	return instance, config, fake
 }
 
 func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
-	instance, _, config, _ := syncedReadMailbox(t)
+	instance, config, _ := syncedReadMailbox(t)
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "0e5", From: "x@bank.example"}); err != nil {
+	if err = lib.put(Message{ID: "0e5", From: "x@bank.example"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{
@@ -48,7 +48,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 }
 
 func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
-	instance, _, config, _ := syncedReadMailbox(t)
+	instance, config, _ := syncedReadMailbox(t)
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramLabel: "Projets"},
 	})
@@ -73,7 +73,7 @@ func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
 func TestAListingCutAtItsLimitSaysSo(t *testing.T) {
 	fake := newFakeGmail()
 	for index := range ListMessages + 1 {
-		fake.add(gmailMessage(fmt.Sprintf("%x", 0x1000+index), "a@shop.example", "s", "b", []string{"INBOX"}, syncWhen))
+		fake.add(gmailMessage(fmt.Sprintf("%x", 0x1000+index), "a@shop.example", "s", "b", []string{"INBOX"}, syncWhen()))
 	}
 	instance, connector, config := builtMailbox(t, fake)
 	for range 3 {

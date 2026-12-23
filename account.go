@@ -46,9 +46,10 @@ func (a *account) visible() ([]Message, error) {
 		return nil, err
 	}
 	var kept []Message
-	for _, message := range lib.list() {
-		if !a.exclusions.excludesMessage(message) {
-			kept = append(kept, message)
+	messages := lib.list()
+	for index := range messages {
+		if !a.exclusions.excludesMessage(messages[index]) {
+			kept = append(kept, messages[index])
 		}
 	}
 	return kept, nil
