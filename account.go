@@ -104,7 +104,8 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	if err := lib.prepare(); err != nil {
+	err = lib.prepare()
+	if err != nil {
 		return err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: defaultBackoff}

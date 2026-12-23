@@ -52,19 +52,19 @@ var (
 	errUnreadableAnswer = &messageError{text: "the answer of Gmail is not readable", key: keyUnreadableAnswer}
 )
 
-type unreadableStoredMessage struct {
+type unreadableStoredMessageError struct {
 	id string
 }
 
-func (e *unreadableStoredMessage) Error() string {
+func (e *unreadableStoredMessageError) Error() string {
 	return "the stored copy of message " + e.id + " is unreadable: the next sync fetches it again"
 }
 
-func (e *unreadableStoredMessage) MessageKey() string {
+func (e *unreadableStoredMessageError) MessageKey() string {
 	return keyUnreadableMessage
 }
 
-func (e *unreadableStoredMessage) MessageParams() map[string]any {
+func (e *unreadableStoredMessageError) MessageParams() map[string]any {
 	return map[string]any{"ID": e.id}
 }
 

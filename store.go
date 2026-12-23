@@ -45,7 +45,10 @@ func openLibrary(root string) (*library, error) {
 		lib.fill(indexed)
 		return lib, nil
 	}
-	return lib, lib.rebuild(names)
+	if err := lib.rebuild(names); err != nil {
+		return nil, err
+	}
+	return lib, nil
 }
 
 func (l *library) prepare() error {
@@ -73,28 +76,35 @@ func (l *library) indexMatches(indexed []indexedEntry, names []string) bool {
 	for _, identifier := range names {
 		stored[identifier] = true
 	}
-	for _, entry := range indexed {
+	for index := range indexed {
+		entry := &indexed[index]
 		if !stored[entry.Message.ID] {
 			return false
 		}
-		size, modified, err := l.fileState(entry.Message.ID)
-		if err != nil || size != entry.Size || modified != entry.Modified {
+		stamp, err := l.stamp(entry.Message.ID)
+		if err != nil || stamp.size != entry.Size || stamp.modified != entry.Modified {
 			return false
 		}
 	}
 	return true
 }
 
-func (l *library) fileState(identifier string) (int64, int64, error) {
+type fileStamp struct {
+	size     int64
+	modified int64
+}
+
+func (l *library) stamp(identifier string) (fileStamp, error) {
 	info, err := os.Stat(filepath.Join(l.root, messagesDir, identifier+".json"))
 	if err != nil {
-		return 0, 0, err
+		return fileStamp{}, err
 	}
-	return info.Size(), info.ModTime().UnixNano(), nil
+	return fileStamp{size: info.Size(), modified: info.ModTime().UnixNano()}, nil
 }
 
 func (l *library) fill(indexed []indexedEntry) {
-	for _, entry := range indexed {
+	for index := range indexed {
+		entry := &indexed[index]
 		l.entries[entry.Message.ID] = entry.Message
 	}
 }
@@ -170,7 +180,7 @@ func (l *library) brokenIDs() []string {
 func (l *library) get(identifier string) (Message, error) {
 	message, err := l.load(identifier)
 	if errors.Is(err, errCorrupt) {
-		return Message{}, &unreadableStoredMessage{id: identifier}
+		return Message{}, &unreadableStoredMessageError{id: identifier}
 	}
 	return message, err
 }
@@ -262,12 +272,12 @@ func (l *library) evict(limit int) error {
 func (l *library) flush() error {
 	messages := l.list()
 	indexed := make([]indexedEntry, 0, len(messages))
-	for _, message := range messages {
-		size, modified, err := l.fileState(message.ID)
+	for index := range messages {
+		stamp, err := l.stamp(messages[index].ID)
 		if err != nil {
 			return err
 		}
-		indexed = append(indexed, indexedEntry{Message: message, Size: size, Modified: modified})
+		indexed = append(indexed, indexedEntry{Message: messages[index], Size: stamp.size, Modified: stamp.modified})
 	}
 	return l.writeJSON(indexFile, indexed)
 }

@@ -52,11 +52,12 @@ func assertIndexMatchesFiles(t *testing.T, config contracts.ConnectorConfig) {
 		t.Fatal(err)
 	}
 	var indexed []indexedEntry
-	if err := json.Unmarshal(data, &indexed); err != nil {
+	if err = json.Unmarshal(data, &indexed); err != nil {
 		t.Fatalf("index is unreadable after a failed pass: %v", err)
 	}
 	var indexedIDs []string
-	for _, entry := range indexed {
+	for index := range indexed {
+		entry := &indexed[index]
 		indexedIDs = append(indexedIDs, entry.Message.ID)
 	}
 	entries, err := os.ReadDir(filepath.Join(root, messagesDir))
@@ -91,6 +92,34 @@ func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector
 	return fake, connector, config
 }
 
+func passLoggingFailure(t *testing.T, connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) {
+	t.Helper()
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Logf("pass with a failed request: %v", err)
+	}
+}
+
+func assertRemoteMessagesKept(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, before []string) {
+	t.Helper()
+	stored := storedIDs(t, config)
+	remote := fake.remoteIDs()
+	for _, id := range before {
+		if slices.Contains(remote, id) && !slices.Contains(stored, id) {
+			t.Fatalf("a failed pass removed %s, which is still on the remote", id)
+		}
+	}
+}
+
+func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connector, config contracts.ConnectorConfig, passes int) {
+	t.Helper()
+	for range passes {
+		passLoggingFailure(t, connector, config, fake)
+		if slices.Equal(storedIDs(t, config), fake.remoteIDs()) {
+			return
+		}
+	}
+}
+
 func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 	for _, expire := range []bool{false, true} {
 		for offset := 1; offset <= 120; offset++ {
@@ -98,22 +127,10 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 				fake, connector, config := churnedMailbox(t, expire)
 				before := storedIDs(t, config)
 				fake.failNext(offset)
-				_ = syncOnce(connector, config, fake)
+				passLoggingFailure(t, connector, config, fake)
 				assertIndexMatchesFiles(t, config)
-				stillRemote := slices.DeleteFunc(slices.Clone(before), func(id string) bool {
-					return !slices.Contains(fake.remoteIDs(), id)
-				})
-				for _, id := range stillRemote {
-					if !slices.Contains(storedIDs(t, config), id) {
-						t.Fatalf("a failed pass removed %s, which is still on the remote", id)
-					}
-				}
-				for range 10 {
-					_ = syncOnce(connector, config, fake)
-					if slices.Equal(storedIDs(t, config), fake.remoteIDs()) {
-						break
-					}
-				}
+				assertRemoteMessagesKept(t, fake, config, before)
+				convergeWithin(t, fake, connector, config, 10)
 				assertConverged(t, fake, config)
 			})
 		}
@@ -197,7 +214,7 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, getErr := lib.get(ids[0])
-	var unreadable *unreadableStoredMessage
+	var unreadable *unreadableStoredMessageError
 	if !errors.As(getErr, &unreadable) || unreadable.id != ids[0] {
 		t.Fatalf("reading the damaged message = %v, want an unreadable message error naming %s", getErr, ids[0])
 	}

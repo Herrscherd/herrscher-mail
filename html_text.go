@@ -15,6 +15,7 @@ func htmlText(markup string) string {
 	skipping := 0
 	for {
 		switch tokens.Next() {
+		case html.CommentToken, html.DoctypeToken:
 		case html.ErrorToken:
 			return normalizeLines(strings.Join(parts, ""))
 		case html.TextToken:

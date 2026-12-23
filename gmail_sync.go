@@ -122,7 +122,7 @@ func (s *gmailSync) repairBroken(ctx context.Context) error {
 func (s *gmailSync) history(ctx context.Context) error {
 	for {
 		page, err := s.client.history(ctx, s.state.Cursor, s.state.HistoryToken)
-		if isStatus(err, statusNotFound) || (err == nil && page.HistoryID == "") {
+		if isNotFound(err) || (err == nil && page.HistoryID == "") {
 			return s.restart(ctx)
 		}
 		if err != nil {
@@ -174,12 +174,17 @@ func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
 		return s.library.remove(event.id)
 	case eventRelabeled:
 		return s.relabel(ctx, event)
-	default:
-		if s.library.has(event.id) {
-			return nil
-		}
-		return s.fetchNew(ctx, event.id)
+	case eventAdded:
+		return s.fetchMissing(ctx, event.id)
 	}
+	return nil
+}
+
+func (s *gmailSync) fetchMissing(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return nil
+	}
+	return s.fetchNew(ctx, identifier)
 }
 
 func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
@@ -275,7 +280,7 @@ func (s *gmailSync) verify(ctx context.Context) error {
 
 func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	minimal, err := s.client.minimal(ctx, identifier)
-	if isStatus(err, statusNotFound) {
+	if isNotFound(err) {
 		return s.library.remove(identifier)
 	}
 	if err != nil {
@@ -289,7 +294,7 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 		return nil
 	}
 	metadata, err := s.client.metadata(ctx, identifier)
-	if isStatus(err, statusNotFound) {
+	if isNotFound(err) {
 		return s.library.remove(identifier)
 	}
 	if isUnreadableAnswer(err) {
@@ -302,7 +307,7 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 		return s.library.remove(identifier)
 	}
 	message, err := s.fullMessage(ctx, metadata)
-	if isStatus(err, statusNotFound) {
+	if isNotFound(err) {
 		return s.library.remove(identifier)
 	}
 	if err != nil {
@@ -328,7 +333,7 @@ func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Messa
 }
 
 func isUnreadableStored(err error) bool {
-	_, found := errors.AsType[*unreadableStoredMessage](err)
+	_, found := errors.AsType[*unreadableStoredMessageError](err)
 	return found
 }
 

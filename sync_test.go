@@ -52,7 +52,7 @@ type fakeGmail struct {
 }
 
 func newFakeGmail() *fakeGmail {
-	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: map[string]bool{}, poisoned: map[string]bool{}}
+	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: make(map[string]bool), poisoned: make(map[string]bool)}
 }
 
 func (f *fakeGmail) labelsOf(id string) []string {
@@ -249,7 +249,9 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 	if r.URL.Query().Get("format") == "full" {
 		f.fullFetch = append(f.fullFetch, id)
 		if f.poisoned[id] {
-			_, _ = w.Write([]byte(`{"id":`))
+			if _, err := w.Write([]byte(`{"id":`)); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
 			return
 		}
 	}
@@ -391,7 +393,7 @@ func TestAMessageAbsentFromAListingIsRemovedOnlyByANotFoundAnswer(t *testing.T) 
 	fake.vanish(ids[0])
 	fake.unavailable[ids[0]] = true
 	fake.expireCursors()
-	_ = syncOnce(connector, config, fake)
+	passLoggingFailure(t, connector, config, fake)
 	if got := storedIDs(t, config); !slices.Contains(got, ids[0]) {
 		t.Fatalf("stored %v: a message was removed on a server error, not on a not found answer", got)
 	}

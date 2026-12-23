@@ -34,6 +34,8 @@ const (
 
 const paramMaxResults = "maxResults"
 
+const paramFormat = "format"
+
 const statusNotFound = http.StatusNotFound
 
 func historyKinds() []string {
@@ -161,7 +163,7 @@ func (c gmailClient) history(ctx context.Context, startHistoryID, token string) 
 }
 
 func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessage, error) {
-	query := url.Values{"format": {"metadata"}}
+	query := url.Values{paramFormat: {"metadata"}}
 	for _, name := range metadataHeaders() {
 		query.Add("metadataHeaders", name)
 	}
@@ -172,13 +174,13 @@ func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessag
 
 func (c gmailClient) minimal(ctx context.Context, identifier string) (rawMessage, error) {
 	var message rawMessage
-	err := c.get(ctx, "/messages/"+identifier, url.Values{"format": {"minimal"}}, &message)
+	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"minimal"}}, &message)
 	return message, err
 }
 
 func (c gmailClient) full(ctx context.Context, identifier string) (rawMessage, error) {
 	var message rawMessage
-	err := c.get(ctx, "/messages/"+identifier, url.Values{"format": {"full"}}, &message)
+	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"full"}}, &message)
 	return message, err
 }
 
@@ -292,7 +294,7 @@ func (m rawMessage) date() time.Time {
 	return time.UnixMilli(millis).UTC()
 }
 
-func isStatus(err error, code int) bool {
+func isNotFound(err error) bool {
 	status, found := errors.AsType[*apiError](err)
-	return found && status.code == code
+	return found && status.code == statusNotFound
 }
