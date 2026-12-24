@@ -2,29 +2,27 @@ package mail
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
-// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
-var ErrSearchParticipant = errors.New("a mail search names one or more participants, each an email address")
-
 type metadataSearch struct {
-	api  string
-	http *http.Client
+	api     string
+	http    *http.Client
+	backoff time.Duration
 }
 
-func newMetadataSearch(api string, client *http.Client) metadataSearch {
-	return metadataSearch{api: api, http: client}
+func newMetadataSearch(api string, client *http.Client, backoff time.Duration) metadataSearch {
+	return metadataSearch{api: api, http: client, backoff: backoff}
 }
 
 type boundSearch struct {
@@ -57,7 +55,7 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 	if err != nil {
 		return nil, err
 	}
-	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: defaultBackoff}
+	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: b.search.backoff}
 	identifiers, err := client.searchIDs(ctx, criteria, query.Limit)
 	if err != nil {
 		return nil, err
@@ -102,7 +100,7 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 	var ids []string
 	pageToken := ""
 	for len(ids) < limit {
-		query := url.Values{"q": {criteria}, "maxResults": {strconv.Itoa(min(limit-len(ids), pageSize))}}
+		query := url.Values{"q": {criteria}, paramMaxResults: {strconv.Itoa(min(limit-len(ids), pageSize))}}
 		if pageToken != "" {
 			query.Set("pageToken", pageToken)
 		}

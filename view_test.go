@@ -74,11 +74,11 @@ func TestAMessageReadsItsHeadersThenItsBody(t *testing.T) {
 }
 
 func TestTheLabelListingNamesEachLabelOrSaysThereIsNone(t *testing.T) {
-	text, err := labelsText(testView(t, []label{{ID: "INBOX", Name: "INBOX"}, {ID: "Label_1", Name: "Projets"}}, nil))
+	text, err := labelsText(testView(t, []Label{{ID: "INBOX", Name: "INBOX"}, {ID: "Label_1", Name: "Projets"}}, nil))
 	if err != nil || text != "INBOX\nProjets" {
 		t.Fatalf("labels = %q, %v", text, err)
 	}
-	empty, err := labelsText(testView(t, []label{}, nil))
+	empty, err := labelsText(testView(t, []Label{}, nil))
 	if err != nil || empty != "mail.labels.empty map[Mailbox:work]" {
 		t.Fatalf("empty labels = %q, %v", empty, err)
 	}

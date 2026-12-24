@@ -36,7 +36,7 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(client, api)
+	return newConnector(client, api, defaultBackoff)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
@@ -85,7 +85,7 @@ func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
 }
 
 func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
-	_, instance, _, config := testMailbox(t)
+	instance, _, config := builtMailbox(t, newFakeGmail())
 	catalog, err := i18n.NewCatalog(nil, localeRoot{})
 	if err != nil {
 		t.Fatal(err)

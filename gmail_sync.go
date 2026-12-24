@@ -1,0 +1,414 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"slices"
+)
+
+const requestsPerPass = 500
+
+var errBudgetSpent = errors.New("the request budget of this pass is spent")
+
+type historyKind int
+
+const (
+	eventAdded historyKind = iota
+	eventDeleted
+	eventRelabeled
+)
+
+type syncState struct {
+	Cursor        string   `json:"cursor"`
+	HistoryToken  string   `json:"history_token"`
+	HistoryOffset int      `json:"history_offset"`
+	Listing       bool     `json:"listing"`
+	Token         string   `json:"token"`
+	Last          string   `json:"last"`
+	Seen          int      `json:"seen"`
+	Verify        bool     `json:"verify"`
+	VerifyAfter   string   `json:"verify_after"`
+	Retry         []string `json:"retry,omitempty"`
+}
+
+type historyEvent struct {
+	kind     historyKind
+	id       string
+	labelIDs []string
+}
+
+type gmailSync struct {
+	library    *library
+	exclusions exclusions
+	client     gmailClient
+	state      syncState
+}
+
+func newGmailSync(lib *library, excluded exclusions, client gmailClient) (*gmailSync, error) {
+	var state syncState
+	_, err := lib.readJSON(syncFile, &state)
+	if errors.Is(err, errCorrupt) {
+		state = syncState{}
+	} else if err != nil {
+		return nil, err
+	}
+	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state}, nil
+}
+
+func (s *gmailSync) run(ctx context.Context) error {
+	s.client.budget = &requestBudget{left: requestsPerPass}
+	err := s.pass(ctx)
+	if errors.Is(err, errBudgetSpent) {
+		err = nil
+	}
+	return errors.Join(err, s.save())
+}
+
+func (s *gmailSync) pass(ctx context.Context) error {
+	if err := s.refreshLabels(ctx); err != nil {
+		return err
+	}
+	if s.state.Cursor == "" {
+		if err := s.restart(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.history(ctx); err != nil {
+		return err
+	}
+	if s.state.Listing {
+		if err := s.list(ctx); err != nil {
+			return err
+		}
+	}
+	if s.state.Verify {
+		if err := s.verify(ctx); err != nil {
+			return err
+		}
+	}
+	return s.retry(ctx)
+}
+
+func (s *gmailSync) save() error {
+	return s.library.writeJSON(syncFile, s.state)
+}
+
+func (s *gmailSync) refreshLabels(ctx context.Context) error {
+	labels, err := s.client.labels(ctx)
+	if err != nil {
+		return err
+	}
+	return s.library.writeJSON(labelsFile, labels)
+}
+
+func (s *gmailSync) restart(ctx context.Context) error {
+	cursor, err := s.client.profile(ctx)
+	if err != nil {
+		return err
+	}
+	s.state = syncState{Cursor: cursor, Listing: true, Verify: true}
+	return s.save()
+}
+
+func (s *gmailSync) history(ctx context.Context) error {
+	for {
+		page, err := s.client.history(ctx, s.state.Cursor, s.state.HistoryToken)
+		if isNotFound(err) || (err == nil && page.HistoryID == "") {
+			return s.restart(ctx)
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.applyFrom(ctx, eventsOf(page)); err != nil {
+			return err
+		}
+		if page.NextPageToken == "" {
+			s.state.Cursor = page.HistoryID
+			s.state.HistoryToken = ""
+			s.state.HistoryOffset = 0
+			return nil
+		}
+		s.state.HistoryToken = page.NextPageToken
+		s.state.HistoryOffset = 0
+	}
+}
+
+func (s *gmailSync) applyFrom(ctx context.Context, events []historyEvent) error {
+	for s.state.HistoryOffset < len(events) {
+		err := settled(s.applyEvent(ctx, events[s.state.HistoryOffset]), func() { s.state.HistoryOffset++ })
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func eventsOf(page historyPage) []historyEvent {
+	var events []historyEvent
+	for _, record := range page.History {
+		for _, item := range record.MessagesAdded {
+			events = append(events, historyEvent{kind: eventAdded, id: item.Message.ID})
+		}
+		for _, item := range record.MessagesDeleted {
+			events = append(events, historyEvent{kind: eventDeleted, id: item.Message.ID})
+		}
+		for _, item := range append(record.LabelsAdded, record.LabelsRemoved...) {
+			events = append(events, historyEvent{kind: eventRelabeled, id: item.Message.ID, labelIDs: item.Message.LabelIDs})
+		}
+	}
+	return events
+}
+
+func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
+	switch event.kind {
+	case eventDeleted:
+		s.forgetRetry(event.id)
+		return s.library.remove(event.id)
+	case eventRelabeled:
+		return s.relabel(ctx, event)
+	case eventAdded:
+		return s.fetchMissing(ctx, event.id)
+	}
+	return nil
+}
+
+func (s *gmailSync) fetchMissing(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return nil
+	}
+	return s.fetchNew(ctx, identifier)
+}
+
+func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
+	if !s.library.has(event.id) {
+		return nil
+	}
+	return s.update(ctx, event.id, event.labelIDs)
+}
+
+func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []string) error {
+	message, err := s.library.get(identifier)
+	switch {
+	case errors.Is(err, ErrNoMessage):
+		return nil
+	case isUnreadableStored(err):
+		return s.fetchNew(ctx, identifier)
+	case err != nil:
+		return err
+	}
+	return s.library.put(withLabels(message, labelIDs))
+}
+
+func (s *gmailSync) list(ctx context.Context) error {
+	for s.state.Listing {
+		page, err := s.client.messagePage(ctx, s.state.Token)
+		if err != nil {
+			return err
+		}
+		identifiers := make([]string, 0, len(page.Messages))
+		for _, ref := range page.Messages {
+			identifiers = append(identifiers, ref.ID)
+		}
+		done, err := s.examine(ctx, identifiers)
+		if err != nil {
+			return err
+		}
+		if done || page.NextPageToken == "" {
+			s.finishListing()
+			return nil
+		}
+		s.state.Token = page.NextPageToken
+		s.state.Last = ""
+	}
+	return nil
+}
+
+func (s *gmailSync) examine(ctx context.Context, identifiers []string) (bool, error) {
+	for index := resumeAfter(identifiers, s.state.Last); index < len(identifiers); index++ {
+		if s.state.Seen >= maxStoredMessages {
+			return true, nil
+		}
+		identifier := identifiers[index]
+		err := settled(s.examineOne(ctx, identifier), func() {
+			s.state.Seen++
+			s.state.Last = identifier
+		})
+		if err != nil {
+			return false, err
+		}
+	}
+	return s.state.Seen >= maxStoredMessages, nil
+}
+
+func (s *gmailSync) examineOne(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return nil
+	}
+	return s.fetchNew(ctx, identifier)
+}
+
+func resumeAfter(identifiers []string, last string) int {
+	index := slices.Index(identifiers, last)
+	if last == "" || index < 0 {
+		return 0
+	}
+	return index + 1
+}
+
+func (s *gmailSync) finishListing() {
+	s.state.Listing = false
+	s.state.Token = ""
+	s.state.Last = ""
+	s.state.Seen = 0
+}
+
+func (s *gmailSync) verify(ctx context.Context) error {
+	for _, identifier := range s.library.identifiers() {
+		if identifier <= s.state.VerifyAfter {
+			continue
+		}
+		err := settled(s.verifyOne(ctx, identifier), func() { s.state.VerifyAfter = identifier })
+		if err != nil {
+			return err
+		}
+	}
+	s.state.Verify = false
+	s.state.VerifyAfter = ""
+	return nil
+}
+
+func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
+	minimal, err := s.client.minimal(ctx, identifier)
+	switch {
+	case isNotFound(err):
+		s.forgetRetry(identifier)
+		return s.library.remove(identifier)
+	case isUnreadableAnswer(err):
+		s.deferRetry(identifier)
+		return nil
+	case isServerError(err):
+		s.deferRetry(identifier)
+		return err
+	case err != nil:
+		return err
+	}
+	s.forgetRetry(identifier)
+	return s.update(ctx, identifier, minimal.LabelIDs)
+}
+
+func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
+	if !validMessageID(identifier) {
+		return nil
+	}
+	err := s.fetchMessage(ctx, identifier)
+	switch {
+	case isUnreadableAnswer(err):
+		s.deferRetry(identifier)
+		return nil
+	case isServerError(err):
+		s.deferRetry(identifier)
+		return err
+	case err == nil:
+		s.forgetRetry(identifier)
+	}
+	return err
+}
+
+func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
+	metadata, err := s.client.metadata(ctx, identifier)
+	if isNotFound(err) {
+		return s.library.remove(identifier)
+	}
+	if err != nil {
+		return err
+	}
+	if s.exclusions.excludes(metadata.addresses()...) {
+		return s.library.remove(identifier)
+	}
+	message, err := s.fullMessage(ctx, metadata)
+	if isNotFound(err) {
+		return s.library.remove(identifier)
+	}
+	if err != nil {
+		return err
+	}
+	if s.exclusions.excludesMessage(message) {
+		return s.library.remove(identifier)
+	}
+	return s.library.put(message)
+}
+
+func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Message, error) {
+	full, err := s.client.full(ctx, metadata.ID)
+	if isUnreadableAnswer(err) {
+		message := newMessage(metadata)
+		message.Truncated = true
+		return message, nil
+	}
+	if err != nil {
+		return Message{}, err
+	}
+	return newMessage(full), nil
+}
+
+func (s *gmailSync) retry(ctx context.Context) error {
+	for _, identifier := range s.pendingRetries() {
+		err := s.retryOne(ctx, identifier)
+		if isServerError(err) {
+			s.moveToEnd(identifier)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *gmailSync) pendingRetries() []string {
+	pending := slices.Clone(s.state.Retry)
+	for _, identifier := range s.library.brokenIDs() {
+		if !slices.Contains(pending, identifier) {
+			pending = append(pending, identifier)
+		}
+	}
+	return pending
+}
+
+func (s *gmailSync) retryOne(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return s.verifyOne(ctx, identifier)
+	}
+	return s.fetchNew(ctx, identifier)
+}
+
+func (s *gmailSync) deferRetry(identifier string) {
+	if !slices.Contains(s.state.Retry, identifier) {
+		s.state.Retry = append(s.state.Retry, identifier)
+	}
+}
+
+func (s *gmailSync) forgetRetry(identifier string) {
+	s.state.Retry = slices.DeleteFunc(s.state.Retry, func(other string) bool { return other == identifier })
+}
+
+func (s *gmailSync) moveToEnd(identifier string) {
+	s.forgetRetry(identifier)
+	s.state.Retry = append(s.state.Retry, identifier)
+}
+
+func settled(err error, advance func()) error {
+	if err != nil && !isServerError(err) {
+		return err
+	}
+	advance()
+	return err
+}
+
+func isUnreadableStored(err error) bool {
+	_, found := errors.AsType[*unreadableStoredMessageError](err)
+	return found
+}
+
+func isUnreadableAnswer(err error) bool {
+	return errors.Is(err, ErrResponseTooLarge) || errors.Is(err, errUnreadableAnswer)
+}

@@ -5,31 +5,115 @@
 herrscher does the rest: the verbs, the self tools, the access of each agent,
 the approval of each write, the journal and the local files.
 
-## Metadata search
+## Synchronisation
 
-The connector implements `contracts.MailMetadataSearcher` for Gmail: it answers
-a `MailSearchQuery` (participants, normalized subject, window, optional thread,
-limit) with `contracts.MailMetadata` only: identifier, thread, subject, sender,
-recipients and date.
+A pass of the Gmail connector runs four phases in order, each with its own
+position saved on disk, all within one budget of 500 Gmail requests:
 
-- It reads the headers of each message (`format=metadata`) and never downloads
-  a body or an attachment (`format=full` is never requested by the search).
-- Each participant must be a bare email address; anything else is refused before
-  any call to Gmail, and so is a query without participant.
-- The search honours the `exclude` setting of the connector: a message with a
-  correspondent under an excluded domain never reaches the result.
-- The limit is enforced on the result, whatever Gmail returns.
-- The search needs the `gmail.readonly` scope the connector already declares.
+1. **History.** `users.history.list` is followed from the saved history
+   identifier. A label change or a `messagesDeleted` event is applied, and the
+   cursor moves to the last identifier once the changes it covers are written.
+2. **Listing.** When a listing is pending, the mailbox is listed with
+   `includeSpamTrash=true` and each unknown message is fetched. The listing
+   examines at most 5000 messages, and a message that arrives during a listing
+   is picked up by the next pass.
+3. **Verification.** After a listing, or when the cursor was refused, each
+   stored message is checked with `format=minimal`. Its labels are updated, and
+   it is removed only when Gmail answers 404. A message is also removed when
+   a `messagesDeleted` event for it is applied in the history phase.
+4. **Retry.** The messages that failed on their own are tried again, as
+   described below.
 
-The connector exposes the search through its `MailSearch` hook, so the host reaches it
-through `contracts.Connector.SearchMailMetadata`. The host decides which mail instances
-a search may query: the connector answers only the instance it is called for.
+A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
+without a history identifier, takes a new cursor before the listing and the
+verification are started again. The failure of a pass never deletes a message:
+only a deletion confirmed by Gmail, an exclusion or the storage cap does. The
+next pass resumes from the saved positions.
 
-Google Workspace accounts use the `gmail` kind and the Gmail API unchanged: the
-same OAuth endpoint, the same scope and the same search serve them. The tests
-of `search_test.go` run the search against a fake Gmail server, not against a
-Workspace account: they prove the requests (metadata format only, no bodies),
-not Workspace behaviour.
+Failures come in two kinds. A general failure (HTTP 401, 403 or 429 after its
+retries, a lost connection, a spent budget) changes no position and puts no
+message on the retry list. A server error (HTTP 5xx) that persists after the
+retries belongs to one message: the message is put on the retry list, the
+position moves past it, and the pass stops with the error. Its stored copy, if
+it has one, stays in place.
+
+The retry list is saved with the sync state. Its messages are tried again in the
+last phase of each pass, after the history, the listing and the verification,
+together with the messages whose local file cannot be read. A message that
+answers again is stored or updated; a message that answers 404 or is excluded
+leaves the list. A message that still answers 5xx moves to the end of the list
+and stops the pass, so the other messages on the list get their turn in the
+following passes.
+
+- A message that is absent from a listing is never removed on that fact alone.
+- A message whose metadata or minimal answer is unreadable (too large or not
+  JSON) is put on the retry list and the pass goes on. Its stored copy, if it
+  has one, stays as it was until a readable answer updates it, so a label change
+  or a deletion on Gmail reaches it only when that answer is readable again.
+- A Gmail identifier that is not a valid message identifier is skipped before
+  any request is sent for it.
+- A full message whose answer is too large or unreadable is stored with its
+  headers and snippet and marked `truncated`.
+
+## Local storage
+
+Messages are kept as one JSON file per message, written through a temporary file
+that is flushed to disk before it replaces the previous one. The index is a
+cache: it is reused only when each file still has the size and modification
+time recorded in it, and it is rebuilt from the files otherwise. Reads never
+write to the store.
+
+The library keeps at most 5000 unstarred messages. The oldest unstarred messages
+are evicted first. Starred messages are never evicted, so a library with many
+starred messages can hold more than 5000 messages.
+
+A message file that cannot be read is hidden from the listings and reading it
+returns an error that names the message. The next sync downloads it again. A
+labels file that cannot be read is treated as absent and written again by the
+next pass, and no byte of it appears in an error.
+
+Exclusions are applied to the store after every pass, including a pass that
+failed: a message whose sender or recipient falls under a domain added to the
+exclusions is removed from disk even when the pass that noticed it did not
+complete.
+
+A stored message holds its headers (sender, recipients including Bcc, subject,
+Message-ID, In-Reply-To, References, date), its labels, a snippet and a text
+body. The body is the `text/plain` part, or the text of the `text/html` part
+with `script`, `style`, `head` and `template` skipped. The HTML is read as a
+token stream, so deeply nested markup does not exhaust the stack. Attachments
+are kept as metadata only (part identifier, name, type and size): their content
+is never stored or downloaded.
+
+A message whose Bcc, sender or recipient is under an excluded domain is never
+stored, and no read operation renders it. Domain names are compared in their
+ASCII form, so an internationalised domain and its punycode form match.
+
+Stored address headers are cut at 1 KiB, but the domains they name are recorded
+before the cut, so an exclusion added later still matches the last recipient of
+a long list. A message that names more than 500 domains, or a domain longer than
+253 bytes, has an incomplete record: it is treated as excluded as soon as the
+instance excludes any domain.
+
+## Errors
+
+Every error an operator can see has a catalogue key in `locales/en.json` and
+`locales/fr.json`. Sign-in expiry is reported as `ErrSignInExpired`, matched with
+`errors.Is`. A Gmail answer with a failing status is reported with its status
+code, and an answer above the read limit as `ErrResponseTooLarge`. A transport
+failure is reported as `ErrUnreachable` without the request URL, so it carries
+neither a search term, an address nor a page token. Errors never contain a
+token, a password or mail content.
+
+## Peer hook and mailapi
+
+The connector offers its metadata search to its peers through the `Peer` hook
+of `contracts.ConnectorHooks`. The types a peer needs (`MailSearchQuery`,
+`MailMetadata`, `MetadataSearcher` and the merge of several results) live in the
+`mailapi` package, which has no dependency on Gmail. The search answers with
+metadata only, never a body or an attachment, and honours the `exclude` setting.
+
+Google Workspace accounts use the `gmail` kind and the Gmail API unchanged.
 
 ## Desktop interface
 

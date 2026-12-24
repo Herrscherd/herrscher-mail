@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -13,39 +12,39 @@ import (
 	"time"
 )
 
+const defaultBackoff = time.Second
+
 const (
 	gmailAPI         = "https://gmail.googleapis.com/gmail/v1/users/me"
 	pageSize         = 100
 	maxResponseBytes = 8 << 20
 	maxAttempts      = 4
-	defaultBackoff   = time.Second
 	maxBackoff       = 30 * time.Second
 	headerFrom       = "From"
 	headerSender     = "Sender"
 	headerReplyTo    = "Reply-To"
 	headerTo         = "To"
 	headerCc         = "Cc"
+	headerBcc        = "Bcc"
 	headerSubject    = "Subject"
+	headerMessageID  = "Message-ID"
+	headerInReplyTo  = "In-Reply-To"
+	headerReferences = "References"
 	headerDate       = "Date"
 )
 
-var (
-	// ErrSignInExpired reports an account whose access Gmail refused: the operator signs in again.
-	ErrSignInExpired = errors.New("the Gmail sign in of this account expired: sign in again")
-	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
-	ErrResponseTooLarge = errors.New("the answer of Gmail is larger than the connector reads")
-)
+const paramMaxResults = "maxResults"
+
+const paramFormat = "format"
+
+const statusNotFound = http.StatusNotFound
+
+func historyKinds() []string {
+	return []string{"messageAdded", "messageDeleted", "labelAdded", "labelRemoved"}
+}
 
 func metadataHeaders() []string {
-	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerSubject, headerDate}
-}
-
-type apiError struct {
-	code int
-}
-
-func (e *apiError) Error() string {
-	return "Gmail answered status " + strconv.Itoa(e.code)
+	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences}
 }
 
 type gmailClient struct {
@@ -53,12 +52,22 @@ type gmailClient struct {
 	http    *http.Client
 	token   string
 	backoff time.Duration
+	budget  *requestBudget
 }
 
-type label struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
+type requestBudget struct {
+	left int
+}
+
+func (b *requestBudget) spend() error {
+	if b == nil {
+		return nil
+	}
+	if b.left == 0 {
+		return errBudgetSpent
+	}
+	b.left--
+	return nil
 }
 
 type header struct {
@@ -67,7 +76,9 @@ type header struct {
 }
 
 type messagePart struct {
+	PartID   string        `json:"partId"`
 	MimeType string        `json:"mimeType"`
+	Filename string        `json:"filename"`
 	Headers  []header      `json:"headers"`
 	Body     partBody      `json:"body"`
 	Parts    []messagePart `json:"parts"`
@@ -75,6 +86,7 @@ type messagePart struct {
 
 type partBody struct {
 	Data string `json:"data"`
+	Size int64  `json:"size"`
 }
 
 type rawMessage struct {
@@ -86,18 +98,36 @@ type rawMessage struct {
 	Payload      messagePart `json:"payload"`
 }
 
+type messageRef struct {
+	ID       string   `json:"id"`
+	LabelIDs []string `json:"labelIds"`
+}
+
 type idPage struct {
-	Messages      []idEntry `json:"messages"`
-	NextPageToken string    `json:"nextPageToken"`
+	Messages      []messageRef `json:"messages"`
+	NextPageToken string       `json:"nextPageToken"`
 }
 
-type idEntry struct {
-	ID string `json:"id"`
+type historyRecord struct {
+	MessagesAdded   []historyItem `json:"messagesAdded"`
+	MessagesDeleted []historyItem `json:"messagesDeleted"`
+	LabelsAdded     []historyItem `json:"labelsAdded"`
+	LabelsRemoved   []historyItem `json:"labelsRemoved"`
 }
 
-func (c gmailClient) labels(ctx context.Context) ([]label, error) {
+type historyItem struct {
+	Message messageRef `json:"message"`
+}
+
+type historyPage struct {
+	History       []historyRecord `json:"history"`
+	NextPageToken string          `json:"nextPageToken"`
+	HistoryID     string          `json:"historyId"`
+}
+
+func (c gmailClient) labels(ctx context.Context) ([]Label, error) {
 	var answer struct {
-		Labels []label `json:"labels"`
+		Labels []Label `json:"labels"`
 	}
 	if err := c.get(ctx, "/labels", nil, &answer); err != nil {
 		return nil, err
@@ -105,34 +135,36 @@ func (c gmailClient) labels(ctx context.Context) ([]label, error) {
 	return answer.Labels, nil
 }
 
-func (c gmailClient) messageIDs(ctx context.Context, limit int) ([]string, error) {
-	var ids []string
-	pageToken := ""
-	for len(ids) < limit {
-		query := url.Values{"maxResults": {strconv.Itoa(pageSize)}}
-		if pageToken != "" {
-			query.Set("pageToken", pageToken)
-		}
-		var page idPage
-		if err := c.get(ctx, "/messages", query, &page); err != nil {
-			return nil, err
-		}
-		for _, entry := range page.Messages {
-			ids = append(ids, entry.ID)
-		}
-		if page.NextPageToken == "" {
-			break
-		}
-		pageToken = page.NextPageToken
+func (c gmailClient) profile(ctx context.Context) (string, error) {
+	var answer struct {
+		HistoryID string `json:"historyId"`
 	}
-	if len(ids) > limit {
-		ids = ids[:limit]
+	err := c.get(ctx, "/profile", nil, &answer)
+	return answer.HistoryID, err
+}
+
+func (c gmailClient) messagePage(ctx context.Context, token string) (idPage, error) {
+	query := url.Values{paramMaxResults: {strconv.Itoa(pageSize)}, "includeSpamTrash": {"true"}}
+	if token != "" {
+		query.Set("pageToken", token)
 	}
-	return ids, nil
+	var page idPage
+	err := c.get(ctx, "/messages", query, &page)
+	return page, err
+}
+
+func (c gmailClient) history(ctx context.Context, startHistoryID, token string) (historyPage, error) {
+	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": historyKinds(), paramMaxResults: {strconv.Itoa(pageSize)}}
+	if token != "" {
+		query.Set("pageToken", token)
+	}
+	var page historyPage
+	err := c.get(ctx, "/history", query, &page)
+	return page, err
 }
 
 func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessage, error) {
-	query := url.Values{"format": {"metadata"}}
+	query := url.Values{paramFormat: {"metadata"}}
 	for _, name := range metadataHeaders() {
 		query.Add("metadataHeaders", name)
 	}
@@ -141,9 +173,15 @@ func (c gmailClient) metadata(ctx context.Context, identifier string) (rawMessag
 	return message, err
 }
 
+func (c gmailClient) minimal(ctx context.Context, identifier string) (rawMessage, error) {
+	var message rawMessage
+	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"minimal"}}, &message)
+	return message, err
+}
+
 func (c gmailClient) full(ctx context.Context, identifier string) (rawMessage, error) {
 	var message rawMessage
-	err := c.get(ctx, "/messages/"+identifier, url.Values{"format": {"full"}}, &message)
+	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"full"}}, &message)
 	return message, err
 }
 
@@ -153,6 +191,9 @@ func (c gmailClient) get(ctx context.Context, path string, query url.Values, int
 		target += "?" + query.Encode()
 	}
 	for attempt := 1; ; attempt++ {
+		if err := c.budget.spend(); err != nil {
+			return err
+		}
 		retryAfter, retryable, err := c.once(ctx, target, into)
 		if !retryable || attempt == maxAttempts {
 			return err
@@ -171,7 +212,10 @@ func (c gmailClient) once(ctx context.Context, target string, into any) (time.Du
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return 0, false, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, false, ctxErr
+		}
+		return 0, false, ErrUnreachable
 	}
 	retryAfter, retryable, err := answer(response, into)
 	return retryAfter, retryable, errors.Join(err, response.Body.Close())
@@ -193,7 +237,10 @@ func answer(response *http.Response, into any) (time.Duration, bool, error) {
 	if len(raw) > maxResponseBytes {
 		return 0, false, ErrResponseTooLarge
 	}
-	return 0, false, json.Unmarshal(raw, into)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return 0, false, errUnreadableAnswer
+	}
+	return 0, false, nil
 }
 
 func retryAfterOf(response *http.Response) time.Duration {
@@ -236,7 +283,7 @@ func (m rawMessage) headerValue(name string) string {
 func (m rawMessage) addresses() []string {
 	return []string{
 		m.headerValue(headerFrom), m.headerValue(headerSender), m.headerValue(headerReplyTo),
-		m.headerValue(headerTo), m.headerValue(headerCc),
+		m.headerValue(headerTo), m.headerValue(headerCc), m.headerValue(headerBcc),
 	}
 }
 
@@ -248,26 +295,12 @@ func (m rawMessage) date() time.Time {
 	return time.UnixMilli(millis).UTC()
 }
 
-func (m rawMessage) plainText() string {
-	return plainTextOf(m.Payload)
+func isServerError(err error) bool {
+	status, found := errors.AsType[*apiError](err)
+	return found && status.code >= http.StatusInternalServerError
 }
 
-func plainTextOf(part messagePart) string {
-	if part.MimeType == "text/plain" && part.Body.Data != "" {
-		return decodeBody(part.Body.Data)
-	}
-	for _, child := range part.Parts {
-		if text := plainTextOf(child); text != "" {
-			return text
-		}
-	}
-	return ""
-}
-
-func decodeBody(data string) string {
-	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
-	if err != nil {
-		return ""
-	}
-	return string(decoded)
+func isNotFound(err error) bool {
+	status, found := errors.AsType[*apiError](err)
+	return found && status.code == statusNotFound
 }

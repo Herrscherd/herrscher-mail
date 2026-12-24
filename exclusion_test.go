@@ -67,7 +67,7 @@ func TestAMessageIsExcludedByAnyAddressHeaderAndItsRealAddress(t *testing.T) {
 		{"excluded real address behind a display name", Message{From: "Bank Team <team@bank.example>"}, true},
 	}
 	for _, tc := range cases {
-		if got := excluded.excludesMessage(tc.message); got != tc.want {
+		if got := excluded.excludesMessage(tc.message.bounded()); got != tc.want {
 			t.Errorf("%s: excludesMessage = %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -84,5 +84,31 @@ func TestEverySenderHeaderOccurrenceIsRead(t *testing.T) {
 	}}}
 	if !excluded.excludesMessage(newMessage(raw)) {
 		t.Fatal("a second From header to an excluded domain was not read")
+	}
+}
+
+func TestAnExcludedDomainMatchesAcrossUnicodeAndPunycodeSpellings(t *testing.T) {
+	cases := []struct {
+		name     string
+		excluded string
+		header   string
+		want     bool
+	}{
+		{"unicode exclusion, punycode sender", "société.fr", "Banque <x@XN--SOCIT-ESAB.fr>", true},
+		{"unicode exclusion, punycode subdomain in mixed case", "SOCIÉTÉ.fr", "x@Mail.xn--socit-esab.FR", true},
+		{"punycode exclusion, unicode sender", "XN--Socit-Esab.fr", "Banque <x@Société.fr>", true},
+		{"punycode exclusion, unicode subdomain", "xn--socit-esab.fr", "x@Mail.Société.FR", true},
+		{"unicode exclusion, ascii lookalike", "société.fr", "x@socit-esab.fr", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			excluded, err := parseExclusions(tc.excluded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := excluded.excludes(tc.header); got != tc.want {
+				t.Fatalf("excludes(%q) = %v, want %v", tc.header, got, tc.want)
+			}
+		})
 	}
 }

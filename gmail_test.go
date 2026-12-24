@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,7 +19,7 @@ func TestAThrottledGmailIsRetriedThenAnswers(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		writeJSON(w, map[string]any{"labels": []label{{ID: "INBOX", Name: "INBOX"}}})
+		writeJSON(w, map[string]any{"labels": []Label{{ID: "INBOX", Name: "INBOX"}}})
 	}))
 	t.Cleanup(server.Close)
 	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
@@ -147,36 +146,6 @@ func TestAnAnswerOfExactlyTheReadLimitIsRead(t *testing.T) {
 	client := gmailClient{base: server.URL, http: server.Client(), token: "t"}
 	if _, err := client.labels(context.Background()); err != nil {
 		t.Fatalf("labels of an answer exactly at the limit = %v, want it read", err)
-	}
-}
-
-func TestAListingOfIDsStopsAtItsLimit(t *testing.T) {
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		page := 0
-		if token := r.URL.Query().Get("pageToken"); token != "" {
-			parsed, err := strconv.Atoi(token)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			page = parsed
-		}
-		entries := make([]idEntry, pageSize)
-		for index := range entries {
-			entries[index] = idEntry{ID: strconv.Itoa(page*pageSize + index)}
-		}
-		writeJSON(w, idPage{Messages: entries, NextPageToken: strconv.Itoa(page + 1)})
-	}))
-	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t", backoff: time.Millisecond}
-	ids, err := client.messageIDs(context.Background(), 2*pageSize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ids) != 2*pageSize || calls.Load() != 2 {
-		t.Fatalf("ids = %d after %d calls, want %d after 2 calls", len(ids), calls.Load(), 2*pageSize)
 	}
 }
 
