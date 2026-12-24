@@ -37,7 +37,7 @@
   {
     "id": "mail.op.send",
     "description": "Help of the operation mail send",
-    "other": "send a message from a mailbox (not available yet)"
+    "other": "send a draft now, with a 10-second window to cancel it"
   },
   {
     "id": "mail.param.folder",
@@ -592,12 +592,12 @@
   {
     "id": "mail.op.schedule",
     "description": "Help of the operation mail schedule",
-    "other": "send a draft at a given instant, with a 10-second window to cancel"
+    "other": "send a draft 10 seconds after a given instant, cancellable until then"
   },
   {
     "id": "mail.op.cancel",
     "description": "Help of the operation mail cancel",
-    "other": "cancel a queued send, inside its 10-second window or before its instant"
+    "other": "cancel a queued send before it departs"
   },
   {
     "id": "mail.op.outbox",
@@ -607,12 +607,12 @@
   {
     "id": "mail.param.accept",
     "description": "Help of the parameter accept",
-    "other": "codes of the check alerts accepted, separated by commas, as send reports them"
+    "other": "codes of the check alerts the operator accepts, separated by commas, as send reports them"
   },
   {
     "id": "mail.param.schedule_until",
     "description": "Help of the parameter until of schedule",
-    "other": "RFC 3339 instant in the future, such as 2027-01-15T09:00:00Z"
+    "other": "RFC 3339 instant in the future, such as 2027-01-15T09:00:00Z; the message leaves 10 seconds after it"
   },
   {
     "id": "mail.error.alerts_pending",

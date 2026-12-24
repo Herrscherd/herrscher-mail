@@ -179,7 +179,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 			Params: []contracts.OperationParam{
 				mailboxParam(), folderParam(),
 				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
-				choiceParam(paramAccept, "mail.param.accept", false),
+				acceptParam(),
 			},
 			MaxDataBytes: messageDataBytes,
 		}, send(probe)),
@@ -189,9 +189,10 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 				mailboxParam(), folderParam(),
 				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
 				{Name: paramUntil, Help: "mail.param.schedule_until", Role: contracts.ParamValue, Required: true},
+				acceptParam(),
 			},
 			MaxDataBytes: messageDataBytes,
-		}, schedule),
+		}, schedule(probe)),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCancel, Help: "mail.op.cancel", Resource: resourceMailbox, Effect: contracts.EffectSend,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
@@ -228,6 +229,10 @@ func idsParam() contracts.OperationParam {
 
 func choiceParam(name, help string, required bool) contracts.OperationParam {
 	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+}
+
+func acceptParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramAccept, Help: "mail.param.accept", Role: contracts.ParamValue, OperatorOnly: true}
 }
 
 func kinds() []contracts.ConnectorKind {

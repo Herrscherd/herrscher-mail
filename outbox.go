@@ -143,23 +143,26 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	var record outboxRecord
 	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		if queued, err := store.hasRecord(identifier); err != nil || queued {
-			return errors.Join(err, ifQueued(queued))
+			return unsent(errors.Join(err, ifQueued(queued)))
 		}
 		current, err := a.visibleDraft(store, identifier)
 		if err != nil {
-			return err
+			return unsent(err)
 		}
 		if !current.Updated.Equal(draft.Updated) {
-			return ErrDraftChanged
+			return unsent(ErrDraftChanged)
 		}
 		record = outboxRecord{ID: identifier, State: outboxQueued, Departs: departs, MessageID: messageID, Draft: current, Updated: time.Now().UTC()}
 		if err := store.saveRecord(record); err != nil {
-			return err
+			return unsent(errors.Join(err, store.removeRecord(identifier)))
 		}
-		return store.removeFile(draftFile(identifier))
+		if err := store.removeFile(draftFile(identifier)); err != nil {
+			return errors.Join(err, store.removeRecord(identifier))
+		}
+		return nil
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
 }
@@ -190,13 +193,8 @@ func (a *account) cancelOutgoing(identifier string) error {
 			return err
 		}
 		switch {
-		case record.State == outboxQueued && time.Now().Before(record.Departs):
+		case record.State == outboxQueued && time.Now().Before(record.Departs), record.State == outboxBlocked:
 			if err := store.saveDraft(record.Draft); err != nil {
-				return err
-			}
-			return store.removeRecord(identifier)
-		case record.State == outboxBlocked:
-			if err := store.discardDraft(identifier); err != nil {
 				return err
 			}
 			return store.removeRecord(identifier)
@@ -240,16 +238,18 @@ func send(probe forgeProbe) func(context.Context, *account, contracts.OperationC
 	}
 }
 
-func schedule(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	raw, _ := call.Value(paramUntil)
-	at, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return contracts.OperationOutput{}, unsent(ErrBadSnoozeDate)
+func schedule(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		raw, _ := call.Value(paramUntil)
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return contracts.OperationOutput{}, unsent(ErrBadSnoozeDate)
+		}
+		if !at.After(time.Now()) {
+			return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
+		}
+		return mailbox.queue(ctx, &probe, call, at.Add(departDelay))
 	}
-	if !at.After(time.Now()) {
-		return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
-	}
-	return mailbox.queue(ctx, nil, call, at)
 }
 
 func cancel(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {

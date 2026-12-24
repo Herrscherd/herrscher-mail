@@ -37,7 +37,7 @@
   {
     "id": "mail.op.send",
     "description": "Aide de l'opération mail send",
-    "other": "envoyer un message depuis une boîte (pas encore disponible)"
+    "other": "envoyer un brouillon maintenant, avec 10 secondes pour l'annuler"
   },
   {
     "id": "mail.param.folder",
@@ -252,7 +252,7 @@
   {
     "id": "mail.param.until",
     "description": "Aide du paramètre until",
-    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z"
+    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z ; le message part 10 secondes après"
   },
   {
     "id": "mail.error.unknown_folder",
@@ -592,12 +592,12 @@
   {
     "id": "mail.op.schedule",
     "description": "Aide de l'opération mail schedule",
-    "other": "envoyer un brouillon à un instant donné, avec 10 secondes pour l'annuler"
+    "other": "envoyer un brouillon 10 secondes après un instant donné, annulable jusque-là"
   },
   {
     "id": "mail.op.cancel",
     "description": "Aide de l'opération mail cancel",
-    "other": "annuler un envoi en attente, dans ses 10 secondes ou avant son instant"
+    "other": "annuler un envoi en attente avant son départ"
   },
   {
     "id": "mail.op.outbox",
@@ -607,7 +607,7 @@
   {
     "id": "mail.param.accept",
     "description": "Aide du paramètre accept",
-    "other": "codes des alertes de contrôle acceptées, séparées par des virgules, tels que send les indique"
+    "other": "codes des alertes de contrôle acceptées par l'opérateur, séparés par des virgules, tels que send les indique"
   },
   {
     "id": "mail.param.schedule_until",

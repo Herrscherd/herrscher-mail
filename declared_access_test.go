@@ -39,3 +39,24 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAcceptanceOfAlertsIsKeptForTheOperator(t *testing.T) {
+	for _, spec := range Connector().Operations() {
+		if spec.Name != operationSend && spec.Name != operationSchedule {
+			continue
+		}
+		var found bool
+		for _, param := range spec.Params {
+			if param.Name != paramAccept {
+				continue
+			}
+			found = true
+			if !param.OperatorOnly {
+				t.Errorf("operation %q takes %q from a session, want it kept for the operator", spec.Name, paramAccept)
+			}
+		}
+		if !found {
+			t.Errorf("operation %q does not declare %q", spec.Name, paramAccept)
+		}
+	}
+}

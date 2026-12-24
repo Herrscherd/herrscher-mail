@@ -53,6 +53,10 @@ func (a *account) departOne(ctx context.Context, store *library, guard *mailboxG
 }
 
 func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
+	due, err := a.dueOutgoing(store, guard, identifier, time.Now())
+	if err != nil || !due {
+		return err
+	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err
@@ -73,9 +77,8 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 	return a.settle(store, guard, record, sendErr)
 }
 
-func (a *account) claim(store *library, guard *mailboxGuard, identifier string, now time.Time) (outboxRecord, bool, error) {
-	var record outboxRecord
-	claimed := false
+func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier string, now time.Time) (bool, error) {
+	due := false
 	err := guard.mutate([]string{identifier}, func() error {
 		current, err := store.loadRecord(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
@@ -93,10 +96,31 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if now.Sub(current.Departs) > lateAfter {
 			return a.returnToDraft(store, guard, current, lateNotice(current.ID))
 		}
+		due = true
+		return nil
+	})
+	return due, err
+}
+
+func (a *account) claim(store *library, guard *mailboxGuard, identifier string, now time.Time) (outboxRecord, bool, error) {
+	var record outboxRecord
+	claimed := false
+	err := guard.mutate([]string{identifier}, func() error {
+		current, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.State != outboxQueued || now.Before(current.Departs) || guard.inFlight[identifier] {
+			return nil
+		}
+		queued := current
 		current.State = outboxSending
 		current.Updated = now.UTC()
 		if err := store.saveRecord(current); err != nil {
-			return err
+			return errors.Join(err, store.saveRecord(queued))
 		}
 		guard.inFlight[identifier] = true
 		record = current

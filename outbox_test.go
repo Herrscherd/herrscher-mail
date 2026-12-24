@@ -331,6 +331,33 @@ func TestAnUnacceptedAlertRefusesWithItsCodesOnly(t *testing.T) {
 	}
 }
 
+func TestSchedulingRefusesAnUnacceptedAlert(t *testing.T) {
+	instance, _, config, _ := outboxFixture(t)
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	_, err := runDraftOp(t, instance, config, operationSchedule, map[string]string{paramID: draft.ID, paramUntil: until})
+	var pending alertsPendingError
+	if !errors.As(err, &pending) {
+		t.Fatalf("schedule = %v, want alerts pending", err)
+	}
+	if codes, _ := pending.MessageParams()["codes"].(string); codes != alertExternalRecipient {
+		t.Errorf("codes = %v, want only %s", codes, alertExternalRecipient)
+	}
+}
+
+func TestAScheduledSendDepartsTenSecondsAfterItsInstant(t *testing.T) {
+	instance, _, config, _ := outboxFixture(t)
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
+	instant := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	values := map[string]string{paramID: draft.ID, paramUntil: instant.Format(time.RFC3339), paramAccept: alertExternalRecipient}
+	if _, err := runDraftOp(t, instance, config, operationSchedule, values); err != nil {
+		t.Fatalf("schedule = %v", err)
+	}
+	if departs := recordOf(t, config, draft.ID).Departs; !departs.Equal(instant.Add(departDelay)) {
+		t.Fatalf("departs = %v, want the instant %v plus %v", departs, instant, departDelay)
+	}
+}
+
 func TestAnUnknownAcceptedCodeIsRefused(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
@@ -350,8 +377,8 @@ func TestSchedulingRefusesAPastDateAndHoldsAFutureOne(t *testing.T) {
 	if _, err := runDraftOp(t, instance, config, operationSchedule, map[string]string{paramID: draft.ID, paramUntil: future.Format(time.RFC3339)}); err != nil {
 		t.Fatalf("schedule = %v", err)
 	}
-	if got := recordOf(t, config, draft.ID).Departs; !got.Equal(future) {
-		t.Errorf("departs = %v, want %v", got, future)
+	if got := recordOf(t, config, draft.ID).Departs; !got.Equal(future.Add(departDelay)) {
+		t.Errorf("departs = %v, want %v", got, future.Add(departDelay))
 	}
 }
 
@@ -470,5 +497,84 @@ func TestAMessageNeverConnectedStaysQueuedAndLeavesOnALaterPass(t *testing.T) {
 	}
 	if got := fake.sendAttempts(); got != 1 {
 		t.Fatalf("sends = %d, want one on a later pass", got)
+	}
+}
+
+func TestCancelOfABlockedMessageReturnsTheDraftWithItsAttachments(t *testing.T) {
+	instance, connector, config, fake := outboxFixture(t)
+	draft := createDraft(t, instance, config, map[string]string{
+		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
+	})
+	if _, err := attachTo(t, instance, config, draft.ID, "note.txt", strings.NewReader("contenu")); err != nil {
+		t.Fatalf("attach = %v", err)
+	}
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); err != nil {
+		t.Fatalf("send = %v", err)
+	}
+	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
+	excluding := config
+	excluding.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
+	if err := connector.Sync(context.Background(), excluding, tokenSecrets{token: fake.token}); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordOf(t, config, draft.ID).State; got != outboxBlocked {
+		t.Fatalf("state = %s, want blocked", got)
+	}
+	if _, err := runDraftOp(t, instance, config, operationCancel, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("cancel = %v", err)
+	}
+	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the draft is not back after cancel: %v", err)
+	}
+	restored, err := draftStore(instanceRoot(config)).loadDraft(draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.Attachments) != 1 {
+		t.Fatalf("restored draft has %d attachments, want its one kept", len(restored.Attachments))
+	}
+	if _, err := os.Stat(filepath.Join(instanceRoot(config), draftFilesDir(draft.ID), restored.Attachments[0].File)); err != nil {
+		t.Fatalf("the attachment file is gone: %v", err)
+	}
+}
+
+var errDirectorySync = errors.New("directory sync refused")
+
+func failingDirectorySync(t *testing.T) {
+	t.Helper()
+	previous := syncDirectory
+	syncDirectory = func(string) error { return errDirectorySync }
+	t.Cleanup(func() { syncDirectory = previous })
+}
+
+func TestAFailedDirectorySyncKeepsTheDraftAndSendsNothing(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
+	failingDirectorySync(t)
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); !errors.Is(err, errDirectorySync) {
+		t.Fatalf("send = %v, want the sync failure", err)
+	}
+	if queued, err := draftStore(instanceRoot(config)).hasRecord(draft.ID); err != nil || queued {
+		t.Fatalf("a record was kept although its write was not made durable: %v", err)
+	}
+	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the draft is lost after a failed sync: %v", err)
+	}
+	if got := fake.sendAttempts(); got != 0 {
+		t.Fatalf("sends = %d, want none", got)
+	}
+}
+
+func TestAFailedDirectorySyncOfTheSendingStateStopsDeparture(t *testing.T) {
+	instance, connector, config, fake := outboxFixture(t)
+	draft := queuedDraft(t, instance, config, alertExternalRecipient)
+	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
+	failingDirectorySync(t)
+	_ = syncOnce(connector, config, fake)
+	if got := fake.sendAttempts(); got != 0 {
+		t.Fatalf("sends = %d, want none when the sending state is not durable", got)
+	}
+	if got := recordOf(t, config, draft.ID).State; got != outboxQueued {
+		t.Fatalf("state = %s, want queued", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 )
@@ -340,7 +341,20 @@ func (l *library) writeJSON(name string, value any) error {
 	if err := os.Rename(temporary.Name(), target); err != nil {
 		return errors.Join(err, os.Remove(temporary.Name()))
 	}
-	return nil
+	return syncDirectory(filepath.Dir(target))
+}
+
+var syncDirectory = syncDir
+
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	handle, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(handle.Sync(), handle.Close())
 }
 
 func closeAndRemove(file *os.File) error {
