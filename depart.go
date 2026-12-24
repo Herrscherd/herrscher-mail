@@ -13,16 +13,16 @@ import (
 var errBuildMessage = errors.New("the stored message cannot be built")
 
 func (a *account) departDue(ctx context.Context, store *library, guard *mailboxGuard) error {
-	ids, names, err := store.recordIDs()
+	index, err := store.recordIDs()
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, name := range names {
+	for _, name := range index.names {
 		errs = append(errs, a.raise(guard, store, unreadableNotice(name)))
 	}
-	errs = append(errs, store.pruneSeen(names))
-	for _, identifier := range ids {
+	errs = append(errs, store.pruneSeen(index.names))
+	for _, identifier := range index.ids {
 		errs = append(errs, a.departOne(ctx, store, guard, identifier))
 	}
 	return errors.Join(errs...)
@@ -222,12 +222,12 @@ func (a *account) raise(guard *mailboxGuard, store *library, notice noticeEntry)
 	return store.raiseNotice(notice)
 }
 
-func (a *account) outgoingBytes(store *library, record outboxRecord, at time.Time) ([]byte, error) {
+func (a *account) outgoingBytes(store *library, record outboxRecord, sentAt time.Time) ([]byte, error) {
 	attachments, err := readAttachments(store, record)
 	if err != nil {
 		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, at, true)
+	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
 	if err != nil {
 		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}

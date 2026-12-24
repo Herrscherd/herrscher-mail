@@ -33,30 +33,30 @@ type outgoingMessage struct {
 	Data     []byte
 }
 
-func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, at time.Time, withBcc bool) (outgoingMessage, error) {
+func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, sentAt time.Time, withBcc bool) (outgoingMessage, error) {
 	var envelope []string
 	var header bytes.Buffer
 	writeHeader := func(name, value string) {
-		header.WriteString(foldHeader(name, value))
+		_, _ = header.WriteString(foldHeader(name, value))
 	}
 	for _, field := range []struct{ name, value string }{{headerFrom, draft.From}, {headerTo, draft.To}, {headerCc, draft.Cc}, {headerBcc, draft.Bcc}} {
 		if field.value == "" {
 			continue
 		}
-		formatted, addresses, err := formatAddresses(field.value)
+		formatted, err := formatAddresses(field.value)
 		if err != nil {
 			return outgoingMessage{}, err
 		}
 		if field.name != headerFrom {
-			envelope = appendMissing(envelope, addresses)
+			envelope = appendMissing(envelope, formatted.addresses)
 		}
 		if field.name == headerBcc && !withBcc {
 			continue
 		}
-		writeHeader(field.name, formatted)
+		writeHeader(field.name, formatted.header)
 	}
 	writeHeader(headerSubject, mime.QEncoding.Encode("utf-8", draft.Subject))
-	writeHeader(headerDate, at.UTC().Format(time.RFC1123Z))
+	writeHeader(headerDate, sentAt.UTC().Format(time.RFC1123Z))
 	writeHeader(headerMessageID, messageID)
 	if draft.InReplyTo != "" {
 		writeHeader(headerInReplyTo, draft.InReplyTo)
@@ -65,11 +65,15 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 		writeHeader(headerReferences, draft.References)
 	}
 	writeHeader(headerMIMEVersion, mimeVersion)
+	body, err := quotedPrintable(draft.Body)
+	if err != nil {
+		return outgoingMessage{}, err
+	}
 	if len(attachments) == 0 {
 		writeHeader(headerContentType, `text/plain; charset="utf-8"`)
 		writeHeader(headerTransfer, "quoted-printable")
-		header.WriteString("\r\n")
-		header.Write(quotedPrintable(draft.Body))
+		_, _ = header.WriteString("\r\n")
+		_, _ = header.Write(body)
 		return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
 	}
 	boundary, err := newBoundary()
@@ -77,14 +81,14 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 		return outgoingMessage{}, err
 	}
 	writeHeader(headerContentType, mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": boundary}))
-	header.WriteString("\r\n")
-	writeBodyPart(&header, boundary, `text/plain; charset="utf-8"`, "quoted-printable", nil, quotedPrintable(draft.Body))
+	_, _ = header.WriteString("\r\n")
+	writeBodyPart(&header, boundary, `text/plain; charset="utf-8"`, "quoted-printable", nil, body)
 	for _, attachment := range attachments {
 		disposition := mime.FormatMediaType("attachment", map[string]string{"filename": attachment.Name})
 		contentType := mime.FormatMediaType("application/octet-stream", map[string]string{"name": attachment.Name})
 		writeBodyPart(&header, boundary, contentType, "base64", []string{disposition}, wrapBase64(attachment.Data))
 	}
-	header.WriteString("--" + boundary + "--\r\n")
+	_, _ = header.WriteString("--" + boundary + "--\r\n")
 	return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
 }
 
@@ -99,10 +103,10 @@ func foldHeader(name, value string) string {
 			line = next
 			continue
 		}
-		out.WriteString(line + "\r\n")
+		_, _ = out.WriteString(line + "\r\n")
 		line = " " + word
 	}
-	out.WriteString(line + "\r\n")
+	_, _ = out.WriteString(line + "\r\n")
 	return out.String()
 }
 
@@ -115,10 +119,15 @@ func appendMissing(list, items []string) []string {
 	return list
 }
 
-func formatAddresses(list string) (string, []string, error) {
+type formattedAddresses struct {
+	header    string
+	addresses []string
+}
+
+func formatAddresses(list string) (formattedAddresses, error) {
 	parsed, err := mail.ParseAddressList(list)
 	if err != nil {
-		return "", nil, ErrBadAddress
+		return formattedAddresses{}, ErrBadAddress
 	}
 	formatted := make([]string, 0, len(parsed))
 	addresses := make([]string, 0, len(parsed))
@@ -126,27 +135,31 @@ func formatAddresses(list string) (string, []string, error) {
 		formatted = append(formatted, address.String())
 		addresses = append(addresses, address.Address)
 	}
-	return strings.Join(formatted, ", "), addresses, nil
+	return formattedAddresses{header: strings.Join(formatted, ", "), addresses: addresses}, nil
 }
 
 func writeBodyPart(buffer *bytes.Buffer, boundary, contentType, transfer string, extra []string, body []byte) {
-	buffer.WriteString("--" + boundary + "\r\n")
-	buffer.WriteString(headerContentType + ": " + contentType + "\r\n")
-	buffer.WriteString(headerTransfer + ": " + transfer + "\r\n")
+	_, _ = buffer.WriteString("--" + boundary + "\r\n")
+	_, _ = buffer.WriteString(headerContentType + ": " + contentType + "\r\n")
+	_, _ = buffer.WriteString(headerTransfer + ": " + transfer + "\r\n")
 	for _, line := range extra {
-		buffer.WriteString(headerDisposition + ": " + line + "\r\n")
+		_, _ = buffer.WriteString(headerDisposition + ": " + line + "\r\n")
 	}
-	buffer.WriteString("\r\n")
-	buffer.Write(body)
-	buffer.WriteString("\r\n")
+	_, _ = buffer.WriteString("\r\n")
+	_, _ = buffer.Write(body)
+	_, _ = buffer.WriteString("\r\n")
 }
 
-func quotedPrintable(text string) []byte {
+func quotedPrintable(text string) ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := quotedprintable.NewWriter(&buffer)
-	_, _ = writer.Write([]byte(text))
-	_ = writer.Close()
-	return buffer.Bytes()
+	if _, err := writer.Write([]byte(text)); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
 }
 
 func wrapBase64(data []byte) []byte {

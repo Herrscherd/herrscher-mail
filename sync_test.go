@@ -426,7 +426,7 @@ func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*c
 	tb.Cleanup(server.Close)
 	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
-		Instance: mustName(tb, "work"), Kind: kindGmail, Dir: tb.TempDir(),
+		Instance: mustName(tb), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {

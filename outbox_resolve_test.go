@@ -10,10 +10,17 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-func uncertainDraft(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig, string, func(string) error) {
+type uncertainSend struct {
+	instance *contracts.ConnectorInstance
+	config   contracts.ConnectorConfig
+	id       string
+	resolve  func(string) error
+}
+
+func uncertainDraft(t *testing.T) uncertainSend {
 	t.Helper()
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
@@ -22,15 +29,15 @@ func uncertainDraft(t *testing.T) (*contracts.ConnectorInstance, contracts.Conne
 	if record := recordOf(t, config, draft.ID); record.State != outboxUncertain {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
-	return instance, config, draft.ID, func(choice string) error {
+	return uncertainSend{instance: instance, config: config, id: draft.ID, resolve: func(choice string) error {
 		_, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: choice})
 		return err
-	}
+	}}
 }
 
 func TestResolvingAnUncertainSendAsSentRemovesItAndNeverResends(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
@@ -54,8 +61,9 @@ func TestResolvingAnUncertainSendAsSentRemovesItAndNeverResends(t *testing.T) {
 }
 
 func TestResolvingAnUncertainSendAsDraftReturnsItToTheDrafts(t *testing.T) {
-	instance, config, draftID, resolveAs := uncertainDraft(t)
-	if err := resolveAs(resolvedDraft); err != nil {
+	uncertain := uncertainDraft(t)
+	instance, config, draftID := uncertain.instance, uncertain.config, uncertain.id
+	if err := uncertain.resolve(resolvedDraft); err != nil {
 		t.Fatalf("resolve as draft = %v", err)
 	}
 	if states := outboxStates(t, instance, config); len(states) != 0 {
@@ -68,7 +76,7 @@ func TestResolvingAnUncertainSendAsDraftReturnsItToTheDrafts(t *testing.T) {
 
 func TestResolvingAKnownOutcomeIsRefused(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	_, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: resolvedSent})
 	if !errors.Is(err, ErrNotUncertain) {
 		t.Fatalf("resolve of a queued message = %v, want ErrNotUncertain", err)
@@ -79,15 +87,15 @@ func TestResolvingAKnownOutcomeIsRefused(t *testing.T) {
 }
 
 func TestResolvingWithAnotherChoiceIsRefused(t *testing.T) {
-	_, _, _, resolveAs := uncertainDraft(t)
-	if err := resolveAs("yes"); !errors.Is(err, ErrBadChoice) {
+	uncertain := uncertainDraft(t)
+	if err := uncertain.resolve("yes"); !errors.Is(err, ErrBadChoice) {
 		t.Fatalf("resolve as yes = %v, want ErrBadChoice", err)
 	}
 }
 
 func TestAnUnreadableRecordCanOnlyBeResolvedAsSent(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	if err := os.WriteFile(filepath.Join(instanceRoot(config), outboxFile(draft.ID)), []byte("{garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}

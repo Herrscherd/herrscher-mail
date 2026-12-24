@@ -18,7 +18,7 @@ func TestADueMessageDepartsBetweenThePagesOfAPass(t *testing.T) {
 		fake.add(gmailMessage(fmt.Sprintf("a%d", index), "Alice <alice@partner.test>", "Sujet", "corps", []string{"INBOX"}, syncWhen()))
 	}
 	forceListing(t, config)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	departedBeforeLastPage := false
 	fake.onList = func(f *fakeGmail, start int) {
 		switch start {
@@ -44,7 +44,7 @@ func forceListing(t *testing.T, config contracts.ConnectorConfig) {
 		t.Fatal(err)
 	}
 	var state map[string]any
-	if err := json.Unmarshal(raw, &state); err != nil {
+	if err = json.Unmarshal(raw, &state); err != nil {
 		t.Fatal(err)
 	}
 	state["cursor"] = ""

@@ -21,9 +21,11 @@ func (failingSecrets) Replace(context.Context, string, contracts.ConnectorSecret
 
 func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	late := queuedDraft(t, instance, config, "external_recipient")
+	late := queuedDraft(t, instance, config)
 	backdate(t, config, late.ID, time.Now().Add(-(lateAfter + time.Minute)))
-	_ = connector.Sync(context.Background(), config, failingSecrets{})
+	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
+		t.Fatal("the token failure was not reported")
+	}
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: late.ID}); err != nil {
 		t.Fatalf("late message did not return to the draft: %v", err)
 	}
@@ -31,16 +33,18 @@ func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T)
 		t.Fatal("late message stays in the outbox")
 	}
 
-	excluded := queuedDraft(t, instance, config, "external_recipient")
+	excluded := queuedDraft(t, instance, config)
 	backdate(t, config, excluded.ID, time.Now().Add(-time.Second))
 	excluding := config
 	excluding.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
-	_ = connector.Sync(context.Background(), excluding, failingSecrets{})
+	if err := connector.Sync(context.Background(), excluding, failingSecrets{}); err == nil {
+		t.Fatal("the token failure was not reported")
+	}
 	if got := recordOf(t, config, excluded.ID).State; got != outboxBlocked {
 		t.Fatalf("excluded message state = %s, want blocked", got)
 	}
 
-	due := queuedDraft(t, instance, config, "external_recipient")
+	due := queuedDraft(t, instance, config)
 	backdate(t, config, due.ID, time.Now().Add(-time.Second))
 	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
 		t.Fatal("a due message departed without a token")

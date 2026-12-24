@@ -19,7 +19,7 @@ func TestDeparturesAreCheckedEveryFiveSecondsAndTheMailboxEveryFiveMinutes(t *te
 
 func TestHoldsReportsOnlyAMailboxThatExists(t *testing.T) {
 	dir := t.TempDir()
-	name := mustName(t, "work")
+	name := mustName(t)
 	ctx := context.Background()
 	held, err := testConnector("", nil).Holds(ctx, dir, name)
 	if err != nil || held {

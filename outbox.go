@@ -89,28 +89,33 @@ func (l *library) removeRecord(identifier string) error {
 	return l.removeFile(outboxFile(identifier))
 }
 
-func (l *library) recordIDs() ([]string, []string, error) {
+type recordIndex struct {
+	ids   []string
+	names []string
+}
+
+func (l *library) recordIDs() (recordIndex, error) {
 	entries, err := os.ReadDir(filepath.Join(l.root, outboxDir))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil
+		return recordIndex{}, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return recordIndex{}, err
 	}
-	var ids, names []string
+	var index recordIndex
 	for _, entry := range entries {
 		identifier, isRecord := stripJSON(entry.Name())
 		if !isRecord {
 			continue
 		}
 		if validMessageID(identifier) {
-			ids = append(ids, identifier)
+			index.ids = append(index.ids, identifier)
 		} else {
-			names = append(names, entry.Name())
+			index.names = append(index.names, entry.Name())
 		}
 	}
-	slices.Sort(ids)
-	return ids, names, nil
+	slices.Sort(index.ids)
+	return index, nil
 }
 
 func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
@@ -126,18 +131,8 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	if probe != nil {
-		accepted, err := acceptedAlerts(call)
-		if err != nil {
-			return contracts.OperationOutput{}, unsent(err)
-		}
-		own, err := a.ownAddress()
-		if err != nil {
-			return contracts.OperationOutput{}, unsent(err)
-		}
-		if pending := unaccepted(draftAlerts(ctx, *probe, draft, own), accepted); len(pending) > 0 {
-			return contracts.OperationOutput{}, unsent(alertsPendingError{codes: pending})
-		}
+	if err = a.checkAlerts(ctx, probe, call, draft); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
 	}
 	messageID, err := newMessageID(draft.From)
 	if err != nil {
@@ -145,37 +140,61 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	}
 	var record outboxRecord
 	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		if queued, err := store.hasRecord(identifier); err != nil || queued {
-			return unsent(errors.Join(err, ifQueued(queued)))
-		}
-		current, err := a.visibleDraft(store, identifier)
-		if err != nil {
-			return unsent(err)
-		}
-		if !current.Updated.Equal(draft.Updated) {
-			return unsent(ErrDraftChanged)
-		}
-		delete(a.guards.of(a.root).retryAt, identifier)
-		record = outboxRecord{ID: identifier, State: outboxQueued, Departs: departs, MessageID: messageID, Draft: current, Updated: time.Now().UTC()}
-		outgoing, err := a.outgoingBytes(store, outboxRecord{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
-		if err != nil {
-			return unsent(err)
-		}
-		if err := sendableSize(len(outgoing)); err != nil {
-			return unsent(err)
-		}
-		if err := store.saveRecord(record); err != nil {
-			return unsent(errors.Join(err, store.removeRecord(identifier)))
-		}
-		if err := store.removeFile(draftFile(identifier)); err != nil {
-			return errors.Join(err, store.removeRecord(identifier))
-		}
-		return nil
+		queued, queueErr := a.queueLocked(store, identifier, draft, messageID, departs)
+		record = queued
+		return queueErr
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
+}
+
+func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft Draft) error {
+	if probe == nil {
+		return nil
+	}
+	accepted, err := acceptedAlerts(call)
+	if err != nil {
+		return err
+	}
+	own, err := a.ownAddress()
+	if err != nil {
+		return err
+	}
+	if pending := unaccepted(draftAlerts(ctx, *probe, draft, own), accepted); len(pending) > 0 {
+		return alertsPendingError{codes: pending}
+	}
+	return nil
+}
+
+func (a *account) queueLocked(store *library, identifier string, draft Draft, messageID string, departs time.Time) (outboxRecord, error) {
+	if queued, err := store.hasRecord(identifier); err != nil || queued {
+		return outboxRecord{}, unsent(errors.Join(err, ifQueued(queued)))
+	}
+	current, err := a.visibleDraft(store, identifier)
+	if err != nil {
+		return outboxRecord{}, unsent(err)
+	}
+	if !current.Updated.Equal(draft.Updated) {
+		return outboxRecord{}, unsent(ErrDraftChanged)
+	}
+	delete(a.guards.of(a.root).retryAt, identifier)
+	record := outboxRecord{ID: identifier, State: outboxQueued, Departs: departs, MessageID: messageID, Draft: current, Updated: time.Now().UTC()}
+	outgoing, err := a.outgoingBytes(store, outboxRecord{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
+	if err != nil {
+		return outboxRecord{}, unsent(err)
+	}
+	if err := sendableSize(len(outgoing)); err != nil {
+		return outboxRecord{}, unsent(err)
+	}
+	if err := store.saveRecord(record); err != nil {
+		return outboxRecord{}, unsent(errors.Join(err, store.removeRecord(identifier)))
+	}
+	if err := store.removeFile(draftFile(identifier)); err != nil {
+		return outboxRecord{}, errors.Join(err, store.removeRecord(identifier))
+	}
+	return record, nil
 }
 
 func ifQueued(queued bool) error {
@@ -261,12 +280,12 @@ func resolveSentRecord(store *library, identifier string) error {
 
 func (a *account) outboxEntries() ([]outboxEntry, error) {
 	store := draftStore(a.root)
-	ids, names, err := store.recordIDs()
+	index, err := store.recordIDs()
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]outboxEntry, 0, len(ids)+len(names))
-	for _, identifier := range ids {
+	entries := make([]outboxEntry, 0, len(index.ids)+len(index.names))
+	for _, identifier := range index.ids {
 		record, err := store.loadRecord(identifier)
 		if errors.Is(err, ErrUnreadableOutbox) {
 			entries = append(entries, outboxEntry{ID: identifier, State: outboxUnreadable})
@@ -281,7 +300,7 @@ func (a *account) outboxEntries() ([]outboxEntry, error) {
 		}
 		entries = append(entries, outboxEntryOf(record))
 	}
-	for _, name := range names {
+	for _, name := range index.names {
 		entries = append(entries, outboxEntry{ID: strings.TrimSuffix(name, ".json"), State: outboxUnreadable})
 	}
 	return entries, nil
@@ -296,14 +315,14 @@ func send(probe forgeProbe) func(context.Context, *account, contracts.OperationC
 func schedule(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
 	return func(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		raw, _ := call.Value(paramUntil)
-		at, err := time.Parse(time.RFC3339, raw)
+		scheduled, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
 			return contracts.OperationOutput{}, unsent(ErrBadSnoozeDate)
 		}
-		if !at.After(time.Now()) {
+		if !scheduled.After(time.Now()) {
 			return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
 		}
-		return mailbox.queue(ctx, &probe, call, at.Add(departDelay))
+		return mailbox.queue(ctx, &probe, call, scheduled.Add(departDelay))
 	}
 }
 

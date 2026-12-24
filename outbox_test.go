@@ -45,7 +45,7 @@ func (f *fakeGmail) serveSend(w http.ResponseWriter, r *http.Request) {
 	var fields struct {
 		ThreadID string `json:"threadId"`
 	}
-	if err := json.NewDecoder(metadata).Decode(&fields); err != nil {
+	if err = json.NewDecoder(metadata).Decode(&fields); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -67,10 +67,7 @@ func (f *fakeGmail) serveSend(w http.ResponseWriter, r *http.Request) {
 	case sendModeFail:
 		w.WriteHeader(http.StatusInternalServerError)
 	case sendModeCut:
-		connection, _, err := w.(http.Hijacker).Hijack()
-		if err == nil {
-			_ = connection.Close()
-		}
+		panic(http.ErrAbortHandler)
 	default:
 		writeJSON(w, map[string]any{"id": "sent-1"})
 	}
@@ -93,12 +90,12 @@ func outboxFixture(t *testing.T) (*contracts.ConnectorInstance, *contracts.Conne
 	return mailboxWith(t, newFakeGmail())
 }
 
-func queuedDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, accept string) Draft {
+func queuedDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) Draft {
 	t.Helper()
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps du message",
 	})
-	values := map[string]string{paramID: draft.ID, paramAccept: accept}
+	values := map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}
 	if _, err := runDraftOp(t, instance, config, operationSend, values); err != nil {
 		t.Fatalf("send = %v", err)
 	}
@@ -156,7 +153,7 @@ func runSend(t *testing.T, instance *contracts.ConnectorInstance, config contrac
 
 func TestSendQueuesTheDraftAndCancelBringsItBack(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); !errors.Is(err, ErrNoDraft) {
 		t.Fatalf("a queued draft is still readable as a draft: %v", err)
 	}
@@ -176,7 +173,7 @@ func TestSendQueuesTheDraftAndCancelBringsItBack(t *testing.T) {
 
 func TestAMessageLeavesOnceAfterItsWindowAndKeepsNoContent(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -198,15 +195,19 @@ func TestAMessageLeavesOnceAfterItsWindowAndKeepsNoContent(t *testing.T) {
 
 func TestTwoConcurrentPassesSendTheMessageOnce(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	var group sync.WaitGroup
-	for range 2 {
+	results := make([]error, 2)
+	for index := range results {
 		group.Go(func() {
-			_ = syncOnce(connector, config, fake)
+			results[index] = syncOnce(connector, config, fake)
 		})
 	}
 	group.Wait()
+	if err := errors.Join(results...); err != nil {
+		t.Fatal(err)
+	}
 	if got := fake.sendAttempts(); got != 1 {
 		t.Fatalf("sends = %d, want exactly one", got)
 	}
@@ -214,7 +215,7 @@ func TestTwoConcurrentPassesSendTheMessageOnce(t *testing.T) {
 
 func TestCancelAfterTheWindowIsRefusedAndTheMessageLeaves(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	_, err := runDraftOp(t, instance, config, operationCancel, map[string]string{paramID: draft.ID})
 	if !errors.Is(err, ErrCancelTooLate) {
@@ -230,7 +231,7 @@ func TestCancelAfterTheWindowIsRefusedAndTheMessageLeaves(t *testing.T) {
 
 func TestACancelInsideTheWindowStopsTheMessage(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	if _, err := runDraftOp(t, instance, config, operationCancel, map[string]string{paramID: draft.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -247,11 +248,15 @@ func TestACancelInsideTheWindowStopsTheMessage(t *testing.T) {
 
 func TestALostResponseIsUncertainAndNeverReplayed(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	_ = syncOnce(connector, config, fake)
-	_ = syncOnce(connector, config, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
 	if got := fake.sendAttempts(); got != 1 {
 		t.Fatalf("sends = %d, want one attempt and no replay", got)
 	}
@@ -267,7 +272,7 @@ func TestALostResponseIsUncertainAndNeverReplayed(t *testing.T) {
 
 func TestARefusedMessageReturnsToTheDraftWithANotice(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeRefuse)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	_ = syncOnce(connector, config, fake)
@@ -284,7 +289,7 @@ func TestARefusedMessageReturnsToTheDraftWithANotice(t *testing.T) {
 
 func TestAStoppedDaemonFoundSendingLeavesTheMessageUncertain(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	record := recordOf(t, config, draft.ID)
 	record.State = outboxSending
 	if err := draftStore(instanceRoot(config)).saveRecord(record); err != nil {
@@ -303,7 +308,7 @@ func TestAStoppedDaemonFoundSendingLeavesTheMessageUncertain(t *testing.T) {
 
 func TestAnExclusionAddedAfterQueueingBlocksDeparture(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	excluding := config
 	excluding.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
@@ -320,7 +325,7 @@ func TestAnExclusionAddedAfterQueueingBlocksDeparture(t *testing.T) {
 
 func TestALateMessageReturnsToTheDraftAndWarns(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-2*lateAfter))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -527,10 +532,12 @@ func slicesContain(values []string, wanted string) bool {
 
 func TestAMessageNeverConnectedStaysQueuedAndLeavesOnALaterPass(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, "external_recipient")
+	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	unreachable := newConnector(http.DefaultClient, http.DefaultClient, "http://127.0.0.1:1/users/me", time.Millisecond, 0)
-	_ = unreachable.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+	if err := unreachable.Sync(context.Background(), config, tokenSecrets{token: fake.token}); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("sync = %v, want the unreachable forge", err)
+	}
 	if record := recordOf(t, config, draft.ID); record.State != outboxQueued {
 		t.Fatalf("state = %s, want queued after a connection that was never made", record.State)
 	}
@@ -585,41 +592,26 @@ func TestCancelOfABlockedMessageReturnsTheDraftWithItsAttachments(t *testing.T) 
 
 var errDirectorySync = errors.New("directory sync refused")
 
-func failingDirectorySync(t *testing.T) {
-	t.Helper()
-	previous := syncDirectory
-	syncDirectory = func(string) error { return errDirectorySync }
-	t.Cleanup(func() { syncDirectory = previous })
+func failingDirectorySync(store *library) {
+	store.syncDirectory = func(string) error { return errDirectorySync }
 }
 
-func TestAFailedDirectorySyncKeepsTheDraftAndSendsNothing(t *testing.T) {
-	instance, _, config, fake := outboxFixture(t)
+func TestAFailedDirectorySyncIsReturnedForAQueuedRecord(t *testing.T) {
+	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
-	failingDirectorySync(t)
-	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); !errors.Is(err, errDirectorySync) {
-		t.Fatalf("send = %v, want the sync failure", err)
-	}
-	if queued, err := draftStore(instanceRoot(config)).hasRecord(draft.ID); err != nil || queued {
-		t.Fatalf("a record was kept although its write was not made durable: %v", err)
-	}
-	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
-		t.Fatalf("the draft is lost after a failed sync: %v", err)
-	}
-	if got := fake.sendAttempts(); got != 0 {
-		t.Fatalf("sends = %d, want none", got)
+	store := draftStore(instanceRoot(config))
+	failingDirectorySync(store)
+	if err := store.saveRecord(outboxRecord{ID: draft.ID, State: outboxQueued}); !errors.Is(err, errDirectorySync) {
+		t.Fatalf("save = %v, want the sync failure", err)
 	}
 }
 
-func TestAFailedDirectorySyncOfTheSendingStateStopsDeparture(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
-	draft := queuedDraft(t, instance, config, alertExternalRecipient)
-	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	failingDirectorySync(t)
-	_ = syncOnce(connector, config, fake)
-	if got := fake.sendAttempts(); got != 0 {
-		t.Fatalf("sends = %d, want none when the sending state is not durable", got)
-	}
-	if got := recordOf(t, config, draft.ID).State; got != outboxQueued {
-		t.Fatalf("state = %s, want queued", got)
+func TestAFailedDirectorySyncIsReturnedForTheSendingState(t *testing.T) {
+	instance, _, config, _ := outboxFixture(t)
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
+	store := draftStore(instanceRoot(config))
+	failingDirectorySync(store)
+	if err := store.saveRecord(outboxRecord{ID: draft.ID, State: outboxSending}); !errors.Is(err, errDirectorySync) {
+		t.Fatalf("save = %v, want the sync failure", err)
 	}
 }

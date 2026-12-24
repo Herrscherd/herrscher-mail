@@ -25,9 +25,9 @@ func (tokenSecrets) Replace(context.Context, string, contracts.ConnectorSecret) 
 	return errors.New("the mail connector replaces no secret")
 }
 
-func mustName(tb testing.TB, raw string) contracts.ConnectorName {
+func mustName(tb testing.TB) contracts.ConnectorName {
 	tb.Helper()
-	name, err := contracts.ParseConnectorName(raw)
+	name, err := contracts.ParseConnectorName("work")
 	if err != nil {
 		tb.Fatal(err)
 	}

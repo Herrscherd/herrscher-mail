@@ -35,7 +35,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 	client := &http.Client{Transport: refusedSends{next: server.Client().Transport, attempts: &attempts}}
 	connector := newConnector(client, server.Client(), server.URL+"/users/me", time.Millisecond, time.Hour)
 	config := contracts.ConnectorConfig{
-		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
+		Instance: mustName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
@@ -54,7 +54,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 		}
 	})
 
-	first := queuedDraft(t, instance, config, "external_recipient")
+	first := queuedDraft(t, instance, config)
 	backdate(t, config, first.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 		t.Fatalf("attempts during the retry wait = %d, want still 1", got)
 	}
 
-	second := queuedDraft(t, instance, config, "external_recipient")
+	second := queuedDraft(t, instance, config)
 	backdate(t, config, second.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)

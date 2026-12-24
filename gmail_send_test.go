@@ -94,7 +94,7 @@ func TestALargeAttachmentGoesThroughTheUploadPath(t *testing.T) {
 func TestAReplyKeepsItsThreadAndAPlainDraftSendsNone(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "m1", paramFrom: fakeAddress})
-	plain := queuedDraft(t, instance, config, "external_recipient")
+	plain := queuedDraft(t, instance, config)
 	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: reply.ID, paramAccept: "external_recipient"}); err != nil {
 		t.Fatalf("send of the reply = %v", err)
 	}
@@ -151,14 +151,14 @@ func TestAnAttachmentLinkedOutsideTheDraftIsNotRead(t *testing.T) {
 		t.Fatalf("attach = %v", err)
 	}
 	secret := filepath.Join(t.TempDir(), "secret.txt")
-	if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+	if err = os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stored := filepath.Join(instanceRoot(config), draftFilesDir(draft.ID), attached.Attachments[0].File)
-	if err := os.Remove(stored); err != nil {
+	if err = os.Remove(stored); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(secret, stored); err != nil {
+	if err = os.Symlink(secret, stored); err != nil {
 		t.Skipf("symlinks are unavailable: %v", err)
 	}
 	_, err = runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: "external_recipient"})

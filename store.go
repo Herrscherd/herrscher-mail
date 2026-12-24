@@ -22,14 +22,15 @@ const (
 var errCorrupt = errors.New("a stored file is not readable JSON")
 
 type library struct {
-	root       string
-	entries    map[string]Message
-	broken     map[string]bool
-	removeTree func(string) error
+	root          string
+	entries       map[string]Message
+	broken        map[string]bool
+	removeTree    func(string) error
+	syncDirectory func(string) error
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
@@ -341,20 +342,22 @@ func (l *library) writeJSON(name string, value any) error {
 	if err := os.Rename(temporary.Name(), target); err != nil {
 		return errors.Join(err, os.Remove(temporary.Name()))
 	}
-	return syncDirectory(filepath.Dir(target))
+	return l.syncDirectory(filepath.Dir(target))
 }
-
-var syncDirectory = syncDir
 
 func syncDir(dir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
-	handle, err := os.Open(dir)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	return errors.Join(handle.Sync(), handle.Close())
+	handle, err := root.Open(".")
+	if err != nil {
+		return errors.Join(err, root.Close())
+	}
+	return errors.Join(handle.Sync(), handle.Close(), root.Close())
 }
 
 func closeAndRemove(file *os.File) error {

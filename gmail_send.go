@@ -23,7 +23,7 @@ const (
 )
 
 var (
-	errSendRefused = errors.New("Gmail refused the message before storing it")
+	errSendRefused = errors.New("gmail refused the message before storing it")
 	errSendTooBig  = errors.New("the message is larger than Gmail accepts")
 )
 
@@ -60,7 +60,7 @@ func refuseRedirects(*http.Request, []*http.Request) error {
 }
 
 func sendBody(threadID string, raw []byte) (*bytes.Buffer, string, error) {
-	metadata := map[string]string{}
+	metadata := make(map[string]string)
 	if threadID != "" {
 		metadata["threadId"] = threadID
 	}
@@ -74,7 +74,7 @@ func sendBody(threadID string, raw []byte) (*bytes.Buffer, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := metadataPart.Write(encoded); err != nil {
+	if _, err = metadataPart.Write(encoded); err != nil {
 		return nil, "", err
 	}
 	mediaPart, err := writer.CreatePart(textproto.MIMEHeader{"Content-Type": {"message/rfc822"}})
@@ -121,7 +121,8 @@ func (c gmailClient) sendMessage(ctx context.Context, threadID string, raw []byt
 		return nil
 	case outcomeRefused, outcomeThrottled:
 		return errors.Join(errSendRefused, err)
-	default:
+	case outcomeAmbiguous:
 		return err
 	}
+	return err
 }

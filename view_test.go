@@ -17,7 +17,7 @@ func testView(t *testing.T, data, meta any) contracts.TextView {
 		t.Fatal(err)
 	}
 	view := contracts.TextView{
-		Target: mustName(t, "work"), Data: raw,
+		Target: mustName(t), Data: raw,
 		Text: func(key string, params map[string]any) string { return fmt.Sprintf("%s %v", key, params) },
 	}
 	if meta != nil {
