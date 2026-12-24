@@ -80,7 +80,7 @@ func searchFixture(t *testing.T) (*searchServer, metadataSearch) {
 	}, order: []string{"m1", "m2", "m3"}}
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
-	searcher := newMetadataSearch(httpServer.URL, httpServer.Client())
+	searcher := newMetadataSearch(httpServer.URL, httpServer.Client(), defaultBackoff)
 	return server, searcher
 }
 
@@ -216,7 +216,7 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 	}, order: []string{"w1"}}
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
-	searcher := newMetadataSearch(httpServer.URL, httpServer.Client())
+	searcher := newMetadataSearch(httpServer.URL, httpServer.Client(), defaultBackoff)
 	query := searchQuery("", 10)
 	query.Participants = []string{"ana@workspace.example", "op@workspace.example"}
 
@@ -239,7 +239,7 @@ func TestConnectorOffersTheMailSearchThroughItsPeerHook(t *testing.T) {
 	server, _ := searchFixture(t)
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
-	connector := newConnector(httpServer.Client(), httpServer.URL)
+	connector := newConnector(httpServer.Client(), httpServer.URL, defaultBackoff)
 
 	value, err := connector.Peer(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"})
 	if err != nil {

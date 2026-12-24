@@ -12,12 +12,13 @@ import (
 	"time"
 )
 
+const defaultBackoff = time.Second
+
 const (
 	gmailAPI         = "https://gmail.googleapis.com/gmail/v1/users/me"
 	pageSize         = 100
 	maxResponseBytes = 8 << 20
 	maxAttempts      = 4
-	defaultBackoff   = time.Second
 	maxBackoff       = 30 * time.Second
 	headerFrom       = "From"
 	headerSender     = "Sender"
@@ -292,6 +293,11 @@ func (m rawMessage) date() time.Time {
 		return time.Time{}
 	}
 	return time.UnixMilli(millis).UTC()
+}
+
+func isServerError(err error) bool {
+	status, found := errors.AsType[*apiError](err)
+	return found && status.code >= http.StatusInternalServerError
 }
 
 func isNotFound(err error) bool {

@@ -121,18 +121,30 @@ func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connecto
 }
 
 func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
+	modes := []struct {
+		name string
+		mode failure
+	}{
+		{"forbidden", failure{status: http.StatusForbidden, times: 1}},
+		{"unauthorized", failure{status: http.StatusUnauthorized, times: 1}},
+		{"connection cut", failure{cut: true, times: 1}},
+		{"rate limited for every attempt", failure{status: http.StatusTooManyRequests, times: maxAttempts}},
+		{"server error for every attempt", failure{status: http.StatusInternalServerError, times: maxAttempts}},
+	}
 	for _, expire := range []bool{false, true} {
-		for offset := 1; offset <= 120; offset++ {
-			t.Run(fmt.Sprintf("expire=%v/request=%d", expire, offset), func(t *testing.T) {
-				fake, connector, config := churnedMailbox(t, expire)
-				before := storedIDs(t, config)
-				fake.failNext(offset)
-				passLoggingFailure(t, connector, config, fake)
-				assertIndexMatchesFiles(t, config)
-				assertRemoteMessagesKept(t, fake, config, before)
-				convergeWithin(t, fake, connector, config, 10)
-				assertConverged(t, fake, config)
-			})
+		for _, tc := range modes {
+			for offset := 1; offset <= 120; offset++ {
+				t.Run(fmt.Sprintf("%s/expire=%v/request=%d", tc.name, expire, offset), func(t *testing.T) {
+					fake, connector, config := churnedMailbox(t, expire)
+					before := storedIDs(t, config)
+					fake.failRequests(offset, tc.mode)
+					passLoggingFailure(t, connector, config, fake)
+					assertIndexMatchesFiles(t, config)
+					assertRemoteMessagesKept(t, fake, config, before)
+					convergeWithin(t, fake, connector, config, 10)
+					assertConverged(t, fake, config)
+				})
+			}
 		}
 	}
 }
@@ -237,7 +249,7 @@ func TestDeeplyNestedHTMLKeepsItsText(t *testing.T) {
 func TestAnUnreadableFullAnswerIsStoredTruncatedAndSyncGoesOn(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 3)
-	fake.poisoned[ids[1]] = true
+	fake.poisoned[ids[1]] = "full"
 	connector, config := mailboxConfig(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)

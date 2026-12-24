@@ -19,15 +19,16 @@ const (
 )
 
 type syncState struct {
-	Cursor        string `json:"cursor"`
-	HistoryToken  string `json:"history_token"`
-	HistoryOffset int    `json:"history_offset"`
-	Listing       bool   `json:"listing"`
-	Token         string `json:"token"`
-	Last          string `json:"last"`
-	Seen          int    `json:"seen"`
-	Verify        bool   `json:"verify"`
-	VerifyAfter   string `json:"verify_after"`
+	Cursor        string   `json:"cursor"`
+	HistoryToken  string   `json:"history_token"`
+	HistoryOffset int      `json:"history_offset"`
+	Listing       bool     `json:"listing"`
+	Token         string   `json:"token"`
+	Last          string   `json:"last"`
+	Seen          int      `json:"seen"`
+	Verify        bool     `json:"verify"`
+	VerifyAfter   string   `json:"verify_after"`
+	Retry         []string `json:"retry,omitempty"`
 }
 
 type historyEvent struct {
@@ -72,9 +73,6 @@ func (s *gmailSync) pass(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.repairBroken(ctx); err != nil {
-		return err
-	}
 	if err := s.history(ctx); err != nil {
 		return err
 	}
@@ -83,10 +81,12 @@ func (s *gmailSync) pass(ctx context.Context) error {
 			return err
 		}
 	}
-	if s.state.Listing || !s.state.Verify {
-		return nil
+	if s.state.Verify {
+		if err := s.verify(ctx); err != nil {
+			return err
+		}
 	}
-	return s.verify(ctx)
+	return s.retry(ctx)
 }
 
 func (s *gmailSync) save() error {
@@ -108,15 +108,6 @@ func (s *gmailSync) restart(ctx context.Context) error {
 	}
 	s.state = syncState{Cursor: cursor, Listing: true, Verify: true}
 	return s.save()
-}
-
-func (s *gmailSync) repairBroken(ctx context.Context) error {
-	for _, identifier := range s.library.brokenIDs() {
-		if err := s.fetchNew(ctx, identifier); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *gmailSync) history(ctx context.Context) error {
@@ -144,10 +135,10 @@ func (s *gmailSync) history(ctx context.Context) error {
 
 func (s *gmailSync) applyFrom(ctx context.Context, events []historyEvent) error {
 	for s.state.HistoryOffset < len(events) {
-		if err := s.applyEvent(ctx, events[s.state.HistoryOffset]); err != nil {
+		err := settled(s.applyEvent(ctx, events[s.state.HistoryOffset]), func() { s.state.HistoryOffset++ })
+		if err != nil {
 			return err
 		}
-		s.state.HistoryOffset++
 	}
 	return nil
 }
@@ -171,6 +162,7 @@ func eventsOf(page historyPage) []historyEvent {
 func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
 	switch event.kind {
 	case eventDeleted:
+		s.forgetRetry(event.id)
 		return s.library.remove(event.id)
 	case eventRelabeled:
 		return s.relabel(ctx, event)
@@ -237,15 +229,22 @@ func (s *gmailSync) examine(ctx context.Context, identifiers []string) (bool, er
 			return true, nil
 		}
 		identifier := identifiers[index]
-		if !s.library.has(identifier) {
-			if err := s.fetchNew(ctx, identifier); err != nil {
-				return false, err
-			}
+		err := settled(s.examineOne(ctx, identifier), func() {
+			s.state.Seen++
+			s.state.Last = identifier
+		})
+		if err != nil {
+			return false, err
 		}
-		s.state.Seen++
-		s.state.Last = identifier
 	}
 	return s.state.Seen >= maxStoredMessages, nil
+}
+
+func (s *gmailSync) examineOne(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return nil
+	}
+	return s.fetchNew(ctx, identifier)
 }
 
 func resumeAfter(identifiers []string, last string) int {
@@ -268,10 +267,10 @@ func (s *gmailSync) verify(ctx context.Context) error {
 		if identifier <= s.state.VerifyAfter {
 			continue
 		}
-		if err := s.verifyOne(ctx, identifier); err != nil {
+		err := settled(s.verifyOne(ctx, identifier), func() { s.state.VerifyAfter = identifier })
+		if err != nil {
 			return err
 		}
-		s.state.VerifyAfter = identifier
 	}
 	s.state.Verify = false
 	s.state.VerifyAfter = ""
@@ -280,12 +279,20 @@ func (s *gmailSync) verify(ctx context.Context) error {
 
 func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	minimal, err := s.client.minimal(ctx, identifier)
-	if isNotFound(err) {
+	switch {
+	case isNotFound(err):
+		s.forgetRetry(identifier)
 		return s.library.remove(identifier)
-	}
-	if err != nil {
+	case isUnreadableAnswer(err):
+		s.deferRetry(identifier)
+		return nil
+	case isServerError(err):
+		s.deferRetry(identifier)
+		return err
+	case err != nil:
 		return err
 	}
+	s.forgetRetry(identifier)
 	return s.update(ctx, identifier, minimal.LabelIDs)
 }
 
@@ -293,12 +300,24 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 	if !validMessageID(identifier) {
 		return nil
 	}
+	err := s.fetchMessage(ctx, identifier)
+	switch {
+	case isUnreadableAnswer(err):
+		s.deferRetry(identifier)
+		return nil
+	case isServerError(err):
+		s.deferRetry(identifier)
+		return err
+	case err == nil:
+		s.forgetRetry(identifier)
+	}
+	return err
+}
+
+func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	metadata, err := s.client.metadata(ctx, identifier)
 	if isNotFound(err) {
 		return s.library.remove(identifier)
-	}
-	if isUnreadableAnswer(err) {
-		return nil
 	}
 	if err != nil {
 		return err
@@ -330,6 +349,59 @@ func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Messa
 		return Message{}, err
 	}
 	return newMessage(full), nil
+}
+
+func (s *gmailSync) retry(ctx context.Context) error {
+	for _, identifier := range s.pendingRetries() {
+		err := s.retryOne(ctx, identifier)
+		if isServerError(err) {
+			s.moveToEnd(identifier)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *gmailSync) pendingRetries() []string {
+	pending := slices.Clone(s.state.Retry)
+	for _, identifier := range s.library.brokenIDs() {
+		if !slices.Contains(pending, identifier) {
+			pending = append(pending, identifier)
+		}
+	}
+	return pending
+}
+
+func (s *gmailSync) retryOne(ctx context.Context, identifier string) error {
+	if s.library.has(identifier) {
+		return s.verifyOne(ctx, identifier)
+	}
+	return s.fetchNew(ctx, identifier)
+}
+
+func (s *gmailSync) deferRetry(identifier string) {
+	if !slices.Contains(s.state.Retry, identifier) {
+		s.state.Retry = append(s.state.Retry, identifier)
+	}
+}
+
+func (s *gmailSync) forgetRetry(identifier string) {
+	s.state.Retry = slices.DeleteFunc(s.state.Retry, func(other string) bool { return other == identifier })
+}
+
+func (s *gmailSync) moveToEnd(identifier string) {
+	s.forgetRetry(identifier)
+	s.state.Retry = append(s.state.Retry, identifier)
+}
+
+func settled(err error, advance func()) error {
+	if err != nil && !isServerError(err) {
+		return err
+	}
+	advance()
+	return err
 }
 
 func isUnreadableStored(err error) bool {

@@ -45,14 +45,22 @@ type fakeGmail struct {
 	failAt        int
 	expiredBefore int
 	fullFetch     []string
+	metadataFetch []string
 	omitHistoryID bool
 	unavailable   map[string]bool
-	poisoned      map[string]bool
+	poisoned      map[string]string
 	paths         []string
+	failMode      failure
+}
+
+type failure struct {
+	status int
+	cut    bool
+	times  int
 }
 
 func newFakeGmail() *fakeGmail {
-	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: make(map[string]bool), poisoned: make(map[string]bool)}
+	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: make(map[string]bool), poisoned: make(map[string]string)}
 }
 
 func (f *fakeGmail) labelsOf(id string) []string {
@@ -65,6 +73,12 @@ func (f *fakeGmail) expireCursors() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.expiredBefore = len(f.events) + 1
+}
+
+func (f *fakeGmail) keepCursors() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.expiredBefore = 0
 }
 
 func (f *fakeGmail) add(raw rawMessage) {
@@ -117,9 +131,18 @@ func (f *fakeGmail) requestCount() int {
 }
 
 func (f *fakeGmail) failNext(offset int) {
+	f.failRequests(offset, failure{status: http.StatusForbidden, times: 1})
+}
+
+func (f *fakeGmail) failRequests(offset int, mode failure) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failAt = f.requests + offset
+	f.failMode = mode
+}
+
+func (f *fakeGmail) refusing() bool {
+	return f.failMode.times > 0 && f.requests >= f.failAt && f.requests < f.failAt+f.failMode.times
 }
 
 func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -131,8 +154,8 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if f.failAt == f.requests {
-		w.WriteHeader(http.StatusForbidden)
+	if f.refusing() {
+		f.refuse(w)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/users/me")
@@ -149,6 +172,21 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.writeMessage(w, r, strings.TrimPrefix(path, "/messages/"))
 	default:
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (f *fakeGmail) refuse(w http.ResponseWriter) {
+	if !f.failMode.cut {
+		w.WriteHeader(f.failMode.status)
+		return
+	}
+	conn, _, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	if err := conn.Close(); err != nil {
+		return
 	}
 }
 
@@ -246,14 +284,18 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if r.URL.Query().Get("format") == "full" {
+	format := r.URL.Query().Get("format")
+	switch format {
+	case "full":
 		f.fullFetch = append(f.fullFetch, id)
-		if f.poisoned[id] {
-			if _, err := w.Write([]byte(`{"id":`)); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
-			return
+	case "metadata":
+		f.metadataFetch = append(f.metadataFetch, id)
+	}
+	if f.poisoned[id] == format {
+		if _, err := w.Write([]byte(`{"id":`)); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
+		return
 	}
 	writeJSON(w, raw)
 }
@@ -311,12 +353,17 @@ func gmailMessage(id, from, subject, body string, labels []string, when time.Tim
 
 func mailboxConfig(t *testing.T, fake *fakeGmail) (*contracts.Connector, contracts.ConnectorConfig) {
 	t.Helper()
+	return mailboxConfigExcluding(t, fake, "bank.example")
+}
+
+func mailboxConfigExcluding(t *testing.T, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
+	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	connector := testConnector(server.URL+"/users/me", server.Client())
+	connector := newConnector(server.Client(), server.URL+"/users/me", time.Millisecond)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
-		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
+		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
 		t.Fatal(err)
@@ -443,23 +490,6 @@ func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 	}
 }
 
-func TestAnExpiredCursorRelistsEverythingWithoutError(t *testing.T) {
-	fake := newFakeGmail()
-	seedMessages(fake, 2)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
-		t.Fatal(err)
-	}
-	fake.add(gmailMessage("0a9", "Shop <a@shop.example>", "Neuf", "x", []string{"INBOX"}, syncWhen()))
-	fake.expiredBefore = len(fake.events) + 1
-	if err := syncOnce(connector, config, fake); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := storedIDs(t, config), fake.remoteIDs(); !slices.Equal(got, want) {
-		t.Fatalf("after the expired cursor stored %v, want %v", got, want)
-	}
-}
-
 func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 250)
@@ -521,27 +551,6 @@ func TestAFailedGmailCallIsAKeyedRemoteStatus(t *testing.T) {
 	}
 }
 
-func TestAnInterruptedSyncLosesNothingAndTheNextPassCatchesUp(t *testing.T) {
-	cuts := requestsOfChangingPass(t)
-	for cut := 1; cut <= cuts; cut++ {
-		t.Run(fmt.Sprintf("request %d", cut), func(t *testing.T) {
-			fake, connector, config := changedMailbox(t, true)
-			before := storedIDs(t, config)
-			fake.failNext(cut)
-			if err := syncOnce(connector, config, fake); err == nil {
-				t.Fatalf("the pass completed although request %d was refused", cut)
-			}
-			after := storedIDs(t, config)
-			for _, id := range before {
-				if id != "10" && !slices.Contains(after, id) {
-					t.Fatalf("after the failed pass %v lost %s, stored before %v", after, id, before)
-				}
-			}
-			assertCatchesUp(t, fake, connector, config)
-		})
-	}
-}
-
 func TestAnInterruptedFirstSyncCatchesUpAtEveryRequest(t *testing.T) {
 	cuts := requestsOfFirstPass(t)
 	for cut := 1; cut <= cuts; cut++ {
@@ -554,16 +563,6 @@ func TestAnInterruptedFirstSyncCatchesUpAtEveryRequest(t *testing.T) {
 			assertCatchesUp(t, fake, connector, config)
 		})
 	}
-}
-
-func requestsOfChangingPass(t *testing.T) int {
-	t.Helper()
-	fake, connector, config := changedMailbox(t, true)
-	before := fake.requestCount()
-	if err := syncOnce(connector, config, fake); err != nil {
-		t.Fatal(err)
-	}
-	return fake.requestCount() - before
 }
 
 func requestsOfFirstPass(t *testing.T) int {

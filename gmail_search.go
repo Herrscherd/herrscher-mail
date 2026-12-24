@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
@@ -15,12 +16,13 @@ import (
 )
 
 type metadataSearch struct {
-	api  string
-	http *http.Client
+	api     string
+	http    *http.Client
+	backoff time.Duration
 }
 
-func newMetadataSearch(api string, client *http.Client) metadataSearch {
-	return metadataSearch{api: api, http: client}
+func newMetadataSearch(api string, client *http.Client, backoff time.Duration) metadataSearch {
+	return metadataSearch{api: api, http: client, backoff: backoff}
 }
 
 type boundSearch struct {
@@ -53,7 +55,7 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 	if err != nil {
 		return nil, err
 	}
-	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: defaultBackoff}
+	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: b.search.backoff}
 	identifiers, err := client.searchIDs(ctx, criteria, query.Limit)
 	if err != nil {
 		return nil, err

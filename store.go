@@ -284,7 +284,11 @@ func (l *library) flush() error {
 
 func (l *library) labels() ([]Label, error) {
 	var labels []Label
-	if _, err := l.readJSON(labelsFile, &labels); err != nil {
+	_, err := l.readJSON(labelsFile, &labels)
+	if errors.Is(err, errCorrupt) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return labels, nil

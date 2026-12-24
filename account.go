@@ -18,9 +18,10 @@ type account struct {
 	exclusions exclusions
 	api        string
 	http       *http.Client
+	backoff    time.Duration
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -33,6 +34,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		exclusions: excluded,
 		api:        api,
 		http:       client,
+		backoff:    backoff,
 	}, nil
 }
 
@@ -108,17 +110,12 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: defaultBackoff}
+	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
 	pass, err := newGmailSync(lib, a.exclusions, client)
 	if err != nil {
 		return errors.Join(err, lib.flush())
 	}
-	err = pass.run(ctx)
-	if err == nil {
-		err = lib.dropWhere(a.exclusions.excludesMessage)
-	}
-	if err == nil {
-		err = lib.evict(maxStoredMessages)
-	}
-	return errors.Join(err, lib.flush())
+	passErr := pass.run(ctx)
+	localErr := errors.Join(lib.dropWhere(a.exclusions.excludesMessage), lib.evict(maxStoredMessages))
+	return errors.Join(passErr, localErr, lib.flush())
 }

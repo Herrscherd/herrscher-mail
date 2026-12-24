@@ -36,7 +36,7 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(client, api)
+	return newConnector(client, api, defaultBackoff)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {

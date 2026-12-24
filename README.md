@@ -24,16 +24,33 @@ position saved on disk, all within one budget of 500 Gmail requests:
 
 A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
 without a history identifier, takes a new cursor before the listing and the
-verification are started again. Nothing is removed from a missing answer, from a
-server error or from an interruption: a pass that fails at any step deletes
-nothing locally, and the next pass resumes from the saved positions.
+verification are started again. A pass that fails at any step deletes nothing
+locally, and the next pass resumes from the saved positions.
+
+Failures come in two kinds. A general failure (HTTP 401, 403 or 429 after its
+retries, a lost connection, a spent budget) changes no position and puts no
+message on the retry list. A server error (HTTP 5xx) that persists after the
+retries belongs to one message: the message is put on the retry list, the
+position moves past it, and the pass stops with the error. Its stored copy, if
+it has one, stays in place.
+
+The retry list is saved with the sync state. Its messages are tried again in the
+last phase of each pass, after the history, the listing and the verification,
+together with the messages whose local file cannot be read. A message that
+answers again is stored or updated; a message that answers 404 or is excluded
+leaves the list. A message that still answers 5xx moves to the end of the list
+and stops the pass, so the other messages on the list get their turn in the
+following passes.
 
 - A message that is absent from a listing is never removed on that fact alone.
+- A message whose metadata or minimal answer is unreadable (too large or not
+  JSON) is put on the retry list and the pass goes on. Its stored copy, if it
+  has one, stays as it was until a readable answer updates it, so a label change
+  or a deletion on Gmail reaches it only when that answer is readable again.
 - A Gmail identifier that is not a valid message identifier is skipped before
   any request is sent for it.
 - A full message whose answer is too large or unreadable is stored with its
-  headers and snippet and marked `truncated`; a metadata answer that is
-  unreadable is skipped.
+  headers and snippet and marked `truncated`.
 
 ## Local storage
 
@@ -48,7 +65,14 @@ are evicted first. Starred messages are never evicted, so a library with many
 starred messages can hold more than 5000 messages.
 
 A message file that cannot be read is hidden from the listings and reading it
-returns an error that names the message. The next sync downloads it again.
+returns an error that names the message. The next sync downloads it again. A
+labels file that cannot be read is treated as absent and written again by the
+next pass, and no byte of it appears in an error.
+
+Exclusions are applied to the store after every pass, including a pass that
+failed: a message whose sender or recipient falls under a domain added to the
+exclusions is removed from disk even when the pass that noticed it did not
+complete.
 
 A stored message holds its headers (sender, recipients including Bcc, subject,
 Message-ID, In-Reply-To, References, date), its labels, a snippet and a text
