@@ -303,5 +303,70 @@
     "id": "mail.error.snoozes_unreadable",
     "description": "Erreur de fichier de messages reportés illisible",
     "other": "le fichier des messages reportés ne peut pas être lu : il est conservé tel quel"
+  },
+  {
+    "id": "mail.op.search",
+    "description": "Help of the search operation",
+    "other": "chercher dans les messages synchronisés d'une boîte, sur cette machine, avec des filtres : aucun appel réseau"
+  },
+  {
+    "id": "mail.param.query",
+    "description": "Help of the query parameter of search",
+    "other": "mots qui doivent tous figurer dans l'objet, les adresses, le corps ou le nom d'une pièce jointe ; une expression entre guillemets doit figurer telle quelle ; casse et accents ignorés"
+  },
+  {
+    "id": "mail.param.search_from",
+    "description": "Help of the from parameter of search",
+    "other": "une partie de l'adresse ou du nom de l'expéditeur"
+  },
+  {
+    "id": "mail.param.search_to",
+    "description": "Help of the to parameter of search",
+    "other": "une partie d'une adresse A, Cc ou Cci"
+  },
+  {
+    "id": "mail.param.unread",
+    "description": "Help of the unread parameter of search",
+    "other": "true garde les messages non lus, false garde les lus"
+  },
+  {
+    "id": "mail.param.attachment",
+    "description": "Help of the attachment parameter of search",
+    "other": "true garde les messages avec une pièce jointe, false garde les autres"
+  },
+  {
+    "id": "mail.param.search_folder",
+    "description": "Help of the folder parameter of search",
+    "other": "le dossier à chercher : all (par défaut), inbox, starred, snoozed, sent, drafts, archive, trash, spam, ou le nom d'un libellé"
+  },
+  {
+    "id": "mail.param.since",
+    "description": "Help of the since parameter of search",
+    "other": "garde les messages à partir de cet instant (inclus) : RFC 3339, ou une date lue comme minuit UTC, par exemple 2026-01-01"
+  },
+  {
+    "id": "mail.param.search_until",
+    "description": "Help of the until parameter of search",
+    "other": "garde les messages avant cet instant (exclu) : RFC 3339, ou une date lue comme minuit UTC, par exemple 2026-02-01"
+  },
+  {
+    "id": "mail.param.limit",
+    "description": "Help of the limit parameter of search",
+    "other": "le nombre maximal de messages rendus, de 1 à 200, 50 par défaut"
+  },
+  {
+    "id": "mail.search.empty",
+    "description": "Output of a search that finds no message",
+    "other": "aucun message ne correspond dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.search.truncated",
+    "description": "Line added when a search result is cut at its limit",
+    "other": "la recherche s'arrête à {{.Limit}} messages : précisez-la avec un filtre"
+  },
+  {
+    "id": "mail.error.bad_param",
+    "description": "Refusal of a search parameter that is not valid",
+    "other": "le paramètre de recherche {{.Name}} n'est pas valide"
   }
 ]

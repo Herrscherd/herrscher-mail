@@ -60,14 +60,7 @@ func (a *account) visible() ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	var kept []Message
-	messages := lib.list()
-	for index := range messages {
-		if !a.exclusions.excludesMessage(messages[index]) {
-			kept = append(kept, messages[index])
-		}
-	}
-	return kept, nil
+	return a.exclusions.keep(lib.list()), nil
 }
 
 func (a *account) message(identifier string) (Message, error) {

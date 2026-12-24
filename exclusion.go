@@ -56,6 +56,16 @@ func (e exclusions) excludesMessage(message Message) bool {
 	return message.DomainsCut || slices.ContainsFunc(message.Domains, e.matches)
 }
 
+func (e exclusions) keep(messages []Message) []Message {
+	kept := make([]Message, 0, len(messages))
+	for index := range messages {
+		if !e.excludesMessage(messages[index]) {
+			kept = append(kept, messages[index])
+		}
+	}
+	return kept
+}
+
 func (e exclusions) matches(domain string) bool {
 	for _, excluded := range e {
 		if domain == excluded || strings.HasSuffix(domain, "."+excluded) {

@@ -98,6 +98,25 @@ again by the next pass.
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
 Drafts and sending are still unavailable.
 
+## Local search
+
+The `search` operation looks through the synced messages on this machine and
+makes no network call. Its words must all appear in the subject, the addresses,
+the body or an attachment name, ignoring case and accents. A quoted expression
+must appear as written. A query holds at most 256 bytes and 8 words, and an
+unclosed quote is refused.
+
+The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since`,
+`until` and `limit`. `folder` defaults to `all`, unlike `ls`, which defaults to
+`inbox`. `since` is included and `until` is excluded. A date is RFC 3339 or a
+day read as midnight UTC, so a plain date is taken in UTC. `limit` takes 1 to
+200 and defaults to 50. Results are newest first, each with an excerpt around
+its first match, and the output says when the results were cut.
+
+Excluded messages are never searched, counted or reported: the search answers
+as if they were not stored. A stored message that cannot be read is skipped
+without failing the search.
+
 ## Local storage
 
 Messages are kept as one JSON file per message, written through a temporary file

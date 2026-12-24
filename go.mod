@@ -7,6 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/Herrscherd/herrscher-contracts v0.127.0
 	golang.org/x/net v0.65.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -16,6 +17,5 @@ require (
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/nicksnyder/go-i18n/v2 v2.7.0 // indirect
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
