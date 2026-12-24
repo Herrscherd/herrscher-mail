@@ -89,14 +89,14 @@ func TestRuleFailedRemoteWriteStaysPendingForTheNextPass(t *testing.T) {
 	if err := setRule(instance, config, "shop", "label:Projets", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	fake.modifyFailing = 10
+	fake.modifyRefused = true
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
 		t.Fatal("a refused remote write went unreported by the sync pass")
 	}
 	if got := fake.labelsOf("n1"); slices.Contains(got, "Label_1") {
 		t.Fatalf("remote labels of n1 = %v after a refused write", got)
 	}
-	fake.modifyFailing = 0
+	fake.modifyRefused = false
 	ruleSync(t, connector, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, "Label_1") {
 		t.Errorf("remote labels of n1 = %v, the pending rule was never applied", got)
@@ -150,7 +150,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err = lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable().of(lib.root)
+	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, nil, client, guard)
 	if err != nil {
@@ -189,7 +189,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
-	sync, err := newGmailSync(lib, nil, client, newGuardTable().of(lib.root))
+	sync, err := newGmailSync(lib, nil, client, newGuardTable(0).of(lib.root))
 	if err != nil {
 		t.Fatal(err)
 	}

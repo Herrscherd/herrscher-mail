@@ -25,6 +25,10 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationDiscard:    {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationCheck:      {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationSend:       {Resource: resourceMailbox, Level: contracts.LevelSend},
+		operationSchedule:   {Resource: resourceMailbox, Level: contracts.LevelSend},
+		operationCancel:     {Resource: resourceMailbox, Level: contracts.LevelSend},
+		operationOutbox:     {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationResolve:    {Resource: resourceMailbox, Level: contracts.LevelAdmin},
 		operationRules:      {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationRuleSet:    {Resource: resourceMailbox, Level: contracts.LevelAdmin},
 		operationRuleRemove: {Resource: resourceMailbox, Level: contracts.LevelAdmin},
@@ -37,6 +41,27 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 	for _, spec := range operations {
 		if got := spec.Access(); got != want[spec.Name] {
 			t.Errorf("operation %q declares %+v, want %+v", spec.Name, got, want[spec.Name])
+		}
+	}
+}
+
+func TestTheAcceptanceOfAlertsIsKeptForTheOperator(t *testing.T) {
+	for _, spec := range Connector().Operations() {
+		if spec.Name != operationSend && spec.Name != operationSchedule {
+			continue
+		}
+		var found bool
+		for _, param := range spec.Params {
+			if param.Name != paramAccept {
+				continue
+			}
+			found = true
+			if !param.OperatorOnly {
+				t.Errorf("operation %q takes %q from a session, want it kept for the operator", spec.Name, paramAccept)
+			}
+		}
+		if !found {
+			t.Errorf("operation %q does not declare %q", spec.Name, paramAccept)
 		}
 	}
 }

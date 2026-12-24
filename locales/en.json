@@ -37,12 +37,7 @@
   {
     "id": "mail.op.send",
     "description": "Help of the operation mail send",
-    "other": "send a message from a mailbox (not available yet)"
-  },
-  {
-    "id": "mail.error.unavailable",
-    "description": "Error of a send request, refused for now",
-    "other": "not available yet: no message was sent"
+    "other": "send a draft now, with a 10-second window to cancel it"
   },
   {
     "id": "mail.param.folder",
@@ -593,6 +588,176 @@
     "id": "mail.error.empty_search",
     "description": "Refusal of a search with neither a word nor a filter",
     "other": "a search needs a word or a filter"
+  },
+  {
+    "id": "mail.op.schedule",
+    "description": "Help of the operation mail schedule",
+    "other": "send a draft 10 seconds after a given instant, cancellable until then"
+  },
+  {
+    "id": "mail.op.cancel",
+    "description": "Help of the operation mail cancel",
+    "other": "cancel a queued send before it departs"
+  },
+  {
+    "id": "mail.op.outbox",
+    "description": "Help of the operation mail outbox",
+    "other": "list the queued, sending and uncertain messages"
+  },
+  {
+    "id": "mail.param.accept",
+    "description": "Help of the parameter accept",
+    "other": "codes of the check alerts the operator accepts, separated by commas, as send reports them"
+  },
+  {
+    "id": "mail.param.schedule_until",
+    "description": "Help of the parameter until of schedule",
+    "other": "RFC 3339 instant in the future, such as 2027-01-15T09:00:00Z; the message leaves 10 seconds after it"
+  },
+  {
+    "id": "mail.error.alerts_pending",
+    "description": "Error of a send refused for check alerts not accepted",
+    "other": "the draft raises check alerts not accepted: {{.codes}}; nothing was sent"
+  },
+  {
+    "id": "mail.error.already_queued",
+    "description": "Error of a draft already queued for sending",
+    "other": "this draft is already queued for sending"
+  },
+  {
+    "id": "mail.error.no_outgoing",
+    "description": "Error of an outbox identifier that is unknown",
+    "other": "no queued message has this identifier"
+  },
+  {
+    "id": "mail.error.cancel_too_late",
+    "description": "Error of a cancel after the message left",
+    "other": "the message is leaving or has left, it can no longer be cancelled"
+  },
+  {
+    "id": "mail.error.schedule_not_future",
+    "description": "Error of a scheduled instant in the past",
+    "other": "the scheduled instant is not in the future"
+  },
+  {
+    "id": "mail.error.in_outbox",
+    "description": "Error of a discard of a draft that is queued",
+    "other": "this draft is queued for sending: cancel it first"
+  },
+  {
+    "id": "mail.error.draft_changed",
+    "description": "Error of a draft changed while it was queued",
+    "other": "the draft changed while it was being queued: nothing was queued"
+  },
+  {
+    "id": "mail.error.unreadable_outbox",
+    "description": "Error of an outbox file that cannot be read",
+    "other": "an outbox file cannot be read: it was left intact"
+  },
+  {
+    "id": "mail.notice.late",
+    "description": "Operator notice of a scheduled message due more than an hour ago",
+    "other": "the scheduled message {{.id}} was due more than an hour ago: it returned to drafts and was not sent"
+  },
+  {
+    "id": "mail.notice.refused",
+    "description": "Operator notice of a message refused by the server",
+    "other": "the message {{.id}} was refused by the server: it returned to drafts"
+  },
+  {
+    "id": "mail.notice.uncertain",
+    "description": "Operator notice of a message whose departure is uncertain",
+    "other": "the message {{.id}} may or may not have left: it was not sent again, check the sent folder"
+  },
+  {
+    "id": "mail.notice.blocked",
+    "description": "Operator notice of a message blocked by an excluded domain",
+    "other": "the message {{.id}} names an excluded domain: it did not leave"
+  },
+  {
+    "id": "mail.notice.unreadable",
+    "description": "Operator notice of an outbox file that cannot be read",
+    "other": "the outbox file {{.id}} cannot be read: it was left intact"
+  },
+  {
+    "id": "mail.error.message_too_large",
+    "description": "Error of a message above the size Gmail accepts",
+    "other": "the message weighs {{.size}} bytes, above the {{.limit}} bytes Gmail accepts; nothing was queued"
+  },
+  {
+    "id": "mail.notice.unbuildable",
+    "description": "Notice of a queued message the service could not build",
+    "other": "the message {{.id}} could not be built and went back to the drafts"
+  },
+  {
+    "id": "mail.notice.rules_uncertain",
+    "description": "Operator notice of a rule batch whose outcome at Gmail is unknown",
+    "other": "Gmail did not confirm the rules {{.rules}} on {{.count}} message(s): they are not applied again, check these messages: {{.id}}"
+  },
+  {
+    "id": "mail.op.resolve",
+    "description": "Help of the operation mail resolve",
+    "other": "settle an uncertain send: record it as sent, or return it to the draft"
+  },
+  {
+    "id": "mail.param.as",
+    "description": "Help of the parameter as of mail resolve",
+    "other": "the outcome: sent or draft"
+  },
+  {
+    "id": "mail.error.not_uncertain",
+    "description": "Error of a resolve on a message whose outcome is known",
+    "other": "only a message whose send outcome is unknown can be resolved"
+  },
+  {
+    "id": "mail.outbox.empty",
+    "description": "Text of an empty outbox",
+    "other": "nothing waits to be sent in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.error.return_pending",
+    "description": "Error of a cancel or a resolve whose draft returns at the next pass",
+    "other": "the message will not leave: its draft returns at the next pass"
+  },
+  {
+    "id": "mail.outbox.truncated",
+    "description": "Last line of an outbox listing cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} entries"
+  },
+  {
+    "id": "mail.outbox.state.queued",
+    "description": "Label of a queued outbox entry",
+    "other": "queued"
+  },
+  {
+    "id": "mail.outbox.state.sending",
+    "description": "Label of an outbox entry being sent",
+    "other": "sending"
+  },
+  {
+    "id": "mail.outbox.state.sent",
+    "description": "Label of a sent outbox entry",
+    "other": "sent"
+  },
+  {
+    "id": "mail.outbox.state.uncertain",
+    "description": "Label of an outbox entry whose outcome is unknown",
+    "other": "uncertain"
+  },
+  {
+    "id": "mail.outbox.state.blocked",
+    "description": "Label of an outbox entry blocked by an exclusion",
+    "other": "blocked"
+  },
+  {
+    "id": "mail.outbox.state.unreadable",
+    "description": "Label of an unreadable outbox file",
+    "other": "unreadable"
+  },
+  {
+    "id": "mail.outbox.state.returning",
+    "description": "Label of an outbox entry whose draft is returning",
+    "other": "returning to the draft"
   },
   {
     "id": "mail.op.rules",

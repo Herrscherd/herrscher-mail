@@ -54,6 +54,12 @@ type fakeGmail struct {
 	failMode      failure
 	modifyRefused bool
 	modifyFailing int
+	sends         [][]byte
+	onList        func(f *fakeGmail, start int)
+	threads       []string
+	sendMode      string
+	held          chan struct{}
+	release       chan struct{}
 }
 
 type failure struct {
@@ -163,6 +169,10 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	if strings.HasSuffix(r.URL.Path, pathMessageSend) {
+		f.serveSend(w, r)
+		return
+	}
 	if f.refusing() {
 		f.refuse(w)
 		return
@@ -256,6 +266,9 @@ func (f *fakeGmail) writeList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.WriteHeader(http.StatusBadRequest)
 		return
+	}
+	if f.onList != nil {
+		f.onList(f, start)
 	}
 	end := min(start+fakeListPage, len(visible))
 	entries := []map[string]string{}
@@ -411,11 +424,16 @@ func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contra
 
 func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
+	return mailboxConfigWith(tb, fake, excluded, osFiles())
+}
+
+func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps) (*contracts.Connector, contracts.ConnectorConfig) {
+	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnectorWith(files, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
-		Instance: workName(tb), Kind: kindGmail, Dir: tb.TempDir(),
+		Instance: mustName(tb), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {

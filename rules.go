@@ -117,7 +117,7 @@ func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) 
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := openLibraryWith(mailbox.root, mailbox.files)
+	lib, err := mailbox.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -166,7 +166,7 @@ func ruleRemove(_ context.Context, mailbox *account, call contracts.OperationCal
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := openLibraryWith(mailbox.root, mailbox.files)
+	lib, err := mailbox.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -212,7 +212,7 @@ func namedRule(mailbox *account, call contracts.OperationCall) (storedRule, erro
 }
 
 func ruleNamed(mailbox *account, name string) (storedRule, error) {
-	lib, err := openLibraryWith(mailbox.root, mailbox.files)
+	lib, err := mailbox.openLibrary()
 	if err != nil {
 		return storedRule{}, err
 	}
@@ -228,7 +228,7 @@ func ruleNamed(mailbox *account, name string) (storedRule, error) {
 }
 
 func rulesList(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	lib, err := openLibraryWith(mailbox.root, mailbox.files)
+	lib, err := mailbox.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

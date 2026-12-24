@@ -153,7 +153,10 @@ func (s *gmailSync) sendRules(ctx context.Context, verdicts []ruleVerdict, edit 
 	}
 	request := modifyRequest{IDs: verdictIDs(verdicts), AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove}
 	if err := s.client.batchModify(ctx, request); err != nil {
-		return errors.Join(err, s.unmarkRules(verdicts))
+		if isBudgetSpent(err) || definitelyNotApplied(err) {
+			return errors.Join(err, s.unmarkRules(verdicts))
+		}
+		return errors.Join(err, s.guard.raise(s.library, uncertainRulesNotice(verdicts)))
 	}
 	return s.relabelRules(verdicts, edit)
 }

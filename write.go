@@ -237,7 +237,7 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 
 func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids []string, plan editPlan) error {
 	folder := call.Path(paramFolder).String()
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return err
 	}
@@ -328,7 +328,7 @@ func restorePrior(dates map[string]time.Time, ids []string, prior map[string]tim
 }
 
 func (a *account) applyEdit(ids []string, edit change) error {
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return err
 	}

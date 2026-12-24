@@ -313,7 +313,7 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	guard := newGuardTable().of(lib.root)
+	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, nil, client, guard)
 	if err != nil {
@@ -423,7 +423,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err = lib.put(Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable().of(lib.root)
+	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, nil, client, guard)
 	if err != nil {

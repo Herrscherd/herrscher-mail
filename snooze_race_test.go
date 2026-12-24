@@ -71,7 +71,7 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 }
 
 func TestAWriteCancelledBeforeItStartsIsAlwaysUnsent(t *testing.T) {
-	guard := newGuardTable().of("mailbox")
+	guard := newGuardTable(0).of("mailbox")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for range 100 {
@@ -86,7 +86,7 @@ func TestAWriteCancelledBeforeItStartsIsAlwaysUnsent(t *testing.T) {
 }
 
 func TestAFailedWriteLetsTheNextOneThrough(t *testing.T) {
-	guard := newGuardTable().of("mailbox")
+	guard := newGuardTable(0).of("mailbox")
 	if err := guard.writeRemote(context.Background(), func() error { return ErrNoIDs }); !errors.Is(err, ErrNoIDs) {
 		t.Fatalf("the failed write = %v, want its own error", err)
 	}

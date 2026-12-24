@@ -7,7 +7,11 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs five phases in order, each with its own
+The host calls the connector's sync every 5 seconds. Each call first sends the
+queued messages that are due (see Sending below), then runs a Gmail pass only
+when the last one is at least 5 minutes old, so a departure never waits for
+the mailbox and the mailbox is not read more often than before. A pass of the
+Gmail connector runs five phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -36,8 +40,8 @@ next pass resumes from the saved positions.
 
 Failures come in two kinds. A general failure (HTTP 401, 403 or 429, a lost
 connection, a spent budget) stops the pass, after the retries that a 429 and a
-403 for a quota are given. It changes no position and puts no
-message on the retry list. A server error (HTTP 5xx) that persists after the
+403 for a quota are given. It changes no position and puts no message on the
+retry list. The rules step has its own limits, described under Rules. A server error (HTTP 5xx) that persists after the
 retries belongs to one message: the message is put on the retry list, the
 position moves past it, and the pass stops with the error. Its stored copy, if
 it has one, stays in place.
@@ -137,13 +141,14 @@ before a local write does not overwrite that write: the message is verified
 again by the next pass.
 
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
-Sending is still unavailable: `mail send` refuses with a localised error. Drafts
-are described in the next section.
+Sending goes through `mail send` and `mail schedule`, described in the Sending
+section after the drafts.
 
 ## Drafts
 
-Drafts are local. They are written to the store, never sent and never synced
-with Gmail. A draft lives in `drafts/<id>.json` and its attachments in
+Drafts are local. They are written to the store and are never synced with
+Gmail; a draft leaves the store only through `mail send` or `mail schedule`
+(see Sending below). A draft lives in `drafts/<id>.json` and its attachments in
 `drafts/<id>.files/`, outside the messages, so sync, eviction and the index
 rebuild never read or remove them. Forget removes them with the instance.
 
@@ -193,11 +198,10 @@ or plain `http`; both are probed over `https` only, on the bare host. A trailing
 at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
 a group and may be reported as private or missing. On GitHub and Codeberg the
 first two path segments are the repository; reserved GitHub pages such as
-`settings` or `orgs` are not
-repositories. Each repository is checked with an anonymous HEAD request, all in
-parallel under one 5 second deadline, and no redirect is followed. At most five
-repositories per draft are probed; the others are reported as unverified without
-a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
+`settings` or `orgs` are not repositories. Each repository is checked with an
+anonymous HEAD request, all in parallel under one 5 second deadline, and no
+redirect is followed. At most five repositories per draft are probed; the others
+are reported as unverified without a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
 host is private, whatever the forge; any other answer, or a failed request, is
 unverified. The warning names the repository with its host.
 
@@ -218,6 +222,88 @@ read and check and cannot be written, but it can still be discarded. A draft
 that cannot be read is never replaced or downloaded again: the operations on it
 return an error and its file stays as it is, except `mail discard`, which
 removes it.
+
+## Sending
+
+`mail send` and `mail schedule` are the only operations that send mail. Both
+queue a draft, and the departure is made through the Gmail API
+(`users.messages.send`, through its multipart upload endpoint, with the raw
+message in a `message/rfc822` part). A departure needs an access token: without
+one, the message stays queued and the sync reports the error. The API documentation is at
+https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
+and the message format at https://www.rfc-editor.org/rfc/rfc5322.
+
+- `mail send --id <draft> [--accept <codes>]` queues the draft. Before queuing,
+  the draft's check alerts are read; every alert must be listed in `--accept`,
+  as comma-separated codes such as `external_recipient,empty_subject`. Otherwise
+  the send is refused and the error names the codes only, never the addresses,
+  the subject or the body. An unknown code is refused.
+- The queued message leaves 10 seconds later. `mail cancel --id <draft>` brings
+  it back to the drafts during those 10 seconds, and the draft is then
+  unchanged.
+- `mail schedule --id <draft> --until <instant>` queues the draft for an RFC
+  3339 instant in the future. It leaves 10 seconds after that instant and can be
+  cancelled until then. A message whose instant passed while the daemon was stopped leaves if it is less than
+  one hour late; otherwise it returns to the drafts and an operator notice says
+  so, and nothing is sent.
+- `mail cancel` after the message has started to leave is refused with an
+  error. `mail outbox` lists at most 200 messages with their identifiers, states
+  (queued, sending, sent, uncertain, blocked, unreadable or returning to the
+  draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
+  the list is cut. A blocked message, whose draft names an excluded domain,
+  shows its identifier, state and instant only.
+- A message that returns to the drafts (cancelled, refused, late, or resolved as
+  `draft`) goes through a `returning` state: its draft is written back first,
+  then its operator notice is raised, then its record is removed. A failure in
+  between is reported, and the next pass or the next write on that draft
+  completes the return. A returning message is never sent.
+- Due messages leave before each sync, then between the phases and between the
+  pages of a Gmail pass. A single long page delays them until it ends.
+- A departure failure never stops the Gmail pass nor the other messages. The same
+  failure is reported at most once every five minutes.
+- `mail resolve --id <message> --as sent|draft` settles an uncertain message
+  once its outcome has been checked by hand. `sent` removes the message and its
+  attachments; `draft` returns the draft with its attachments. Any other state
+  is refused. A message whose stored content cannot be read can only be settled
+  as `sent`. It is an administration operation, reserved to the operator.
+- A queued draft is no longer a draft: `mail discard` is refused until the
+  message is cancelled, and a second `mail send` is refused because the draft
+  no longer exists. Attachments stay in the draft's files until the message has left.
+
+The message carries From, To, Cc, Subject (RFC 2047 when it is not
+ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
+upload names the `threadId` of the replied message, and a plain draft names
+none. Its body is UTF-8 text in quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
+as a header. Bcc is written as a header only in the copy sent to Gmail, because
+the send method takes its recipients from the To, Cc and Bcc headers of the
+message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
+Google does not document whether the delivered copy keeps its Bcc header; this
+is not verified here. Header values are checked for CR and LF before the message
+is built. Long headers are folded at their blanks to 998 bytes per line; a
+header without a blank to fold at is refused before the message is queued.
+
+A message is sent once. The request is made a single time and the connector
+never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer,
+a rate limit included) returns the message to the drafts with an operator
+notice. A connection that was never made, or a missing access token, keeps the
+message queued, and its next attempt waits the remote interval of five minutes.
+Any other failure, such as a 3xx or 5xx answer, or a connection lost once it
+was made, leaves the message `uncertain`:
+it is never sent again, the operator is warned through the host notice until
+the notice is acknowledged, and the sent folder must be checked by hand. A 2xx
+answer counts as sent, even when its body cannot be read. The access token and
+the message content never appear in an error, a notice or a log.
+
+A message whose draft names a domain excluded by the `exclude` setting is
+blocked when it is about to leave, even if the exclusion was added after it was
+queued; a blocked message stays in the outbox until it is cancelled.
+
+Every send uses the multipart upload endpoint
+(`/upload/gmail/v1/users/me/messages/send?uploadType=multipart`), whatever the
+size of the message. A raw message above 35 MiB (36 700 160 bytes) is refused
+before it is queued, and the error names its size and the limit. That limit is
+the `users.messages.send.mediaUpload.maxSize` of the discovery document
+(https://gmail.googleapis.com/$discovery/rest?version=v1).
 
 ## Local search
 
@@ -334,24 +420,33 @@ and verification steps. Each batch of messages is written in three steps:
 1. The messages are marked as handled in the local library.
 2. The batch goes to Gmail.
 3. On success the labels are written locally. On a refusal the marks of that
-   batch are removed, so the next pass tries again.
+   batch are removed, so the next pass tries again. When the outcome is
+   unknown, the marks stay and the operator is warned.
 
 If the local write of step 3 fails after Gmail accepted the batch, the marks
 stay: the rule is not replayed, and the local labels catch up with the history
 of the next pass. If the process stops between steps 1 and 2, the rule is not
 applied to that batch. This is deliberate: a rule may then miss a message, but
 it never applies twice. If the marks of a refused batch cannot be removed, they
-stay and the rule is not applied to those messages. A server error is treated as
-a refusal, so a batch that Gmail did apply before failing may be sent again;
-adding or removing a label that is already in that state changes nothing.
+stay and the rule is not applied to those messages.
+
+The outcome is unknown when the retries end on a server error (5xx) or a lost
+connection, because Gmail may have applied the batch. It is not sent again: a
+later pass could otherwise undo what you changed in Gmail in the meantime. An
+operator notice names the rules, the number of messages and the first ten
+message identifiers, so you can check them by hand.
 
 A refused batch does not stop the others: its errors are joined into the result
 of the pass. Four answers stop the whole pass right after the rules, and the
 pass returns its error: a rate limit (429) on a rule batch, an expired sign-in,
 the request budget of the pass being spent, and a cancelled sync. A forbidden
 answer (403) or a server error on a rule batch stops only the rules; the reads
-of the pass still run. The affected messages stay pending for the next pass.
-There is no extra spacing: rules follow the sync cadence (`SyncEvery`, 5 minutes).
+of the pass still run. Except after an unknown outcome, the affected messages
+stay pending for the next pass. A rule removed while a pass is running may still
+be applied by that pass.
+Rules follow the Gmail passes, at most one every 5 minutes, with no extra
+spacing. Due messages leave before and after the rules, never between two batches
+of the same rules step.
 
 Local storage is bounded by the capacity of the mailbox. When messages are
 evicted, the latest date of the evicted messages is kept in
@@ -362,7 +457,7 @@ no rule triggers and no warning is given. The trade-off is that a rule would
 not apply to an old message imported after the horizon has moved past it.
 
 While `rules_horizon.json` is unreadable, eviction keeps every message, so the
-storage bound is not held, and the sync reports the error on every pass. To
+storage bound is not held, and the sync reports the error on every Gmail pass. To
 restore the bound, delete `rules_horizon.json`. Deleting it resets the horizon
 to zero, so an old message that comes back afterwards may then match a rule.
 

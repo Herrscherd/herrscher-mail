@@ -8,7 +8,6 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
-	"github.com/Herrscherd/herrscher-contracts/i18n"
 )
 
 type tokenSecrets struct {
@@ -26,7 +25,7 @@ func (tokenSecrets) Replace(context.Context, string, contracts.ConnectorSecret) 
 	return errors.New("the mail connector replaces no secret")
 }
 
-func workName(tb testing.TB) contracts.ConnectorName {
+func mustName(tb testing.TB) contracts.ConnectorName {
 	tb.Helper()
 	name, err := contracts.ParseConnectorName("work")
 	if err != nil {
@@ -36,7 +35,7 @@ func workName(tb testing.TB) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(client, client, api, defaultBackoff)
+	return newConnector(client, client, api, defaultBackoff, 0)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
@@ -66,11 +65,15 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationDetach:     contracts.EffectWrite,
 		operationDiscard:    contracts.EffectWrite,
 		operationCheck:      contracts.EffectRead,
+		operationSend:       contracts.EffectSend,
+		operationSchedule:   contracts.EffectSend,
+		operationCancel:     contracts.EffectSend,
+		operationOutbox:     contracts.EffectRead,
+		operationResolve:    contracts.EffectAdmin,
 		operationRules:      contracts.EffectRead,
 		operationRuleSet:    contracts.EffectAdmin,
 		operationRuleRemove: contracts.EffectAdmin,
 		operationRuleTest:   contracts.EffectRead,
-		operationSend:       contracts.EffectSend,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]
@@ -97,25 +100,6 @@ func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
 	scopes := kinds[0].OAuth.Scopes
 	if len(scopes) != 1 || scopes[0] != gmailModifyScope {
 		t.Errorf("scopes = %v, want only %s", scopes, gmailModifyScope)
-	}
-}
-
-func TestSendIsRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
-	instance, _, config := builtMailbox(t, newFakeGmail())
-	catalog, err := i18n.NewCatalog(nil, localeRoot{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	output, err := instance.Run(context.Background(), operationSend, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
-	var keyed interface{ MessageKey() string }
-	if !errors.As(err, &keyed) {
-		t.Fatalf("send = %+v, %v, want an error carrying a message key", output, err)
-	}
-	if keyed.MessageKey() != keyUnavailable {
-		t.Errorf("send has message key %q, want %q", keyed.MessageKey(), keyUnavailable)
-	}
-	if !catalog.Has(keyed.MessageKey()) {
-		t.Errorf("the catalog has no message %q", keyed.MessageKey())
 	}
 }
 

@@ -121,7 +121,7 @@ func (r lookupResult) output(request searchRequest) contracts.OperationOutput {
 }
 
 func (a *account) lookup(ctx context.Context, request searchRequest) (lookupResult, error) {
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return lookupResult{}, err
 	}

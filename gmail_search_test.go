@@ -239,7 +239,7 @@ func TestConnectorOffersTheMailSearchThroughItsPeerHook(t *testing.T) {
 	server, _ := searchFixture(t)
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
-	connector := newConnector(httpServer.Client(), httpServer.Client(), httpServer.URL, defaultBackoff)
+	connector := newConnector(httpServer.Client(), httpServer.Client(), httpServer.URL, defaultBackoff, 0)
 
 	value, err := connector.Peer(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"})
 	if err != nil {

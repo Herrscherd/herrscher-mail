@@ -59,7 +59,7 @@ type checkResult struct {
 func check(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
 	return func(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		identifier, _ := call.Value(paramID)
-		draft, err := mailbox.visibleDraft(draftStore(mailbox.root), identifier)
+		draft, err := mailbox.visibleDraft(mailbox.draftStore(), identifier)
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}

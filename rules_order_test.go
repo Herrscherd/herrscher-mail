@@ -2,7 +2,6 @@ package mail
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,47 +17,10 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-var errInjected = errors.New("injected failure")
-
-type faults struct {
-	mu    sync.Mutex
-	match func(op, path string) bool
-}
-
-func (f *faults) fail(match func(op, path string) bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.match = match
-}
-
-func (f *faults) clear() {
-	f.fail(nil)
-}
-
-func (f *faults) hit(op, path string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.match != nil && f.match(op, path) {
-		return errInjected
-	}
-	return nil
-}
-
-func (f *faults) files() fileOps {
-	return fileOps{
-		rename: func(oldpath, newpath string) error {
-			if err := f.hit("write", newpath); err != nil {
-				return err
-			}
-			return os.Rename(oldpath, newpath)
-		},
-		remove: os.Remove,
-	}
-}
-
 type gatedGmail struct {
 	fake              *fakeGmail
 	local             *faults
+	refusal           string
 	mu                sync.Mutex
 	before            func(*http.Request) int
 	after             func(*http.Request)
@@ -84,7 +46,7 @@ func (g *gatedGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if before != nil {
 		if status := before(r); status != 0 {
-			http.Error(w, "gated", status)
+			http.Error(w, g.refusal, status)
 			return
 		}
 	}
@@ -103,9 +65,9 @@ func gatedMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInstance,
 	server := httptest.NewServer(gate)
 	t.Cleanup(server.Close)
 	gate.local = &faults{}
-	connector := newConnectorWith(gate.local.files(), server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnectorWith(gate.local.files(), server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
-		Instance: workName(t), Kind: kindGmail, Dir: t.TempDir(),
+		Instance: mustName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
@@ -333,7 +295,7 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	if err = lib.put(Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable().of(lib.root)
+	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
 	syncer, err := newGmailSync(lib, nil, client, guard)
 	if err != nil {
@@ -359,6 +321,78 @@ func TestPassStopsAfterAThrottledRule(t *testing.T) {
 	}
 	if got := gate.readsAfterRefusal.Load(); got != 0 {
 		t.Fatalf("the pass sent %d reads after a rate limit on a rule batch, want the pass to stop", got)
+	}
+}
+
+func TestQuotaForbiddenRuleBatchStopsOnlyTheRules(t *testing.T) {
+	gate := &gatedGmail{fake: newFakeGmail(), refusal: `{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}`}
+	gate.arm(func(r *http.Request) int {
+		if !isBatchRequest(r) {
+			return 0
+		}
+		gate.refused.Store(true)
+		return http.StatusForbidden
+	}, nil)
+	if err := directRuleSync(t, gate); err == nil {
+		t.Fatal("a batch refused for its quota left no error in the pass")
+	}
+	if got := gate.batches.Load(); got != maxAttempts {
+		t.Fatalf("%d batch requests, want the %d attempts of the first batch and none of the second", got, maxAttempts)
+	}
+	if got := gate.readsAfterRefusal.Load(); got == 0 {
+		t.Fatal("the pass sent no read after a rule batch refused for its quota, want the reads to keep running")
+	}
+}
+
+func TestRuleBatchOfUnknownOutcomeIsNotReplayedAndWarnsTheOperator(t *testing.T) {
+	gate := &gatedGmail{fake: newFakeGmail()}
+	instance, connector, config := gatedRuleMailbox(t, gate)
+	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
+		t.Fatal(err)
+	}
+	gate.arm(func(r *http.Request) int {
+		if !isBatchRequest(r) {
+			return 0
+		}
+		gate.fake.relabel("n1", []string{gmailInbox, gmailStarred})
+		return http.StatusInternalServerError
+	}, nil)
+	if err := syncOnce(connector, config, gate.fake); err == nil {
+		t.Fatal("a batch whose outcome is unknown left no error in the pass")
+	}
+	sent := gate.batches.Load()
+	gate.fake.relabel("n1", []string{gmailInbox})
+	gate.arm(nil, nil)
+	if err := syncOnce(connector, config, gate.fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := gate.batches.Load(); got != sent {
+		t.Fatalf("the next pass sent %d more batches, want a batch of unknown outcome never replayed", got-sent)
+	}
+	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+		t.Fatal("the next pass restored the star the operator removed")
+	}
+	notices := pendingNotices(t, connector, config)
+	if len(notices) != 1 || notices[0].Key != keyNoticeRules {
+		t.Fatalf("notices = %+v, want one that reports the uncertain rules", notices)
+	}
+	if got := fmt.Sprint(notices[0].Params[paramNoticeRules], notices[0].Params[paramNoticeCount], notices[0].Params[paramNoticeID]); got != fmt.Sprint("shop", 1, "n1") {
+		t.Errorf("notice parameters = %q, want the rule, the count and the message", got)
+	}
+}
+
+func TestRuleKnownRefusalRaisesNoNotice(t *testing.T) {
+	gate := &gatedGmail{fake: newFakeGmail()}
+	instance, connector, config := gatedRuleMailbox(t, gate)
+	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
+		t.Fatal(err)
+	}
+	gate.arm(refusingBatch(gate, 1, http.StatusBadRequest), nil)
+	if err := syncOnce(connector, config, gate.fake); err == nil {
+		t.Fatal("a refused batch left no error in the pass")
+	}
+	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
+		t.Errorf("notices = %+v after a refusal that the next pass retries, want none", notices)
 	}
 }
 

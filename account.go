@@ -25,6 +25,14 @@ type account struct {
 	files      fileOps
 }
 
+func (a *account) draftStore() *library {
+	return newLibrary(a.root, a.files)
+}
+
+func (a *account) openLibrary() (*library, error) {
+	return openLibraryWith(a.root, a.files)
+}
+
 func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
@@ -62,7 +70,7 @@ func defaultClient() *http.Client {
 }
 
 func (a *account) visible() ([]Message, error) {
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +78,7 @@ func (a *account) visible() ([]Message, error) {
 }
 
 func (a *account) message(identifier string) (Message, error) {
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return Message{}, err
 	}
@@ -85,7 +93,7 @@ func (a *account) message(identifier string) (Message, error) {
 }
 
 func (a *account) labelList() ([]Label, error) {
-	lib, err := openLibraryWith(a.root, a.files)
+	lib, err := a.openLibrary()
 	if err != nil {
 		return nil, err
 	}
@@ -98,20 +106,34 @@ func (a *account) sync(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	lib, err := openLibraryWith(a.root, a.files)
+	guard := a.guards.of(a.root)
+	release, err := guard.enterPass(ctx)
 	if err != nil {
 		return err
 	}
-	if err := lib.prepare(); err != nil {
-		return err
+	defer release()
+	store := a.draftStore()
+	var departErr error
+	depart := func() {
+		departErr = errors.Join(departErr, guard.reportDeparture(a.departDue(ctx, store, guard), time.Now()))
 	}
-	guard := a.guards.of(a.root)
+	depart()
+	if !guard.remoteDue(time.Now()) {
+		return departErr
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		return errors.Join(departErr, err)
+	}
+	if err := lib.prepare(); err != nil {
+		return errors.Join(departErr, err)
+	}
 	started := guard.now()
-	passErr := a.pass(ctx, lib)
-	return errors.Join(passErr, a.tidy(guard, lib, started))
+	passErr := a.pass(ctx, lib, depart)
+	return errors.Join(departErr, passErr, a.tidy(guard, lib, started))
 }
 
-func (a *account) pass(ctx context.Context, lib *library) error {
+func (a *account) pass(ctx context.Context, lib *library, between func()) error {
 	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err
@@ -121,6 +143,7 @@ func (a *account) pass(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
+	gmailPass.between = between
 	return gmailPass.run(ctx)
 }
 
@@ -129,7 +152,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 		changedByOperator := guard.sequence != started
 		current := lib
 		if changedByOperator {
-			fresh, err := openLibraryWith(a.root, a.files)
+			fresh, err := a.openLibrary()
 			if err != nil {
 				return err
 			}
