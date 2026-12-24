@@ -80,15 +80,43 @@ identifiers:
 
 A call is refused before any remote write when an identifier is unknown, excluded,
 or outside the folder, or when the call names no message or more than 100.
-A remote refusal changes nothing locally. A write is sent once more only when
-Gmail gives no clear answer and the write is idempotent, which every label
-change is; a write that is not idempotent is never sent twice.
+A refusal by Gmail (4xx) changes nothing locally and never reports the write as
+unsent, because the request reached the service: a 401 is an expired sign-in, a
+403 for a missing permission is a forbidden connector, and a 403 for a quota is
+throttled like a 429. The response body never appears in the error. A write is
+sent once more only when Gmail gives no clear answer and the write is
+idempotent, which every label change is; a write that is not idempotent is
+never sent twice.
 
-Snoozed messages and their dates are kept in `snoozes.json`, outside the
-message files. The file is written as the other stored files are. A file that
-cannot be read is a visible error that names no byte of it, and it is never
-replaced by an empty one. A message put back in the inbox by hand leaves its
-snooze.
+Snoozed messages and their dates are kept only in `snoozes.json`, outside the
+message files, and every read and write of that file happens under the mailbox
+guard. A file that cannot be read is a visible error that names no byte of it,
+and it is never replaced by an empty one. While it is unreadable, `ls`, `read`
+and `folders` report that error, `snooze` and any move to or from the snoozed
+folder are refused before the first remote call, and removing or storing a
+message still works. A message put back in the inbox by hand leaves its snooze.
+
+Snooze and release run in the order below, so that a stop at any step leaves a
+state that the next pass can finish.
+
+Snooze:
+
+| Step | If the process stops here | Gmail |
+|---|---|---|
+| 1. The dates of the batch are written in one file write | Dates set; the message is still in the local inbox, and the next pass drops the date when it sees INBOX again | Unchanged |
+| 2. batchModify removes INBOX | Same as step 1 | INBOX removed, if the request was applied |
+| 3a. Gmail refuses (4xx) | Prior dates restored, unless the operator wrote since | Unchanged |
+| 3b. No clear answer (5xx, lost connection) | Dates kept, error returned | Unknown: INBOX may be removed |
+| 4. Success | Local labels applied and dates confirmed | INBOX removed |
+
+Release:
+
+| Step | If the process stops here | Gmail |
+|---|---|---|
+| 1. Due dates are listed under the guard | Nothing changed | Unchanged |
+| 2. Decision under the guard: the date is still set, and the stored message has no INBOX, TRASH or SPAM and is not excluded; otherwise the date is dropped | Nothing changed | Unchanged |
+| 3. batchModify adds INBOX and UNREAD | Date and local snooze still there; a failed release keeps the date and the next pass retries it | INBOX and UNREAD added, if applied |
+| 4. The local message is updated and the date forgotten, under the guard, skipping identifiers the operator wrote since step 2 | Local message back in the inbox | Same as step 3 |
 
 Writes and remote-derived changes share a lock per mailbox, held only while the
 local files are written and never across a network call. A remote answer read
