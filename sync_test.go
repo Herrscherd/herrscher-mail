@@ -58,6 +58,8 @@ type fakeGmail struct {
 	onList        func(f *fakeGmail, start int)
 	threads       []string
 	sendMode      string
+	held          chan struct{}
+	release       chan struct{}
 }
 
 type failure struct {

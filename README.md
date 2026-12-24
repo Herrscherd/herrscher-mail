@@ -141,8 +141,8 @@ before a local write does not overwrite that write: the message is verified
 again by the next pass.
 
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
-Sending is still unavailable: `mail send` refuses with a localised error. Drafts
-are described in the next section.
+Sending goes through `mail send` and `mail schedule`, described in the Sending
+section after the drafts.
 
 ## Drafts
 
@@ -198,8 +198,7 @@ or plain `http`; both are probed over `https` only, on the bare host. A trailing
 at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
 a group and may be reported as private or missing. On GitHub and Codeberg the
 first two path segments are the repository; reserved GitHub pages such as
-`settings` or `orgs` are not
-repositories. Each repository is checked with an anonymous HEAD request, all in
+`settings` or `orgs` are not repositories. Each repository is checked with an anonymous HEAD request, all in
 parallel under one 5 second deadline, and no redirect is followed. At most five
 repositories per draft are probed; the others are reported as unverified without
 a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
@@ -248,12 +247,18 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   one hour late; otherwise it returns to the drafts and an operator notice says
   so, and nothing is sent.
 - `mail cancel` after the message has started to leave is refused with an
-  error. `mail outbox` lists the queued, sending and uncertain messages with their
-  identifiers, states, instants, recipients (To, Cc and Bcc) and subjects. A
-  message whose draft names an excluded domain shows its identifier and state
-  only.
-- Due messages leave before each sync and again between the phases and the
-  pages of a Gmail pass, so a long pass does not hold them back.
+  error. `mail outbox` lists at most 200 messages with their identifiers, states
+  (queued, sending, sent, uncertain, blocked, unreadable or returning to the
+  draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
+  the list is cut. A message whose draft names an excluded domain shows its
+  identifier and state only.
+- A message that returns to the drafts (cancelled, refused, late, or resolved as
+  `draft`) goes through a `returning` state: its draft is written back first,
+  then its operator notice is raised, then its record is removed. A failure in
+  between is reported, and the next pass or the next operation on that draft
+  completes the return. A returning message is never sent.
+- Due messages leave before each sync, and again once the main part of a Gmail
+  pass is done, before its closing steps: a busy main part delays them until it ends.
 - `mail resolve --id <message> --as sent|draft` settles an uncertain message
   once its outcome has been checked by hand. `sent` removes the message and its
   attachments; `draft` returns the draft with its attachments. Any other state
@@ -276,8 +281,8 @@ delivered copy keeps its Bcc header; this is not verified here. Header values ar
 and LF before the message is built.
 
 A message is sent once. The request is made a single time and the connector
-never retries it. Redirects are never followed. A refusal (HTTP 400, 401, 403
-or 429) returns the message to the drafts with an operator notice. A failure
+never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer other than 429 and a quota 403, which are
+throttled) returns the message to the drafts with an operator notice. A failure
 before the request is written (the connection was never made), or a missing
 access token, keeps the message queued, and its next attempt waits the remote
 interval of five minutes. Any other failure, such as a 3xx or 5xx answer, or a

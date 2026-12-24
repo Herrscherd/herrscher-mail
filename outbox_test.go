@@ -24,6 +24,7 @@ const (
 	sendModeRefuse = "refuse"
 	sendModeFail   = "fail"
 	sendModeCut    = "cut"
+	sendModeHold   = "hold"
 )
 
 func (f *fakeGmail) serveSend(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +69,12 @@ func (f *fakeGmail) serveSend(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	case sendModeCut:
 		panic(http.ErrAbortHandler)
+	case sendModeHold:
+		f.mu.Unlock()
+		f.held <- struct{}{}
+		<-f.release
+		f.mu.Lock()
+		writeJSON(w, map[string]any{"id": "sent-1"})
 	default:
 		writeJSON(w, map[string]any{"id": "sent-1"})
 	}

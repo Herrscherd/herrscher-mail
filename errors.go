@@ -4,6 +4,26 @@ import (
 	"strconv"
 )
 
+type returnPendingError struct {
+	cause error
+}
+
+func (e returnPendingError) Error() string {
+	return "the message will not leave: its draft returns at the next pass: " + e.cause.Error()
+}
+
+func (e returnPendingError) MessageKey() string {
+	return keyReturnPending
+}
+
+func (e returnPendingError) MessageParams() map[string]any {
+	return nil
+}
+
+func (e returnPendingError) Unwrap() error {
+	return e.cause
+}
+
 type messageError struct {
 	text string
 	key  string
@@ -65,6 +85,7 @@ const (
 	keyBadReference      = "mail.error.bad_reference"
 	keyCopyRecipients    = "mail.error.copy_recipients"
 	keyAllNeedsReply     = "mail.error.all_needs_reply"
+	keyReturnPending     = "mail.error.return_pending"
 )
 
 var (

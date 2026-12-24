@@ -11,10 +11,12 @@ import (
 )
 
 type uncertainSend struct {
-	instance *contracts.ConnectorInstance
-	config   contracts.ConnectorConfig
-	id       string
-	resolve  func(string) error
+	instance  *contracts.ConnectorInstance
+	connector *contracts.Connector
+	config    contracts.ConnectorConfig
+	fake      *fakeGmail
+	id        string
+	resolve   func(string) error
 }
 
 func uncertainDraft(t *testing.T) uncertainSend {
@@ -29,7 +31,7 @@ func uncertainDraft(t *testing.T) uncertainSend {
 	if record := recordOf(t, config, draft.ID); record.State != outboxUncertain {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
-	return uncertainSend{instance: instance, config: config, id: draft.ID, resolve: func(choice string) error {
+	return uncertainSend{instance: instance, connector: connector, config: config, fake: fake, id: draft.ID, resolve: func(choice string) error {
 		_, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: choice})
 		return err
 	}}

@@ -8,6 +8,8 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+const keyOutboxTruncated = "mail.outbox.truncated"
+
 func outboxText(view contracts.TextView) (string, error) {
 	var listing outboxListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
@@ -16,15 +18,18 @@ func outboxText(view contracts.TextView) (string, error) {
 	if len(listing.Entries) == 0 {
 		return view.Text(keyOutboxEmpty, map[string]any{textMailbox: view.Target.String()}), nil
 	}
-	lines := make([]string, 0, len(listing.Entries))
+	lines := make([]string, 0, len(listing.Entries)+1)
 	for _, entry := range listing.Entries {
-		lines = append(lines, outboxLine(entry))
+		lines = append(lines, outboxLine(view, entry))
+	}
+	if listing.Truncated {
+		lines = append(lines, view.Text(keyOutboxTruncated, map[string]any{"Shown": len(listing.Entries), "Total": listing.Total}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
 
-func outboxLine(entry outboxEntry) string {
-	line := entry.ID + "  " + entry.State
+func outboxLine(view contracts.TextView, entry outboxEntry) string {
+	line := entry.ID + "  " + view.Text(outboxStateKey(entry.State), nil)
 	if !entry.Departs.IsZero() {
 		line += "  " + entry.Departs.UTC().Format(time.RFC3339)
 	}
@@ -35,4 +40,8 @@ func outboxLine(entry outboxEntry) string {
 		line += "  " + entry.Subject
 	}
 	return line
+}
+
+func outboxStateKey(state string) string {
+	return "mail.outbox.state." + state
 }

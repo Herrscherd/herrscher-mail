@@ -90,7 +90,7 @@ func TestTheOutboxTextListsTheRecipientsOfEachLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "a1  queued  2026-01-02T03:04:05Z  alice@partner.test, carol@partner.test  Bonjour\na2  blocked"
+	want := "a1  mail.outbox.state.queued map[]  2026-01-02T03:04:05Z  alice@partner.test, carol@partner.test  Bonjour\na2  mail.outbox.state.blocked map[]"
 	if text != want {
 		t.Fatalf("outbox text = %q, want %q", text, want)
 	}

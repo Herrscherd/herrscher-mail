@@ -12,16 +12,17 @@ import (
 const remoteInterval = 5 * time.Minute
 
 type mailboxGuard struct {
-	writer      chan struct{}
-	passes      chan struct{}
-	mu          sync.Mutex
-	sequence    uint64
-	lastWrite   map[string]uint64
-	inFlight    map[string]bool
-	noticeMu    sync.Mutex
-	remoteAt    time.Time
-	remoteEvery time.Duration
-	retryAt     map[string]time.Time
+	writer          chan struct{}
+	passes          chan struct{}
+	mu              sync.Mutex
+	sequence        uint64
+	lastWrite       map[string]uint64
+	noticeMu        sync.Mutex
+	remoteAt        time.Time
+	remoteEvery     time.Duration
+	retryAt         map[string]time.Time
+	departFailure   string
+	departFailureAt time.Time
 }
 
 type guardTable struct {
@@ -39,7 +40,7 @@ func (t *guardTable) of(root string) *mailboxGuard {
 	defer t.mu.Unlock()
 	guard, found := t.guards[root]
 	if !found {
-		guard = &mailboxGuard{writer: make(chan struct{}, 1), passes: make(chan struct{}, 1), lastWrite: make(map[string]uint64), inFlight: make(map[string]bool), remoteEvery: t.remoteEvery, retryAt: make(map[string]time.Time)}
+		guard = &mailboxGuard{writer: make(chan struct{}, 1), passes: make(chan struct{}, 1), lastWrite: make(map[string]uint64), remoteEvery: t.remoteEvery, retryAt: make(map[string]time.Time)}
 		t.guards[root] = guard
 	}
 	return guard
@@ -104,10 +105,20 @@ func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() e
 	return true, apply()
 }
 
-func (g *mailboxGuard) release(identifier string) {
+func (g *mailboxGuard) reportDeparture(err error, now time.Time) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.inFlight, identifier)
+	if err == nil {
+		g.departFailure = ""
+		return nil
+	}
+	message := err.Error()
+	if message == g.departFailure && now.Sub(g.departFailureAt) < g.remoteEvery {
+		return nil
+	}
+	g.departFailure = message
+	g.departFailureAt = now
+	return err
 }
 
 func (g *mailboxGuard) remoteDue(now time.Time) bool {

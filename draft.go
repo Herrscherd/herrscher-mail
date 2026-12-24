@@ -135,7 +135,7 @@ func draftFilesDir(identifier string) string {
 }
 
 func draftStore(root string) *library {
-	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir}
+	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir, inject: libraryFault}
 }
 
 func (l *library) draftIDs() ([]string, error) {
@@ -267,12 +267,14 @@ func removeIfPresent(path string) error {
 	return nil
 }
 
+const maxAttachmentNameBytes = 255
+
 func attachmentName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	switch {
 	case name == "", name == ".", name == "..", strings.HasPrefix(name, "."):
 		return "", ErrBadAttachmentName
-	case len(name) > maxFieldBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
+	case len(name) > maxAttachmentNameBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return "", ErrBadAttachmentName
 	}
 	return name, nil

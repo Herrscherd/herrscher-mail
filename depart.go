@@ -45,10 +45,10 @@ func (a *account) departOne(ctx context.Context, store *library, guard *mailboxG
 		return a.depart(ctx, store, guard, identifier)
 	case outboxSending:
 		return a.settleStale(store, guard, identifier)
+	case outboxReturning:
+		return a.completeReturn(store, guard, identifier)
 	case outboxSent:
-		if now.Sub(record.Updated) > sentKeepFor {
-			return a.forget(store, guard, identifier)
-		}
+		return a.tidySent(store, guard, record, now)
 	}
 	return nil
 }
@@ -69,7 +69,6 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 	if err != nil || !claimed {
 		return err
 	}
-	defer guard.release(identifier)
 	raw, err := a.outgoingBytes(store, record, time.Now())
 	if err != nil {
 		return a.settle(store, guard, record, err)
@@ -91,14 +90,15 @@ func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier st
 		if err != nil {
 			return err
 		}
-		if current.State != outboxQueued || now.Before(current.Departs) || guard.inFlight[identifier] {
+		if current.State != outboxQueued || now.Before(current.Departs) {
 			return nil
 		}
 		if current.Draft.excludedBy(a.exclusions) {
 			return a.block(store, guard, current)
 		}
 		if now.Sub(current.Departs) > lateAfter {
-			return a.returnToDraft(store, guard, current, lateNotice(current))
+			notice := lateNotice(current)
+			return a.returnRecord(store, guard, current, &notice)
 		}
 		if guard.retryWaitsLocked(identifier, now) {
 			return nil
@@ -120,8 +120,11 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if err != nil {
 			return err
 		}
-		if current.State != outboxQueued || now.Before(current.Departs) || guard.inFlight[identifier] {
+		if current.State != outboxQueued || now.Before(current.Departs) {
 			return nil
+		}
+		if err := store.removeFile(draftFile(identifier)); err != nil {
+			return err
 		}
 		queued := current
 		current.State = outboxSending
@@ -129,7 +132,6 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if err := store.saveRecord(current); err != nil {
 			return errors.Join(err, store.saveRecord(queued))
 		}
-		guard.inFlight[identifier] = true
 		delete(guard.retryAt, identifier)
 		record = current
 		claimed = true
@@ -149,11 +151,13 @@ func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecor
 			if err := store.saveRecord(record); err != nil {
 				return err
 			}
-			return store.removeTree(filepath.Join(store.root, draftFilesDir(record.ID)))
+			return removeSentFiles(store, record.ID)
 		case errors.Is(sendErr, errBuildMessage):
-			return a.returnToDraft(store, guard, record, unbuildableNotice(record))
+			notice := unbuildableNotice(record)
+			return a.returnRecord(store, guard, record, &notice)
 		case errors.Is(sendErr, errSendRefused):
-			return a.returnToDraft(store, guard, record, refusedNotice(record))
+			notice := refusedNotice(record)
+			return a.returnRecord(store, guard, record, &notice)
 		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
 			record.State = outboxQueued
 			record.Updated = now
@@ -179,7 +183,7 @@ func (a *account) settleStale(store *library, guard *mailboxGuard, identifier st
 		if err != nil {
 			return err
 		}
-		if current.State != outboxSending || guard.inFlight[identifier] {
+		if current.State != outboxSending {
 			return nil
 		}
 		current.State = outboxUncertain
@@ -200,20 +204,84 @@ func (a *account) block(store *library, guard *mailboxGuard, record outboxRecord
 	return a.raise(guard, store, blockedNotice(record))
 }
 
-func (a *account) returnToDraft(store *library, guard *mailboxGuard, record outboxRecord, notice noticeEntry) error {
-	if err := store.saveDraft(record.Draft); err != nil {
-		return err
-	}
-	if err := store.removeRecord(record.ID); err != nil {
-		return err
-	}
-	return a.raise(guard, store, notice)
+func (a *account) tidySent(store *library, guard *mailboxGuard, record outboxRecord, now time.Time) error {
+	return guard.mutate([]string{record.ID}, func() error {
+		if err := removeSentFiles(store, record.ID); err != nil {
+			return err
+		}
+		if now.Sub(record.Updated) > sentKeepFor {
+			return store.removeRecord(record.ID)
+		}
+		return nil
+	})
 }
 
-func (a *account) forget(store *library, guard *mailboxGuard, identifier string) error {
+func removeSentFiles(store *library, identifier string) error {
+	if err := store.removeTree(filepath.Join(store.root, draftFilesDir(identifier))); err != nil {
+		return err
+	}
+	return store.removeFile(draftFile(identifier))
+}
+
+func (a *account) returnRecord(store *library, guard *mailboxGuard, record outboxRecord, notice *noticeEntry) error {
+	returning, err := a.beginReturn(store, record, notice)
+	if err != nil {
+		return err
+	}
+	return a.finishPending(store, guard, returning)
+}
+
+func (a *account) beginReturn(store *library, record outboxRecord, notice *noticeEntry) (outboxRecord, error) {
+	record.State = outboxReturning
+	record.Notice = notice
+	record.Updated = time.Now().UTC()
+	if err := store.saveRecord(record); err != nil {
+		return outboxRecord{}, err
+	}
+	return record, nil
+}
+
+func (a *account) finishPending(store *library, guard *mailboxGuard, record outboxRecord) error {
+	if err := a.finishReturn(store, guard, record); err != nil {
+		return returnPendingError{cause: err}
+	}
+	return nil
+}
+
+func (a *account) completeReturn(store *library, guard *mailboxGuard, identifier string) error {
 	return guard.mutate([]string{identifier}, func() error {
-		return store.removeRecord(identifier)
+		record, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if record.State != outboxReturning {
+			return nil
+		}
+		return a.finishReturn(store, guard, record)
 	})
+}
+
+func (a *account) finishReturn(store *library, guard *mailboxGuard, record outboxRecord) error {
+	if err := restoreDraft(store, record); err != nil {
+		return err
+	}
+	if record.Notice != nil {
+		if err := a.raise(guard, store, *record.Notice); err != nil {
+			return err
+		}
+	}
+	return store.removeRecord(record.ID)
+}
+
+func restoreDraft(store *library, record outboxRecord) error {
+	present, err := store.fileExists(draftFile(record.ID))
+	if err != nil || present {
+		return err
+	}
+	return store.saveDraft(record.Draft)
 }
 
 func (a *account) raise(guard *mailboxGuard, store *library, notice noticeEntry) error {

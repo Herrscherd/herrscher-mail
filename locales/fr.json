@@ -708,5 +708,50 @@
     "id": "mail.outbox.empty",
     "description": "Texte d'une file d'envoi vide",
     "other": "aucun envoi en attente dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.error.return_pending",
+    "description": "Erreur d'une annulation ou d'une résolution dont le brouillon revient au prochain passage",
+    "other": "le message ne partira pas : son brouillon revient au prochain passage"
+  },
+  {
+    "id": "mail.outbox.truncated",
+    "description": "Dernière ligne d'une liste d'envoi coupée à sa borne",
+    "other": "{{.Shown}} entrées affichées sur {{.Total}}"
+  },
+  {
+    "id": "mail.outbox.state.queued",
+    "description": "Libellé d'un envoi en attente",
+    "other": "en attente"
+  },
+  {
+    "id": "mail.outbox.state.sending",
+    "description": "Libellé d'un envoi en cours",
+    "other": "en envoi"
+  },
+  {
+    "id": "mail.outbox.state.sent",
+    "description": "Libellé d'un envoi parti",
+    "other": "envoyé"
+  },
+  {
+    "id": "mail.outbox.state.uncertain",
+    "description": "Libellé d'un envoi dont l'issue est inconnue",
+    "other": "incertain"
+  },
+  {
+    "id": "mail.outbox.state.blocked",
+    "description": "Libellé d'un envoi bloqué par une exclusion",
+    "other": "bloqué"
+  },
+  {
+    "id": "mail.outbox.state.unreadable",
+    "description": "Libellé d'un fichier d'envoi illisible",
+    "other": "illisible"
+  },
+  {
+    "id": "mail.outbox.state.returning",
+    "description": "Libellé d'un envoi dont le brouillon revient",
+    "other": "retour au brouillon en cours"
   }
 ]

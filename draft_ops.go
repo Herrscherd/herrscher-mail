@@ -72,6 +72,9 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 	if !validMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
+	if err := a.completeReturn(draftStore(a.root), a.guards.of(a.root), identifier); err != nil {
+		return Draft{}, err
+	}
 	var result Draft
 	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		store := draftStore(a.root)
@@ -96,6 +99,14 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 func (a *account) draftToWrite(store *library, identifier string, existing bool) (Draft, error) {
 	if !existing {
 		return newDraft(identifier), nil
+	}
+	return a.editableDraft(store, identifier)
+}
+
+func (a *account) editableDraft(store *library, identifier string) (Draft, error) {
+	queued, err := store.hasRecord(identifier)
+	if err != nil || queued {
+		return Draft{}, errors.Join(err, inOutbox(queued))
 	}
 	return a.visibleDraft(store, identifier)
 }
@@ -361,7 +372,10 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 		return Draft{}, ErrNoDraft
 	}
 	store := draftStore(a.root)
-	if _, visibleErr := a.visibleDraft(store, identifier); visibleErr != nil {
+	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
+		return Draft{}, err
+	}
+	if _, visibleErr := a.editableDraft(store, identifier); visibleErr != nil {
 		return Draft{}, visibleErr
 	}
 	staged, err := store.stageAttachment(identifier, source)
@@ -381,7 +395,7 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 }
 
 func (a *account) placeAttachment(store *library, identifier, name, staged string, size int64, persist draftPersist) (Draft, error) {
-	draft, err := a.visibleDraft(store, identifier)
+	draft, err := a.editableDraft(store, identifier)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -420,9 +434,12 @@ func detach(_ context.Context, mailbox *account, call contracts.OperationCall) (
 
 func (a *account) detachFile(identifier, name string) (Draft, error) {
 	var result Draft
+	store := draftStore(a.root)
+	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
+		return Draft{}, err
+	}
 	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		store := draftStore(a.root)
-		draft, err := a.visibleDraft(store, identifier)
+		draft, err := a.editableDraft(store, identifier)
 		if err != nil {
 			return err
 		}
@@ -456,6 +473,9 @@ func discard(open func(string) *library) func(context.Context, *account, contrac
 func (a *account) discardDraft(store *library, identifier string) error {
 	if !validMessageID(identifier) {
 		return unsent(ErrNoDraft)
+	}
+	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
+		return unsent(err)
 	}
 	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		if queued, err := store.hasRecord(identifier); err != nil || queued {

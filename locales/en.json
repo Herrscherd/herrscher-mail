@@ -708,5 +708,50 @@
     "id": "mail.outbox.empty",
     "description": "Text of an empty outbox",
     "other": "nothing waits to be sent in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.error.return_pending",
+    "description": "Error of a cancel or a resolve whose draft returns at the next pass",
+    "other": "the message will not leave: its draft returns at the next pass"
+  },
+  {
+    "id": "mail.outbox.truncated",
+    "description": "Last line of an outbox listing cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} entries"
+  },
+  {
+    "id": "mail.outbox.state.queued",
+    "description": "Label of a queued outbox entry",
+    "other": "queued"
+  },
+  {
+    "id": "mail.outbox.state.sending",
+    "description": "Label of an outbox entry being sent",
+    "other": "sending"
+  },
+  {
+    "id": "mail.outbox.state.sent",
+    "description": "Label of a sent outbox entry",
+    "other": "sent"
+  },
+  {
+    "id": "mail.outbox.state.uncertain",
+    "description": "Label of an outbox entry whose outcome is unknown",
+    "other": "uncertain"
+  },
+  {
+    "id": "mail.outbox.state.blocked",
+    "description": "Label of an outbox entry blocked by an exclusion",
+    "other": "blocked"
+  },
+  {
+    "id": "mail.outbox.state.unreadable",
+    "description": "Label of an unreadable outbox file",
+    "other": "unreadable"
+  },
+  {
+    "id": "mail.outbox.state.returning",
+    "description": "Label of an outbox entry whose draft is returning",
+    "other": "returning to the draft"
   }
 ]

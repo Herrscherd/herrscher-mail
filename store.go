@@ -27,10 +27,13 @@ type library struct {
 	broken        map[string]bool
 	removeTree    func(string) error
 	syncDirectory func(string) error
+	inject        func(op, name string) error
 }
 
+var libraryFault func(op, name string) error
+
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir}
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir, inject: libraryFault}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
@@ -241,7 +244,25 @@ func (l *library) discard(identifier string) error {
 	return nil
 }
 
+func (l *library) injected(op, name string) error {
+	if l.inject == nil {
+		return nil
+	}
+	return l.inject(op, name)
+}
+
+func (l *library) fileExists(name string) (bool, error) {
+	_, err := os.Stat(filepath.Join(l.root, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (l *library) removeFile(name string) error {
+	if err := l.injected("remove", name); err != nil {
+		return err
+	}
 	err := os.Remove(filepath.Join(l.root, name))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -321,6 +342,9 @@ func (l *library) labels() ([]Label, error) {
 }
 
 func (l *library) writeJSON(name string, value any) error {
+	if err := l.injected("write", name); err != nil {
+		return err
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
