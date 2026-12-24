@@ -198,10 +198,10 @@ or plain `http`; both are probed over `https` only, on the bare host. A trailing
 at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
 a group and may be reported as private or missing. On GitHub and Codeberg the
 first two path segments are the repository; reserved GitHub pages such as
-`settings` or `orgs` are not repositories. Each repository is checked with an anonymous HEAD request, all in
-parallel under one 5 second deadline, and no redirect is followed. At most five
-repositories per draft are probed; the others are reported as unverified without
-a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
+`settings` or `orgs` are not repositories. Each repository is checked with an
+anonymous HEAD request, all in parallel under one 5 second deadline, and no
+redirect is followed. At most five repositories per draft are probed; the others
+are reported as unverified without a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
 host is private, whatever the forge; any other answer, or a failed request, is
 unverified. The warning names the repository with its host.
 
@@ -257,8 +257,8 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   then its operator notice is raised, then its record is removed. A failure in
   between is reported, and the next pass or the next operation on that draft
   completes the return. A returning message is never sent.
-- Due messages leave before each sync, and again once the main part of a Gmail
-  pass is done, before its closing steps: a busy main part delays them until it ends.
+- Due messages leave before each sync, then between the phases and between the
+  pages of a Gmail pass. A single long page delays them until it ends.
 - `mail resolve --id <message> --as sent|draft` settles an uncertain message
   once its outcome has been checked by hand. `sent` removes the message and its
   attachments; `draft` returns the draft with its attachments. Any other state
@@ -270,20 +270,20 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
 
 The message carries From, To, Cc, Subject (RFC 2047 when it is not
 ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
-upload names the `threadId` of the replied message, and a plain draft names none. Its body is UTF-8 text in
-quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
+upload names the `threadId` of the replied message, and a plain draft names
+none. Its body is UTF-8 text in quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
 as a header. Bcc is written as a header only in the copy sent to Gmail, because
 the send method takes its recipients from the To, Cc and Bcc headers of the
 message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
 The sending guide (https://developers.google.com/workspace/gmail/api/guides/sending)
 requires RFC 2822 MIME in base64url. Google does not document whether the
-delivered copy keeps its Bcc header; this is not verified here. Header values are checked for CR
-and LF before the message is built.
+delivered copy keeps its Bcc header; this is not verified here. Header values
+are checked for CR and LF before the message is built.
 
 A message is sent once. The request is made a single time and the connector
-never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer other than 429 and a quota 403, which are
-throttled) returns the message to the drafts with an operator notice. A failure
-before the request is written (the connection was never made), or a missing
+never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer,
+a rate limit included) returns the message to the drafts with an operator
+notice. A failure before the request is written (the connection was never made), or a missing
 access token, keeps the message queued, and its next attempt waits the remote
 interval of five minutes. Any other failure, such as a 3xx or 5xx answer, or a
 lost connection after the request was written, leaves the message `uncertain`:

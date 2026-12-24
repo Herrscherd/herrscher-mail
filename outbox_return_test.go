@@ -3,7 +3,9 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -417,6 +419,44 @@ func TestAReportedDepartureErrorIsRepeatedOnlyOncePerWindow(t *testing.T) {
 	other := errors.New("other")
 	if err := guard.reportDeparture(other, start.Add(4*time.Second)); !errors.Is(err, other) {
 		t.Fatalf("different error = %v, want it reported", err)
+	}
+}
+
+func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	late := queuedDraft(t, instance, config)
+	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), noticesFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	guards := newGuardTable(time.Hour)
+	mailbox, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	guard := guards.of(mailbox.root)
+	if !guard.remoteDue(time.Now()) {
+		t.Fatal("the first remote pass must be due")
+	}
+	if syncErr := mailbox.sync(t.Context()); syncErr == nil {
+		t.Fatal("first pass = nil, want the unreadable notices reported")
+	}
+	due := queuedDraft(t, instance, config)
+	backdate(t, config, due.ID, time.Now().Add(-time.Second))
+	if syncErr := mailbox.sync(t.Context()); syncErr != nil {
+		t.Fatalf("second pass = %v, want the repeated failure held back", syncErr)
+	}
+	if state := recordOf(t, config, due.ID).State; state != outboxSent {
+		t.Fatalf("state of the due message = %s, want sent despite the failure of the other", state)
+	}
+	guard.departFailureAt = guard.departFailureAt.Add(-time.Hour)
+	if syncErr := mailbox.sync(t.Context()); syncErr == nil {
+		t.Fatal("pass after the window = nil, want the failure reported again")
+	}
+	if got := fake.sendAttempts(); got != 1 {
+		t.Fatalf("sends = %d, want 1", got)
 	}
 }
 

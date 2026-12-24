@@ -260,7 +260,7 @@ func (a *account) completeReturn(store *library, guard *mailboxGuard, identifier
 		if record.State != outboxReturning {
 			return nil
 		}
-		return a.finishReturn(store, guard, record)
+		return a.finishPending(store, guard, record)
 	})
 }
 
