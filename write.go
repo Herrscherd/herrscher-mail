@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -190,6 +191,9 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
+	if folder == folderSnoozed && layout.unreadable != nil {
+		return contracts.OperationOutput{}, layout.unreadable
+	}
 	err = a.checkMembers(lib, layout, folder, ids)
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -198,20 +202,82 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
+	if edit.touchesSnoozes() {
+		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
+			return contracts.OperationOutput{}, errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
+		}
+	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return contracts.OperationOutput{}, errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	err = client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
-	if err != nil {
-		return contracts.OperationOutput{}, err
+	if edit.until.IsZero() {
+		err = a.writeThenApply(ctx, client, ids, edit)
+	} else {
+		err = a.snooze(ctx, client, lib, ids, edit)
 	}
-	err = a.guards.of(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: len(ids)}}, nil
+}
+
+func (c change) touchesSnoozes() bool {
+	return !c.until.IsZero() || c.clearSnooze
+}
+
+func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []string, edit change) error {
+	err := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
+	if err != nil {
+		return err
+	}
+	return a.guards.of(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
+}
+
+func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit change) error {
+	guard := a.guards.of(a.root)
+	var observed uint64
+	prior := make(map[string]time.Time)
+	err := guard.mutate(ids, func() error {
+		observed = guard.sequence
+		return lib.withSnoozes(func(dates map[string]time.Time) {
+			for _, identifier := range ids {
+				if previous, waiting := dates[identifier]; waiting {
+					prior[identifier] = previous
+				}
+				dates[identifier] = edit.until
+			}
+		})
+	})
+	if err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
+	if remoteErr != nil {
+		if !definitelyNotApplied(remoteErr) {
+			return remoteErr
+		}
+		restoreErr := guard.settle(ids, observed, func(kept []string) error {
+			return lib.withSnoozes(func(dates map[string]time.Time) {
+				restorePrior(dates, kept, prior)
+			})
+		})
+		return errors.Join(remoteErr, restoreErr)
+	}
+	return guard.settle(ids, observed, func(kept []string) error {
+		return a.applyEdit(kept, edit)
+	})
+}
+
+func restorePrior(dates map[string]time.Time, ids []string, prior map[string]time.Time) {
+	for _, identifier := range ids {
+		if previous, waiting := prior[identifier]; waiting {
+			dates[identifier] = previous
+			continue
+		}
+		delete(dates, identifier)
+	}
 }
 
 func (a *account) applyEdit(ids []string, edit change) error {
@@ -219,27 +285,41 @@ func (a *account) applyEdit(ids []string, edit change) error {
 	if err != nil {
 		return err
 	}
-	for _, identifier := range ids {
-		message, err := lib.get(identifier)
-		if err != nil {
-			return err
-		}
-		if err := lib.put(withLabels(message, edit.apply(message.LabelIDs))); err != nil {
-			return err
-		}
-		if err := settleSnooze(lib, identifier, edit); err != nil {
-			return err
-		}
-	}
-	return lib.dropIndex()
+	applied, labelErr := applyLabels(lib, ids, edit)
+	return errors.Join(labelErr, settleDates(lib, applied, edit), lib.dropIndex())
 }
 
-func settleSnooze(lib *library, identifier string, edit change) error {
-	if !edit.until.IsZero() {
-		return lib.setSnooze(identifier, edit.until)
+func applyLabels(lib *library, ids []string, edit change) ([]string, error) {
+	var applied []string
+	var failures []error
+	for _, identifier := range ids {
+		message, err := lib.get(identifier)
+		if errors.Is(err, ErrNoMessage) {
+			continue
+		}
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if err := lib.put(withLabels(message, edit.apply(message.LabelIDs))); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		applied = append(applied, identifier)
 	}
-	if edit.clearSnooze {
-		return lib.forgetSnooze(identifier)
+	return applied, errors.Join(failures...)
+}
+
+func settleDates(lib *library, ids []string, edit change) error {
+	switch {
+	case !edit.until.IsZero():
+		return lib.withSnoozes(func(dates map[string]time.Time) {
+			for _, identifier := range ids {
+				dates[identifier] = edit.until
+			}
+		})
+	case edit.clearSnooze:
+		return lib.forgetSnoozes(ids...)
 	}
 	return nil
 }
@@ -252,6 +332,9 @@ func folders(_ context.Context, mailbox *account, _ contracts.OperationCall) (co
 	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
+	}
+	if layout.unreadable != nil {
+		return contracts.OperationOutput{}, layout.unreadable
 	}
 	return contracts.OperationOutput{Data: folderCounts(messages, layout)}, nil
 }

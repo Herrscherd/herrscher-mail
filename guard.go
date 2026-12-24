@@ -1,6 +1,9 @@
 package mail
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 type mailboxGuard struct {
 	mu        sync.Mutex
@@ -34,14 +37,37 @@ func (g *mailboxGuard) now() uint64 {
 	return g.sequence
 }
 
+func (g *mailboxGuard) begin() uint64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	clear(g.lastWrite)
+	return g.sequence
+}
+
+func (g *mailboxGuard) hold(read func() error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return read()
+}
+
 func (g *mailboxGuard) mutate(identifiers []string, apply func() error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.sequence++
-	for _, identifier := range identifiers {
-		g.lastWrite[identifier] = g.sequence
-	}
+	g.record(identifiers)
 	return apply()
+}
+
+func (g *mailboxGuard) settle(identifiers []string, observed uint64, apply func(kept []string) error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	kept := slices.DeleteFunc(slices.Clone(identifiers), func(identifier string) bool {
+		return g.lastWrite[identifier] > observed
+	})
+	if len(kept) == 0 {
+		return nil
+	}
+	g.record(kept)
+	return apply(kept)
 }
 
 func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() error) (bool, error) {
@@ -51,4 +77,11 @@ func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() e
 		return false, nil
 	}
 	return true, apply()
+}
+
+func (g *mailboxGuard) record(identifiers []string) {
+	g.sequence++
+	for _, identifier := range identifiers {
+		g.lastWrite[identifier] = g.sequence
+	}
 }

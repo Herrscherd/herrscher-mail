@@ -15,6 +15,7 @@ const httpTimeout = 60 * time.Second
 
 type account struct {
 	root       string
+	capacity   int
 	exclusions exclusions
 	api        string
 	http       *http.Client
@@ -33,6 +34,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	}
 	return &account{
 		root:       filepath.Join(config.Dir, config.Instance.String()),
+		capacity:   maxStoredMessages,
 		exclusions: excluded,
 		api:        api,
 		http:       client,
@@ -44,11 +46,11 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 
 func (a *account) accessToken(ctx context.Context) (string, error) {
 	if a.secrets == nil {
-		return "", errors.Join(contracts.ErrConnectorUnsent, ErrSignInExpired)
+		return "", ErrSignInExpired
 	}
 	secret, err := a.secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
-		return "", errors.Join(contracts.ErrConnectorUnsent, err)
+		return "", err
 	}
 	return secret.Reveal(), nil
 }
@@ -109,9 +111,9 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	guard := a.guards.of(a.root)
-	started := guard.now()
+	started := guard.begin()
 	passErr := a.pass(ctx, lib)
-	return errors.Join(passErr, a.tidy(lib, guard.now() != started))
+	return errors.Join(passErr, a.tidy(guard, lib, started))
 }
 
 func (a *account) pass(ctx context.Context, lib *library) error {
@@ -127,9 +129,31 @@ func (a *account) pass(ctx context.Context, lib *library) error {
 	return gmailPass.run(ctx)
 }
 
-func (a *account) tidy(lib *library, changedByOperator bool) error {
-	localErr := errors.Join(lib.dropWhere(a.exclusions.excludesMessage), lib.evict(maxStoredMessages))
-	return errors.Join(localErr, a.closePass(lib, changedByOperator))
+func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {
+	return guard.hold(func() error {
+		changedByOperator := guard.sequence != started
+		current := lib
+		if changedByOperator {
+			fresh, err := openLibrary(a.root)
+			if err != nil {
+				return err
+			}
+			current = fresh
+		}
+		localErr := errors.Join(current.dropWhere(a.exclusions.excludesMessage), a.evict(current))
+		return errors.Join(localErr, a.closePass(current, changedByOperator))
+	})
+}
+
+func (a *account) evict(lib *library) error {
+	dates, err := lib.snoozeDates()
+	if errors.Is(err, ErrSnoozesUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return lib.evict(a.capacity, dates)
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {

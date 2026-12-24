@@ -90,7 +90,7 @@ func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.setSnooze(ids[4], syncWhen().Add(-time.Hour)); err != nil {
+	if err := lib.withSnoozes(func(dates map[string]time.Time) { dates[ids[4]] = syncWhen().Add(-time.Hour) }); err != nil {
 		t.Fatal(err)
 	}
 	if expire {

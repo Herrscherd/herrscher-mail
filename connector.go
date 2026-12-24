@@ -178,6 +178,9 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
+	if layout.unreadable != nil {
+		return contracts.OperationOutput{}, layout.unreadable
+	}
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
@@ -212,6 +215,9 @@ func read(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
+	}
+	if layout.unreadable != nil {
+		return contracts.OperationOutput{}, layout.unreadable
 	}
 	return contracts.OperationOutput{Data: full(message, layout)}, nil
 }
