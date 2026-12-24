@@ -35,7 +35,9 @@ const (
 	labelTypeUser = "user"
 )
 
-var systemFolders = []string{folderInbox, folderStarred, folderSnoozed, folderSent, folderDrafts, folderArchive, folderTrash, folderSpam, folderAll}
+func systemFolders() []string {
+	return []string{folderInbox, folderStarred, folderSnoozed, folderSent, folderDrafts, folderArchive, folderTrash, folderSpam, folderAll}
+}
 
 type placement struct {
 	names   map[string]string
@@ -48,7 +50,7 @@ func (m Message) hasID(labelID string) bool {
 }
 
 func (p placement) known(folder string) bool {
-	return slices.Contains(systemFolders, folder) || p.userLabel(folder)
+	return slices.Contains(systemFolders(), folder) || p.userLabel(folder)
 }
 
 func (p placement) userLabel(folder string) bool {
@@ -146,13 +148,14 @@ func (a *account) placement() (placement, error) {
 	return placement{names: names, users: users, snoozed: maps.Clone(lib.snoozes)}, nil
 }
 
-func folderCounts(messages []Message, pl placement) []folderCount {
-	names := append(slices.Clone(systemFolders), pl.users...)
+func folderCounts(messages []Message, layout placement) []folderCount {
+	names := append(systemFolders(), layout.users...)
 	counts := make([]folderCount, 0, len(names))
 	for _, name := range names {
 		count := folderCount{Name: name}
-		for _, message := range messages {
-			if !pl.in(message, name) {
+		for index := range messages {
+			message := messages[index]
+			if !layout.in(message, name) {
 				continue
 			}
 			count.Messages++

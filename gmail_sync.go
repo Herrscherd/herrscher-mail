@@ -43,9 +43,10 @@ type gmailSync struct {
 	exclusions exclusions
 	client     gmailClient
 	state      syncState
+	guard      *mailboxGuard
 }
 
-func newGmailSync(lib *library, excluded exclusions, client gmailClient) (*gmailSync, error) {
+func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard) (*gmailSync, error) {
 	var state syncState
 	_, err := lib.readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) {
@@ -53,7 +54,7 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient) (*gmail
 	} else if err != nil {
 		return nil, err
 	}
-	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state}, nil
+	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard}, nil
 }
 
 func (s *gmailSync) run(ctx context.Context) error {
@@ -113,7 +114,7 @@ func (s *gmailSync) restart(ctx context.Context) error {
 
 func (s *gmailSync) history(ctx context.Context) error {
 	for {
-		observed := guardOf(s.library.root).now()
+		observed := s.guard.now()
 		page, err := s.client.history(ctx, s.state.Cursor, s.state.HistoryToken)
 		if isNotFound(err) || (err == nil && page.HistoryID == "") {
 			return s.restart(ctx)
@@ -214,7 +215,7 @@ func (s *gmailSync) settleRemote(identifier string, observed uint64, apply func(
 }
 
 func (s *gmailSync) applyRemote(identifier string, observed uint64, apply func() error) error {
-	applied, err := guardOf(s.library.root).commit(identifier, observed, apply)
+	applied, err := s.guard.commit(identifier, observed, apply)
 	if err == nil && !applied {
 		s.deferRetry(identifier)
 	}
@@ -300,7 +301,7 @@ func (s *gmailSync) verify(ctx context.Context) error {
 }
 
 func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
-	observed := guardOf(s.library.root).now()
+	observed := s.guard.now()
 	minimal, err := s.client.minimal(ctx, identifier)
 	switch {
 	case isNotFound(err):
@@ -334,7 +335,7 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 }
 
 func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
-	observed := guardOf(s.library.root).now()
+	observed := s.guard.now()
 	remove := func() error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
 	}

@@ -74,8 +74,8 @@ func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (t
 }
 
 func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
-	closeErr := response.Body.Close()
+	_, drainErr := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
+	closeErr := errors.Join(drainErr, response.Body.Close())
 	status := response.StatusCode
 	switch {
 	case status >= http.StatusOK && status < http.StatusMultipleChoices:

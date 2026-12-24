@@ -8,11 +8,24 @@ type mailboxGuard struct {
 	lastWrite map[string]uint64
 }
 
-var mailboxGuards sync.Map
+type guardTable struct {
+	mu     sync.Mutex
+	guards map[string]*mailboxGuard
+}
 
-func guardOf(root string) *mailboxGuard {
-	guard, _ := mailboxGuards.LoadOrStore(root, &mailboxGuard{lastWrite: make(map[string]uint64)})
-	return guard.(*mailboxGuard)
+func newGuardTable() *guardTable {
+	return &guardTable{guards: make(map[string]*mailboxGuard)}
+}
+
+func (t *guardTable) of(root string) *mailboxGuard {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	guard, found := t.guards[root]
+	if !found {
+		guard = &mailboxGuard{lastWrite: make(map[string]uint64)}
+		t.guards[root] = guard
+	}
+	return guard
 }
 
 func (g *mailboxGuard) now() uint64 {

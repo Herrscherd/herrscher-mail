@@ -157,6 +157,22 @@ func requestedIDs(call contracts.OperationCall) ([]string, error) {
 	return ids, nil
 }
 
+func (a *account) checkMembers(lib *library, layout placement, folder string, ids []string) error {
+	for _, identifier := range ids {
+		message, err := lib.get(identifier)
+		if err != nil {
+			return err
+		}
+		if a.exclusions.excludesMessage(message) {
+			return ErrNoMessage
+		}
+		if !layout.in(message, folder) {
+			return ErrNotInFolder
+		}
+	}
+	return nil
+}
+
 func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan editPlan) (contracts.OperationOutput, error) {
 	ids, err := requestedIDs(call)
 	if err != nil {
@@ -167,24 +183,16 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	pl, err := a.placement()
+	layout, err := a.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if !pl.known(folder) {
+	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	for _, identifier := range ids {
-		message, err := lib.get(identifier)
-		if err != nil {
-			return contracts.OperationOutput{}, err
-		}
-		if a.exclusions.excludesMessage(message) {
-			return contracts.OperationOutput{}, ErrNoMessage
-		}
-		if !pl.in(message, folder) {
-			return contracts.OperationOutput{}, ErrNotInFolder
-		}
+	err = a.checkMembers(lib, layout, folder, ids)
+	if err != nil {
+		return contracts.OperationOutput{}, err
 	}
 	edit, err := plan(lib, call)
 	if err != nil {
@@ -195,10 +203,11 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 		return contracts.OperationOutput{}, err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	if err := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove}); err != nil {
+	err = client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
+	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	err = guardOf(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
+	err = a.guards.of(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -240,9 +249,9 @@ func folders(_ context.Context, mailbox *account, _ contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	pl, err := mailbox.placement()
+	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: folderCounts(messages, pl)}, nil
+	return contracts.OperationOutput{Data: folderCounts(messages, layout)}, nil
 }
