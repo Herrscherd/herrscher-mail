@@ -348,10 +348,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		}
 	}
 	for index := searchWindow; index < stored; index++ {
-		path := filepath.Join(root, messagesDir, fmt.Sprintf("m%04d.json", index))
-		if err = errors.Join(os.Remove(path), os.Mkdir(path, storeDirMode)); err != nil {
-			t.Fatal(err)
-		}
+		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
 	mailbox := account{root: root}
 	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
@@ -365,6 +362,85 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	request.terms = []string{"absent"}
 	if _, err = mailbox.search(context.Background(), lib, request, placement{}); err == nil {
 		t.Fatal("a search reading every message met no unreadable file, the test proves nothing")
+	}
+}
+
+func makeMessageUnreadable(t *testing.T, root, identifier string) {
+	t.Helper()
+	path := filepath.Join(root, messagesDir, identifier+".json")
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, storeDirMode)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func storeMessages(t *testing.T, messages ...Message) *library {
+	t.Helper()
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := range messages {
+		if err = lib.put(messages[index].bounded()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return lib
+}
+
+func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
+	lib := storeMessages(t,
+		Message{ID: "secret", From: "Dana <dana@secret.example>", Subject: "Budget", Date: syncWhen()},
+		Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
+	)
+	makeMessageUnreadable(t, lib.root, "secret")
+	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
+	excluding := account{root: lib.root, exclusions: exclusions{"secret.example"}}
+	matched, err := excluding.search(context.Background(), lib, request, placement{})
+	if err != nil {
+		t.Fatalf("an excluded message failed the search: %v", err)
+	}
+	if len(matched) != 1 || matched[0].ID != "visible" {
+		t.Fatalf("matched %d messages, want the visible one alone", len(matched))
+	}
+	open := account{root: lib.root}
+	if _, err = open.search(context.Background(), lib, request, placement{}); err == nil {
+		t.Fatal("a disk error on a message that is not excluded was hidden")
+	}
+}
+
+func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
+	const stored, firstSyllable, syllables = 2 * searchWindow, 0xAC00, 40
+	messages := make([]Message, 0, stored)
+	for index := range stored {
+		body := make([]rune, 0, syllables)
+		for offset := range syllables {
+			body = append(body, rune(firstSyllable+index*syllables+offset))
+		}
+		messages = append(messages, Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
+	}
+	lib := storeMessages(t, messages...)
+	folds := newFoldTable()
+	request := searchRequest{folds: folds, folder: folderAll, terms: []string{folds.text("ОТЧЕТ")}, limit: ListMessages}
+	matched, err := (&account{root: lib.root}).search(context.Background(), lib, request, placement{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matched) != request.limit+1 {
+		t.Fatalf("matched %d messages, want %d", len(matched), request.limit+1)
+	}
+}
+
+func TestMessagesOfTheSameDateKeepOneOrder(t *testing.T) {
+	const stored = 50
+	messages := make([]Message, 0, stored)
+	for index := range stored {
+		messages = append(messages, Message{ID: fmt.Sprintf("d%02d", index), Date: syncWhen()})
+	}
+	listed := storeMessages(t, messages...).list()
+	for index := range listed {
+		if want := messages[index].ID; listed[index].ID != want {
+			t.Fatalf("position %d holds %s, want %s", index, listed[index].ID, want)
+		}
 	}
 }
 

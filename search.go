@@ -345,7 +345,7 @@ func (a *account) examineAll(lib *library, readers []searchRequest, window []Mes
 	for reader := range readers {
 		group.Go(func() {
 			for index := reader; index < len(window); index += len(readers) {
-				outcomes[index] = a.examine(lib, &readers[reader], window[index].ID)
+				outcomes[index] = a.examine(lib, &readers[reader], window[index])
 			}
 		})
 	}
@@ -353,9 +353,9 @@ func (a *account) examineAll(lib *library, readers []searchRequest, window []Mes
 	return outcomes
 }
 
-func (a *account) examine(lib *library, request *searchRequest, identifier string) examined {
-	message, err := lib.load(identifier)
-	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) {
+func (a *account) examine(lib *library, request *searchRequest, entry Message) examined {
+	message, err := lib.load(entry.ID)
+	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.excludesMessage(entry)) {
 		return examined{}
 	}
 	if err != nil {

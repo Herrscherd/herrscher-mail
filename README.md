@@ -161,8 +161,9 @@ its first match in the body or the subject, and the output says when the results
 were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
-as if they were not stored. A stored message that cannot be read is skipped
-without failing the search.
+as if they were not stored. A stored message that is missing or malformed is
+skipped without failing the search. A disk error on any other message fails it,
+because its answer would be incomplete.
 
 ## Local storage
 
