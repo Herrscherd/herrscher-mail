@@ -265,10 +265,6 @@ func syncMailbox(client *http.Client, api string, backoff time.Duration) func(co
 		if err != nil {
 			return err
 		}
-		secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
-		if err != nil {
-			return err
-		}
-		return mailbox.sync(ctx, secret.Reveal())
+		return mailbox.sync(ctx)
 	}
 }

@@ -93,7 +93,7 @@ func (a *account) labelList() ([]Label, error) {
 	return lib.labels()
 }
 
-func (a *account) sync(ctx context.Context, token string) error {
+func (a *account) sync(ctx context.Context) error {
 	if _, err := os.Stat(a.root); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -103,20 +103,31 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	err = lib.prepare()
+	if err := lib.prepare(); err != nil {
+		return err
+	}
+	guard := guardOf(a.root)
+	started := guard.now()
+	passErr := a.pass(ctx, lib)
+	return errors.Join(passErr, a.tidy(lib, guard.now() != started))
+}
+
+func (a *account) pass(ctx context.Context, lib *library) error {
+	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	pass, err := newGmailSync(lib, a.exclusions, client)
+	gmailPass, err := newGmailSync(lib, a.exclusions, client)
 	if err != nil {
-		return errors.Join(err, lib.flush())
+		return err
 	}
-	guard := guardOf(a.root)
-	started := guard.now()
-	passErr := pass.run(ctx)
+	return gmailPass.run(ctx)
+}
+
+func (a *account) tidy(lib *library, changedByOperator bool) error {
 	localErr := errors.Join(lib.dropWhere(a.exclusions.excludesMessage), lib.evict(maxStoredMessages))
-	return errors.Join(passErr, localErr, a.closePass(lib, guard.now() != started))
+	return errors.Join(localErr, a.closePass(lib, changedByOperator))
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {
