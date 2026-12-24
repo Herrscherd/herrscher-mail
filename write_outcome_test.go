@@ -136,3 +136,120 @@ func TestAWriteWithoutAnAccessTokenIsReportedAsUnsent(t *testing.T) {
 		t.Errorf("%d remote writes sent without a token", got)
 	}
 }
+
+func answeringWrites(t *testing.T, budget *requestBudget, handler http.HandlerFunc) gmailClient {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond, budget: budget}
+}
+
+func TestAWriteSpendsItsBudgetOnEveryAttempt(t *testing.T) {
+	var hits atomic.Int32
+	client := answeringWrites(t, &requestBudget{left: 2}, func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	err := client.batchModify(context.Background(), modifyRequest{IDs: []string{"0a1"}})
+	if hits.Load() != 2 {
+		t.Errorf("a write with two requests left sent %d", hits.Load())
+	}
+	if !isBudgetSpent(err) || !isServerError(err) {
+		t.Errorf("the write = %v, want the spent budget and the last answer", err)
+	}
+	if definitelyNotApplied(err) {
+		t.Errorf("a budget spent after a 503 is reported as definitely not applied: %v", err)
+	}
+}
+
+func TestAWriteThatNeverConnectsIsUnsent(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	client := gmailClient{base: server.URL, http: &http.Client{}, token: "token", backoff: time.Millisecond}
+	server.Close()
+	err := client.batchModify(context.Background(), modifyRequest{IDs: []string{"0a1"}})
+	if !errors.Is(err, ErrUnreachable) || !errors.Is(err, contracts.ErrConnectorUnsent) || !definitelyNotApplied(err) {
+		t.Errorf("a write that never connected = %v, want ErrUnreachable and ErrConnectorUnsent", err)
+	}
+}
+
+type unreachableOnce struct {
+	attempts *atomic.Int32
+}
+
+func (u unreachableOnce) RoundTrip(request *http.Request) (*http.Response, error) {
+	if u.attempts.Add(1) == 1 {
+		return nil, errInjected
+	}
+	return &http.Response{StatusCode: http.StatusNoContent, Header: make(http.Header), Body: http.NoBody, Request: request}, nil
+}
+
+func TestAWriteThatNeverConnectedIsTriedAgain(t *testing.T) {
+	var attempts atomic.Int32
+	client := gmailClient{base: "http://gmail.invalid", http: &http.Client{Transport: unreachableOnce{attempts: &attempts}}, token: "token", backoff: time.Millisecond}
+	if err := client.write(context.Background(), pathBatchModify, modifyRequest{IDs: []string{"0a1"}}, false); err != nil {
+		t.Errorf("a write that connects at its second attempt = %v, want success", err)
+	}
+	if attempts.Load() != 2 {
+		t.Errorf("the write made %d attempts, want 2", attempts.Load())
+	}
+}
+
+func TestAWriteCutThenRefusedAConnectionStaysUnknown(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := server.Listener.Close(); err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(server.Close)
+	client := gmailClient{base: server.URL, http: &http.Client{}, token: "token", backoff: time.Millisecond}
+	err := client.batchModify(context.Background(), modifyRequest{IDs: []string{"0a1"}})
+	if !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("the write = %v, want its last attempt to find no server", err)
+	}
+	if errors.Is(err, contracts.ErrConnectorUnsent) || definitelyNotApplied(err) {
+		t.Errorf("a write answered 502 before losing the server is reported as unsent: %v", err)
+	}
+}
+
+type limitedThenCancelled struct {
+	cancel context.CancelFunc
+}
+
+func (l limitedThenCancelled) RoundTrip(request *http.Request) (*http.Response, error) {
+	l.cancel()
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: make(http.Header), Body: http.NoBody, Request: request}, nil
+}
+
+func TestAWriteCancelledAfterARateLimitIsNotApplied(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := gmailClient{base: "http://gmail.invalid", http: &http.Client{Transport: limitedThenCancelled{cancel: cancel}}, token: "token", backoff: time.Hour}
+	err := client.batchModify(ctx, modifyRequest{IDs: []string{"0a1"}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("the cancelled write = %v, want context.Canceled", err)
+	}
+	if !definitelyNotApplied(err) {
+		t.Errorf("a write refused for its rate then cancelled is reported as possibly applied: %v", err)
+	}
+}
+
+func TestAWriteNeverFollowsARedirect(t *testing.T) {
+	var followed atomic.Int32
+	client := answeringWrites(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, pathBatchModify) {
+			followed.Add(1)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	})
+	err := client.batchModify(context.Background(), modifyRequest{IDs: []string{"0a1"}})
+	if err == nil || followed.Load() != 0 {
+		t.Fatalf("a redirected write gave %v after following %d redirects, want an error and none followed", err, followed.Load())
+	}
+	if definitelyNotApplied(err) {
+		t.Errorf("a redirected write is reported as definitely not applied: %v", err)
+	}
+}
