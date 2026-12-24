@@ -144,8 +144,8 @@ Drafts and sending are still unavailable.
 The `search` operation looks through the synced messages on this machine and
 makes no network call. Its words must all appear in the subject, the addresses,
 the body or an attachment name. A word matches anywhere, even inside a longer
-one: `port` finds `rapport`. Case, accents and the combining marks of every
-script are ignored, in quoted expressions too: the quotes keep the words
+one: `port` finds `rapport`. Case, accents and the nonspacing combining marks of
+every script are ignored, in quoted expressions too: the quotes keep the words
 together and in order. A query holds at most 256 bytes and 8 words, and an
 unclosed quote is refused, as is a search with neither a word nor a filter.
 
@@ -162,8 +162,12 @@ were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
 as if they were not stored. A stored message that is missing or malformed is
-skipped without failing the search. A disk error on any other message fails it,
-because its answer would be incomplete.
+skipped without failing the search. A disk error on any other message it reads
+fails it, because its answer would be incomplete.
+
+One case is different: when the index must be rebuilt, the store reads every
+message before it can tell which ones are excluded. A disk error on any of them,
+excluded ones included, then fails the operation and names the message.
 
 ## Local storage
 
@@ -177,7 +181,7 @@ The library keeps at most 5000 unstarred messages. The oldest unstarred messages
 are evicted first. Starred messages are never evicted, so a library with many
 starred messages can hold more than 5000 messages.
 
-A message file that cannot be read is hidden from the listings and reading it
+A malformed message file is hidden from the listings and reading it
 returns an error that names the message. The next sync downloads it again. A
 labels file that cannot be read is treated as absent and written again by the
 next pass, and no byte of it appears in an error.
