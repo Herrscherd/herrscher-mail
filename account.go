@@ -96,17 +96,21 @@ func (a *account) sync(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
+	guard := a.guards.of(a.root)
+	departErr := a.departDue(ctx, draftStore(a.root), guard)
+	if !guard.remoteDue(time.Now()) {
+		return departErr
+	}
 	lib, err := openLibrary(a.root)
 	if err != nil {
-		return err
+		return errors.Join(departErr, err)
 	}
 	if err := lib.prepare(); err != nil {
-		return err
+		return errors.Join(departErr, err)
 	}
-	guard := a.guards.of(a.root)
 	started := guard.now()
 	passErr := a.pass(ctx, lib)
-	return errors.Join(passErr, a.tidy(guard, lib, started))
+	return errors.Join(departErr, passErr, a.tidy(guard, lib, started))
 }
 
 func (a *account) pass(ctx context.Context, lib *library) error {

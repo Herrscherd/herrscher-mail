@@ -8,9 +8,12 @@ import (
 	"time"
 )
 
-func TestTheMailboxIsSyncedEveryFiveMinutes(t *testing.T) {
-	if got := testConnector("", nil).SyncEvery(); got != 5*time.Minute {
-		t.Fatalf("SyncEvery = %v, want 5m", got)
+func TestDeparturesAreCheckedEveryFiveSecondsAndTheMailboxEveryFiveMinutes(t *testing.T) {
+	if got := testConnector("", nil).SyncEvery(); got != 5*time.Second {
+		t.Fatalf("SyncEvery = %v, want 5s", got)
+	}
+	if remoteInterval != 5*time.Minute {
+		t.Fatalf("remoteInterval = %v, want 5m", remoteInterval)
 	}
 }
 

@@ -1,0 +1,204 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+var errBuildMessage = errors.New("the stored message cannot be built")
+
+func (a *account) departDue(ctx context.Context, store *library, guard *mailboxGuard) error {
+	ids, names, err := store.recordIDs()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, name := range names {
+		errs = append(errs, a.raise(guard, store, unreadableNotice(name)))
+	}
+	for _, identifier := range ids {
+		errs = append(errs, a.departOne(ctx, store, guard, identifier))
+	}
+	return errors.Join(errs...)
+}
+
+func (a *account) departOne(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
+	record, err := store.loadRecord(identifier)
+	if errors.Is(err, ErrUnreadableOutbox) {
+		return a.raise(guard, store, unreadableNotice(identifier))
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	switch record.State {
+	case outboxQueued:
+		if now.Before(record.Departs) {
+			return nil
+		}
+		return a.depart(ctx, store, guard, identifier)
+	case outboxSending:
+		return a.settleStale(store, guard, identifier)
+	case outboxSent:
+		if now.Sub(record.Updated) > sentKeepFor {
+			return a.forget(store, guard, identifier)
+		}
+	}
+	return nil
+}
+
+func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
+	token, err := a.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	record, claimed, err := a.claim(store, guard, identifier, time.Now())
+	if err != nil || !claimed {
+		return err
+	}
+	defer guard.release(identifier)
+	raw, err := a.outgoingBytes(store, record, time.Now())
+	if err != nil {
+		return a.settle(store, guard, record, err)
+	}
+	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
+	sendErr := guard.writeRemote(ctx, func() error {
+		return client.sendMessage(ctx, raw)
+	})
+	return a.settle(store, guard, record, sendErr)
+}
+
+func (a *account) claim(store *library, guard *mailboxGuard, identifier string, now time.Time) (outboxRecord, bool, error) {
+	var record outboxRecord
+	claimed := false
+	err := guard.mutate([]string{identifier}, func() error {
+		current, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.State != outboxQueued || now.Before(current.Departs) || guard.inFlight[identifier] {
+			return nil
+		}
+		if current.Draft.excludedBy(a.exclusions) {
+			return a.block(store, guard, current)
+		}
+		if now.Sub(current.Departs) > lateAfter {
+			return a.returnToDraft(store, guard, current, lateNotice(current.ID))
+		}
+		current.State = outboxSending
+		current.Updated = now.UTC()
+		if err := store.saveRecord(current); err != nil {
+			return err
+		}
+		guard.inFlight[identifier] = true
+		record = current
+		claimed = true
+		return nil
+	})
+	return record, claimed, err
+}
+
+func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecord, sendErr error) error {
+	return guard.mutate([]string{record.ID}, func() error {
+		now := time.Now().UTC()
+		switch {
+		case sendErr == nil:
+			record.State = outboxSent
+			record.Updated = now
+			record.Draft = Draft{}
+			if err := store.saveRecord(record); err != nil {
+				return err
+			}
+			return store.removeTree(filepath.Join(store.root, draftFilesDir(record.ID)))
+		case errors.Is(sendErr, errSendRefused), errors.Is(sendErr, errBuildMessage):
+			return a.returnToDraft(store, guard, record, refusedNotice(record.ID))
+		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
+			record.State = outboxQueued
+			record.Updated = now
+			return store.saveRecord(record)
+		default:
+			record.State = outboxUncertain
+			record.Updated = now
+			if err := store.saveRecord(record); err != nil {
+				return err
+			}
+			return a.raise(guard, store, uncertainNotice(record.ID))
+		}
+	})
+}
+
+func (a *account) settleStale(store *library, guard *mailboxGuard, identifier string) error {
+	return guard.mutate([]string{identifier}, func() error {
+		current, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.State != outboxSending || guard.inFlight[identifier] {
+			return nil
+		}
+		current.State = outboxUncertain
+		current.Updated = time.Now().UTC()
+		if err := store.saveRecord(current); err != nil {
+			return err
+		}
+		return a.raise(guard, store, uncertainNotice(identifier))
+	})
+}
+
+func (a *account) block(store *library, guard *mailboxGuard, record outboxRecord) error {
+	record.State = outboxBlocked
+	record.Updated = time.Now().UTC()
+	if err := store.saveRecord(record); err != nil {
+		return err
+	}
+	return a.raise(guard, store, blockedNotice(record.ID))
+}
+
+func (a *account) returnToDraft(store *library, guard *mailboxGuard, record outboxRecord, notice noticeEntry) error {
+	if err := store.saveDraft(record.Draft); err != nil {
+		return err
+	}
+	if err := store.removeRecord(record.ID); err != nil {
+		return err
+	}
+	return a.raise(guard, store, notice)
+}
+
+func (a *account) forget(store *library, guard *mailboxGuard, identifier string) error {
+	return guard.mutate([]string{identifier}, func() error {
+		return store.removeRecord(identifier)
+	})
+}
+
+func (a *account) raise(guard *mailboxGuard, store *library, notice noticeEntry) error {
+	guard.noticeMu.Lock()
+	defer guard.noticeMu.Unlock()
+	return store.raiseNotice(notice)
+}
+
+func (a *account) outgoingBytes(store *library, record outboxRecord, at time.Time) ([]byte, error) {
+	attachments := make([]attachmentBody, 0, len(record.Draft.Attachments))
+	for _, item := range record.Draft.Attachments {
+		data, err := os.ReadFile(filepath.Join(store.root, draftFilesDir(record.ID), item.File))
+		if err != nil {
+			return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		}
+		attachments = append(attachments, attachmentBody{Name: item.Name, Data: data})
+	}
+	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, at, true)
+	if err != nil {
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+	}
+	return message.Data, nil
+}

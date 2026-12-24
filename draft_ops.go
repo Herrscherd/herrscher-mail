@@ -454,9 +454,19 @@ func (a *account) discardDraft(identifier string) error {
 	}
 	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		store := draftStore(a.root)
+		if queued, err := store.hasRecord(identifier); err != nil || queued {
+			return errors.Join(err, inOutbox(queued))
+		}
 		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
 			return err
 		}
 		return store.discardDraft(identifier)
 	})
+}
+
+func inOutbox(queued bool) error {
+	if queued {
+		return ErrInOutbox
+	}
+	return nil
 }

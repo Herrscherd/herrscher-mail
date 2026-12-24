@@ -4,15 +4,23 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
+
+const remoteInterval = 5 * time.Minute
+
+var remoteEvery = remoteInterval
 
 type mailboxGuard struct {
 	writer    chan struct{}
 	mu        sync.Mutex
 	sequence  uint64
 	lastWrite map[string]uint64
+	inFlight  map[string]bool
+	noticeMu  sync.Mutex
+	remoteAt  time.Time
 }
 
 type guardTable struct {
@@ -29,7 +37,7 @@ func (t *guardTable) of(root string) *mailboxGuard {
 	defer t.mu.Unlock()
 	guard, found := t.guards[root]
 	if !found {
-		guard = &mailboxGuard{writer: make(chan struct{}, 1), lastWrite: make(map[string]uint64)}
+		guard = &mailboxGuard{writer: make(chan struct{}, 1), lastWrite: make(map[string]uint64), inFlight: make(map[string]bool)}
 		t.guards[root] = guard
 	}
 	return guard
@@ -74,6 +82,22 @@ func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() e
 		return false, nil
 	}
 	return true, apply()
+}
+
+func (g *mailboxGuard) release(identifier string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.inFlight, identifier)
+}
+
+func (g *mailboxGuard) remoteDue(now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if now.Before(g.remoteAt) {
+		return false
+	}
+	g.remoteAt = now.Add(remoteEvery)
+	return true
 }
 
 func (g *mailboxGuard) record(identifiers []string) {

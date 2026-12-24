@@ -40,11 +40,6 @@
     "other": "envoyer un message depuis une boîte (pas encore disponible)"
   },
   {
-    "id": "mail.error.unavailable",
-    "description": "Erreur d'une demande d'envoi, refusée pour l'instant",
-    "other": "pas encore disponible : aucun message n'a été envoyé"
-  },
-  {
     "id": "mail.param.folder",
     "description": "Aide du paramètre dossier des écritures mail",
     "other": "le dossier où se trouve le message"
@@ -593,5 +588,95 @@
     "id": "mail.error.empty_search",
     "description": "Refusal of a search with neither a word nor a filter",
     "other": "une recherche a besoin d'un mot ou d'un filtre"
+  },
+  {
+    "id": "mail.op.schedule",
+    "description": "Aide de l'opération mail schedule",
+    "other": "envoyer un brouillon à un instant donné, avec 10 secondes pour l'annuler"
+  },
+  {
+    "id": "mail.op.cancel",
+    "description": "Aide de l'opération mail cancel",
+    "other": "annuler un envoi en attente, dans ses 10 secondes ou avant son instant"
+  },
+  {
+    "id": "mail.op.outbox",
+    "description": "Aide de l'opération mail outbox",
+    "other": "lister les messages en attente, en envoi et incertains"
+  },
+  {
+    "id": "mail.param.accept",
+    "description": "Aide du paramètre accept",
+    "other": "codes des alertes de contrôle acceptées, séparées par des virgules, tels que send les indique"
+  },
+  {
+    "id": "mail.param.schedule_until",
+    "description": "Aide du paramètre until de schedule",
+    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.alerts_pending",
+    "description": "Erreur d'un envoi refusé pour des alertes de contrôle non acceptées",
+    "other": "le brouillon lève des alertes de contrôle non acceptées : {{.codes}} ; rien n'a été envoyé"
+  },
+  {
+    "id": "mail.error.already_queued",
+    "description": "Erreur d'un brouillon déjà en attente d'envoi",
+    "other": "ce brouillon est déjà en attente d'envoi"
+  },
+  {
+    "id": "mail.error.no_outgoing",
+    "description": "Erreur d'un identifiant d'envoi inconnu",
+    "other": "aucun message en attente ne porte cet identifiant"
+  },
+  {
+    "id": "mail.error.cancel_too_late",
+    "description": "Erreur d'une annulation après le départ du message",
+    "other": "le message part ou est parti, il ne peut plus être annulé"
+  },
+  {
+    "id": "mail.error.schedule_not_future",
+    "description": "Erreur d'un instant programmé passé",
+    "other": "l'instant programmé n'est pas dans le futur"
+  },
+  {
+    "id": "mail.error.in_outbox",
+    "description": "Erreur de suppression d'un brouillon en attente",
+    "other": "ce brouillon est en attente d'envoi : annulez-le d'abord"
+  },
+  {
+    "id": "mail.error.draft_changed",
+    "description": "Erreur d'un brouillon modifié pendant la mise en attente",
+    "other": "le brouillon a changé pendant sa mise en attente : rien n'a été mis en attente"
+  },
+  {
+    "id": "mail.error.unreadable_outbox",
+    "description": "Erreur d'un fichier de l'envoi illisible",
+    "other": "un fichier de l'envoi est illisible : il a été laissé intact"
+  },
+  {
+    "id": "mail.notice.late",
+    "description": "Avis à l'opérateur d'un message programmé échu depuis plus d'une heure",
+    "other": "le message programmé {{.id}} devait partir il y a plus d'une heure : il est revenu aux brouillons et n'a pas été envoyé"
+  },
+  {
+    "id": "mail.notice.refused",
+    "description": "Avis à l'opérateur d'un message refusé par le serveur",
+    "other": "le message {{.id}} a été refusé par le serveur : il est revenu aux brouillons"
+  },
+  {
+    "id": "mail.notice.uncertain",
+    "description": "Avis à l'opérateur d'un message dont le départ est incertain",
+    "other": "le message {{.id}} est peut-être parti : il n'a pas été renvoyé, vérifiez le dossier des envois"
+  },
+  {
+    "id": "mail.notice.blocked",
+    "description": "Avis à l'opérateur d'un message bloqué par un domaine exclu",
+    "other": "le message {{.id}} nomme un domaine exclu : il n'est pas parti"
+  },
+  {
+    "id": "mail.notice.unreadable",
+    "description": "Avis à l'opérateur d'un fichier de l'envoi illisible",
+    "other": "le fichier d'envoi {{.id}} est illisible : il a été laissé intact"
   }
 ]

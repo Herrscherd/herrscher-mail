@@ -42,6 +42,14 @@ const (
 	keyBadSnoozeDate     = "mail.error.bad_snooze_date"
 	keySnoozeNotFuture   = "mail.error.snooze_not_future"
 	keySnoozesUnreadable = "mail.error.snoozes_unreadable"
+	keyAlertsPending     = "mail.error.alerts_pending"
+	keyAlreadyQueued     = "mail.error.already_queued"
+	keyNoOutgoing        = "mail.error.no_outgoing"
+	keyCancelTooLate     = "mail.error.cancel_too_late"
+	keyScheduleNotFuture = "mail.error.schedule_not_future"
+	keyInOutbox          = "mail.error.in_outbox"
+	keyDraftChanged      = "mail.error.draft_changed"
+	keyUnreadableOutbox  = "mail.error.unreadable_outbox"
 	keyNoDraft           = "mail.error.no_draft"
 	keyUnreadableDraft   = "mail.error.unreadable_draft"
 	keyBadAddress        = "mail.error.bad_address"
@@ -117,6 +125,20 @@ var (
 	ErrBadAttachmentName = &messageError{text: "an attachment name is a plain file name, without a path or a leading dot", key: keyBadAttachName}
 	// ErrNoAttachment reports an attachment the draft does not hold.
 	ErrNoAttachment = &messageError{text: "no such attachment in this draft", key: keyNoAttachment}
+	// ErrNoOutgoing reports a message that is not waiting in the outbox.
+	ErrNoOutgoing = &messageError{text: "no such message waiting to be sent", key: keyNoOutgoing}
+	// ErrAlreadyQueued reports a draft that is already waiting in the outbox.
+	ErrAlreadyQueued = &messageError{text: "this draft is already waiting to be sent", key: keyAlreadyQueued}
+	// ErrCancelTooLate reports a cancel after the message left the window in which it can be held back.
+	ErrCancelTooLate = &messageError{text: "the message has left or is leaving: it can no longer be cancelled", key: keyCancelTooLate}
+	// ErrScheduleNotFuture reports a scheduled departure that is not after now.
+	ErrScheduleNotFuture = &messageError{text: "the scheduled departure is not in the future", key: keyScheduleNotFuture}
+	// ErrUnreadableOutbox reports a stored outgoing message that cannot be read: it is kept as it is.
+	ErrUnreadableOutbox = &messageError{text: "the stored outgoing message cannot be read: it is kept as it is", key: keyUnreadableOutbox}
+	// ErrDraftChanged reports a draft edited while its alerts were being checked: nothing was queued.
+	ErrDraftChanged = &messageError{text: "the draft changed while it was being checked: check it again", key: keyDraftChanged}
+	// ErrInOutbox reports a discard of a draft already waiting to be sent: it is cancelled instead.
+	ErrInOutbox = &messageError{text: "this draft is waiting to be sent: cancel it instead", key: keyInOutbox}
 	// ErrExcludedAddress reports a draft whose own addresses fall under an excluded domain: it is refused, as if absent.
 	ErrExcludedAddress = &messageError{text: "an address of the draft is under an excluded domain", key: keyExcludedAddress}
 )

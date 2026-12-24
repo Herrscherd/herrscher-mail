@@ -1,0 +1,315 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	outboxDir        = "outbox"
+	departDelay      = 10 * time.Second
+	lateAfter        = time.Hour
+	sentKeepFor      = 24 * time.Hour
+	outboxQueued     = "queued"
+	outboxSending    = "sending"
+	outboxSent       = "sent"
+	outboxUncertain  = "uncertain"
+	outboxBlocked    = "blocked"
+	outboxUnreadable = "unreadable"
+)
+
+type outboxRecord struct {
+	ID        string    `json:"id"`
+	State     string    `json:"state"`
+	Departs   time.Time `json:"departs"`
+	MessageID string    `json:"message_id"`
+	Draft     Draft     `json:"draft"`
+	Updated   time.Time `json:"updated"`
+}
+
+type outboxEntry struct {
+	ID      string    `json:"id"`
+	State   string    `json:"state"`
+	Departs time.Time `json:"departs,omitzero"`
+	Subject string    `json:"subject,omitempty"`
+}
+
+type outboxListing struct {
+	Entries []outboxEntry `json:"entries"`
+}
+
+func outboxFile(identifier string) string {
+	return filepath.Join(outboxDir, identifier+".json")
+}
+
+func (l *library) hasRecord(identifier string) (bool, error) {
+	_, err := os.Stat(filepath.Join(l.root, outboxFile(identifier)))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (l *library) loadRecord(identifier string) (outboxRecord, error) {
+	var record outboxRecord
+	if !validMessageID(identifier) {
+		return record, ErrNoOutgoing
+	}
+	found, err := l.readJSON(outboxFile(identifier), &record)
+	if errors.Is(err, errCorrupt) {
+		return record, ErrUnreadableOutbox
+	}
+	if err != nil {
+		return record, err
+	}
+	if !found {
+		return record, ErrNoOutgoing
+	}
+	return record, nil
+}
+
+func (l *library) saveRecord(record outboxRecord) error {
+	if err := os.MkdirAll(filepath.Join(l.root, outboxDir), storeDirMode); err != nil {
+		return err
+	}
+	return l.writeJSON(outboxFile(record.ID), record)
+}
+
+func (l *library) removeRecord(identifier string) error {
+	return l.removeFile(outboxFile(identifier))
+}
+
+func (l *library) recordIDs() ([]string, []string, error) {
+	entries, err := os.ReadDir(filepath.Join(l.root, outboxDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var ids, names []string
+	for _, entry := range entries {
+		identifier, isRecord := stripJSON(entry.Name())
+		if !isRecord {
+			continue
+		}
+		if validMessageID(identifier) {
+			ids = append(ids, identifier)
+		} else {
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(ids)
+	return ids, names, nil
+}
+
+func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
+	if err := requireDraftsFolder(call); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	identifier, _ := call.Value(paramID)
+	if !validMessageID(identifier) {
+		return contracts.OperationOutput{}, unsent(ErrNoDraft)
+	}
+	store := draftStore(a.root)
+	draft, err := a.visibleDraft(store, identifier)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	if probe != nil {
+		accepted, err := acceptedAlerts(call)
+		if err != nil {
+			return contracts.OperationOutput{}, unsent(err)
+		}
+		own, err := a.ownAddress()
+		if err != nil {
+			return contracts.OperationOutput{}, unsent(err)
+		}
+		if pending := unaccepted(draftAlerts(ctx, *probe, draft, own), accepted); len(pending) > 0 {
+			return contracts.OperationOutput{}, unsent(alertsPendingError{codes: pending})
+		}
+	}
+	messageID, err := newMessageID(draft.From)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	var record outboxRecord
+	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		if queued, err := store.hasRecord(identifier); err != nil || queued {
+			return errors.Join(err, ifQueued(queued))
+		}
+		current, err := a.visibleDraft(store, identifier)
+		if err != nil {
+			return err
+		}
+		if !current.Updated.Equal(draft.Updated) {
+			return ErrDraftChanged
+		}
+		record = outboxRecord{ID: identifier, State: outboxQueued, Departs: departs, MessageID: messageID, Draft: current, Updated: time.Now().UTC()}
+		if err := store.saveRecord(record); err != nil {
+			return err
+		}
+		return store.removeFile(draftFile(identifier))
+	})
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
+}
+
+func ifQueued(queued bool) error {
+	if queued {
+		return ErrAlreadyQueued
+	}
+	return nil
+}
+
+func outboxEntryOf(record outboxRecord) outboxEntry {
+	entry := outboxEntry{ID: record.ID, State: record.State, Departs: record.Departs}
+	if record.State != outboxBlocked && record.Draft.Subject != "" {
+		entry.Subject = record.Draft.Subject
+	}
+	return entry
+}
+
+func (a *account) cancelOutgoing(identifier string) error {
+	if !validMessageID(identifier) {
+		return ErrNoOutgoing
+	}
+	store := draftStore(a.root)
+	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		record, err := store.loadRecord(identifier)
+		if err != nil {
+			return err
+		}
+		switch {
+		case record.State == outboxQueued && time.Now().Before(record.Departs):
+			if err := store.saveDraft(record.Draft); err != nil {
+				return err
+			}
+			return store.removeRecord(identifier)
+		case record.State == outboxBlocked:
+			if err := store.discardDraft(identifier); err != nil {
+				return err
+			}
+			return store.removeRecord(identifier)
+		default:
+			return ErrCancelTooLate
+		}
+	})
+}
+
+func (a *account) outboxEntries() ([]outboxEntry, error) {
+	store := draftStore(a.root)
+	ids, names, err := store.recordIDs()
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]outboxEntry, 0, len(ids)+len(names))
+	for _, identifier := range ids {
+		record, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrUnreadableOutbox) {
+			entries = append(entries, outboxEntry{ID: identifier, State: outboxUnreadable})
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if record.Draft.excludedBy(a.exclusions) {
+			entries = append(entries, outboxEntry{ID: identifier, State: record.State})
+			continue
+		}
+		entries = append(entries, outboxEntryOf(record))
+	}
+	for _, name := range names {
+		entries = append(entries, outboxEntry{ID: strings.TrimSuffix(name, ".json"), State: outboxUnreadable})
+	}
+	return entries, nil
+}
+
+func send(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		return mailbox.queue(ctx, &probe, call, time.Now().Add(departDelay))
+	}
+}
+
+func schedule(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	raw, _ := call.Value(paramUntil)
+	at, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(ErrBadSnoozeDate)
+	}
+	if !at.After(time.Now()) {
+		return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
+	}
+	return mailbox.queue(ctx, nil, call, at)
+}
+
+func cancel(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	identifier, _ := call.Value(paramID)
+	if err := mailbox.cancelOutgoing(identifier); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+}
+
+func outbox(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	entries, err := mailbox.outboxEntries()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: outboxListing{Entries: entries}}, nil
+}
+
+func acceptedAlerts(call contracts.OperationCall) ([]string, error) {
+	raw, given := call.Value(paramAccept)
+	if !given || raw == "" {
+		return nil, nil
+	}
+	var accepted []string
+	for _, code := range strings.Split(raw, ",") {
+		code = strings.TrimSpace(code)
+		if !slices.Contains(knownAlertCodes(), code) {
+			return nil, ErrBadChoice
+		}
+		accepted = append(accepted, code)
+	}
+	return accepted, nil
+}
+
+func unaccepted(alerts []alert, accepted []string) []string {
+	var pending []string
+	for _, item := range alerts {
+		if !slices.Contains(accepted, item.Code) && !slices.Contains(pending, item.Code) {
+			pending = append(pending, item.Code)
+		}
+	}
+	return pending
+}
+
+func knownAlertCodes() []string {
+	return []string{alertNoRecipient, alertEmptySubject, alertAttachmentMissing, alertExternalRecipient, alertPrivateRepository, alertUnverifiedRepo, alertOwnUnknown}
+}
+
+type alertsPendingError struct {
+	codes []string
+}
+
+func (e alertsPendingError) Error() string {
+	return "the draft raises alerts not accepted: " + strings.Join(e.codes, ", ")
+}
+
+func (e alertsPendingError) MessageKey() string {
+	return keyAlertsPending
+}
+
+func (e alertsPendingError) MessageParams() map[string]any {
+	return map[string]any{"codes": strings.Join(e.codes, ", ")}
+}

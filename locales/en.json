@@ -40,11 +40,6 @@
     "other": "send a message from a mailbox (not available yet)"
   },
   {
-    "id": "mail.error.unavailable",
-    "description": "Error of a send request, refused for now",
-    "other": "not available yet: no message was sent"
-  },
-  {
     "id": "mail.param.folder",
     "description": "Help of the parameter folder of the mail writes",
     "other": "the folder the message is in"
@@ -593,5 +588,95 @@
     "id": "mail.error.empty_search",
     "description": "Refusal of a search with neither a word nor a filter",
     "other": "a search needs a word or a filter"
+  },
+  {
+    "id": "mail.op.schedule",
+    "description": "Help of the operation mail schedule",
+    "other": "send a draft at a given instant, with a 10-second window to cancel"
+  },
+  {
+    "id": "mail.op.cancel",
+    "description": "Help of the operation mail cancel",
+    "other": "cancel a queued send, inside its 10-second window or before its instant"
+  },
+  {
+    "id": "mail.op.outbox",
+    "description": "Help of the operation mail outbox",
+    "other": "list the queued, sending and uncertain messages"
+  },
+  {
+    "id": "mail.param.accept",
+    "description": "Help of the parameter accept",
+    "other": "codes of the check alerts accepted, separated by commas, as send reports them"
+  },
+  {
+    "id": "mail.param.schedule_until",
+    "description": "Help of the parameter until of schedule",
+    "other": "RFC 3339 instant in the future, such as 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.alerts_pending",
+    "description": "Error of a send refused for check alerts not accepted",
+    "other": "the draft raises check alerts not accepted: {{.codes}}; nothing was sent"
+  },
+  {
+    "id": "mail.error.already_queued",
+    "description": "Error of a draft already queued for sending",
+    "other": "this draft is already queued for sending"
+  },
+  {
+    "id": "mail.error.no_outgoing",
+    "description": "Error of an outbox identifier that is unknown",
+    "other": "no queued message has this identifier"
+  },
+  {
+    "id": "mail.error.cancel_too_late",
+    "description": "Error of a cancel after the message left",
+    "other": "the message is leaving or has left, it can no longer be cancelled"
+  },
+  {
+    "id": "mail.error.schedule_not_future",
+    "description": "Error of a scheduled instant in the past",
+    "other": "the scheduled instant is not in the future"
+  },
+  {
+    "id": "mail.error.in_outbox",
+    "description": "Error of a discard of a draft that is queued",
+    "other": "this draft is queued for sending: cancel it first"
+  },
+  {
+    "id": "mail.error.draft_changed",
+    "description": "Error of a draft changed while it was queued",
+    "other": "the draft changed while it was being queued: nothing was queued"
+  },
+  {
+    "id": "mail.error.unreadable_outbox",
+    "description": "Error of an outbox file that cannot be read",
+    "other": "an outbox file cannot be read: it was left intact"
+  },
+  {
+    "id": "mail.notice.late",
+    "description": "Operator notice of a scheduled message due more than an hour ago",
+    "other": "the scheduled message {{.id}} was due more than an hour ago: it returned to drafts and was not sent"
+  },
+  {
+    "id": "mail.notice.refused",
+    "description": "Operator notice of a message refused by the server",
+    "other": "the message {{.id}} was refused by the server: it returned to drafts"
+  },
+  {
+    "id": "mail.notice.uncertain",
+    "description": "Operator notice of a message whose departure is uncertain",
+    "other": "the message {{.id}} may or may not have left: it was not sent again, check the sent folder"
+  },
+  {
+    "id": "mail.notice.blocked",
+    "description": "Operator notice of a message blocked by an excluded domain",
+    "other": "the message {{.id}} names an excluded domain: it did not leave"
+  },
+  {
+    "id": "mail.notice.unreadable",
+    "description": "Operator notice of an outbox file that cannot be read",
+    "other": "the outbox file {{.id}} cannot be read: it was left intact"
   }
 ]

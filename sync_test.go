@@ -54,6 +54,8 @@ type fakeGmail struct {
 	failMode      failure
 	modifyRefused bool
 	modifyFailing int
+	sends         [][]byte
+	sendMode      string
 }
 
 type failure struct {
@@ -161,6 +163,10 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.paths = append(f.paths, r.URL.Path)
 	if r.Header.Get("Authorization") != "Bearer "+f.token {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, pathMessageSend) {
+		f.serveSend(w, r)
 		return
 	}
 	if f.refusing() {
