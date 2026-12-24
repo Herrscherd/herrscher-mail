@@ -37,12 +37,7 @@
   {
     "id": "mail.op.send",
     "description": "Aide de l'opération mail send",
-    "other": "envoyer un message depuis une boîte (pas encore disponible)"
-  },
-  {
-    "id": "mail.error.unavailable",
-    "description": "Erreur d'une demande d'envoi, refusée pour l'instant",
-    "other": "pas encore disponible : aucun message n'a été envoyé"
+    "other": "envoyer un brouillon maintenant, avec 10 secondes pour l'annuler"
   },
   {
     "id": "mail.param.folder",
@@ -257,7 +252,7 @@
   {
     "id": "mail.param.until",
     "description": "Aide du paramètre until",
-    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z"
+    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z ; le message part 10 secondes après"
   },
   {
     "id": "mail.error.unknown_folder",
@@ -593,5 +588,170 @@
     "id": "mail.error.empty_search",
     "description": "Refusal of a search with neither a word nor a filter",
     "other": "une recherche a besoin d'un mot ou d'un filtre"
+  },
+  {
+    "id": "mail.op.schedule",
+    "description": "Aide de l'opération mail schedule",
+    "other": "envoyer un brouillon 10 secondes après un instant donné, annulable jusque-là"
+  },
+  {
+    "id": "mail.op.cancel",
+    "description": "Aide de l'opération mail cancel",
+    "other": "annuler un envoi en attente avant son départ"
+  },
+  {
+    "id": "mail.op.outbox",
+    "description": "Aide de l'opération mail outbox",
+    "other": "lister les messages en attente, en envoi et incertains"
+  },
+  {
+    "id": "mail.param.accept",
+    "description": "Aide du paramètre accept",
+    "other": "codes des alertes de contrôle acceptées par l'opérateur, séparés par des virgules, tels que send les indique"
+  },
+  {
+    "id": "mail.param.schedule_until",
+    "description": "Aide du paramètre until de schedule",
+    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.alerts_pending",
+    "description": "Erreur d'un envoi refusé pour des alertes de contrôle non acceptées",
+    "other": "le brouillon lève des alertes de contrôle non acceptées : {{.codes}} ; rien n'a été envoyé"
+  },
+  {
+    "id": "mail.error.already_queued",
+    "description": "Erreur d'un brouillon déjà en attente d'envoi",
+    "other": "ce brouillon est déjà en attente d'envoi"
+  },
+  {
+    "id": "mail.error.no_outgoing",
+    "description": "Erreur d'un identifiant d'envoi inconnu",
+    "other": "aucun message en attente ne porte cet identifiant"
+  },
+  {
+    "id": "mail.error.cancel_too_late",
+    "description": "Erreur d'une annulation après le départ du message",
+    "other": "le message part ou est parti, il ne peut plus être annulé"
+  },
+  {
+    "id": "mail.error.schedule_not_future",
+    "description": "Erreur d'un instant programmé passé",
+    "other": "l'instant programmé n'est pas dans le futur"
+  },
+  {
+    "id": "mail.error.in_outbox",
+    "description": "Erreur de suppression d'un brouillon en attente",
+    "other": "ce brouillon est en attente d'envoi : annulez-le d'abord"
+  },
+  {
+    "id": "mail.error.draft_changed",
+    "description": "Erreur d'un brouillon modifié pendant la mise en attente",
+    "other": "le brouillon a changé pendant sa mise en attente : rien n'a été mis en attente"
+  },
+  {
+    "id": "mail.error.unreadable_outbox",
+    "description": "Erreur d'un fichier de l'envoi illisible",
+    "other": "un fichier de l'envoi est illisible : il a été laissé intact"
+  },
+  {
+    "id": "mail.notice.late",
+    "description": "Avis à l'opérateur d'un message programmé échu depuis plus d'une heure",
+    "other": "le message programmé {{.id}} devait partir il y a plus d'une heure : il est revenu aux brouillons et n'a pas été envoyé"
+  },
+  {
+    "id": "mail.notice.refused",
+    "description": "Avis à l'opérateur d'un message refusé par le serveur",
+    "other": "le message {{.id}} a été refusé par le serveur : il est revenu aux brouillons"
+  },
+  {
+    "id": "mail.notice.uncertain",
+    "description": "Avis à l'opérateur d'un message dont le départ est incertain",
+    "other": "le message {{.id}} est peut-être parti : il n'a pas été renvoyé, vérifiez le dossier des envois"
+  },
+  {
+    "id": "mail.notice.blocked",
+    "description": "Avis à l'opérateur d'un message bloqué par un domaine exclu",
+    "other": "le message {{.id}} nomme un domaine exclu : il n'est pas parti"
+  },
+  {
+    "id": "mail.notice.unreadable",
+    "description": "Avis à l'opérateur d'un fichier de l'envoi illisible",
+    "other": "le fichier d'envoi {{.id}} est illisible : il a été laissé intact"
+  },
+  {
+    "id": "mail.error.message_too_large",
+    "description": "Erreur d'un message plus grand que la taille acceptée par Gmail",
+    "other": "le message pèse {{.size}} octets, au-delà des {{.limit}} octets acceptés par Gmail ; rien n'a été mis en file"
+  },
+  {
+    "id": "mail.notice.unbuildable",
+    "description": "Avis d'un message en file que le service n'a pas pu construire",
+    "other": "le message {{.id}} n'a pas pu être construit et est revenu dans les brouillons"
+  },
+  {
+    "id": "mail.op.resolve",
+    "description": "Aide de l'opération mail resolve",
+    "other": "trancher un envoi incertain : le noter comme envoyé, ou le rendre au brouillon"
+  },
+  {
+    "id": "mail.param.as",
+    "description": "Aide du paramètre as de mail resolve",
+    "other": "le résultat : sent (envoyé) ou draft (brouillon)"
+  },
+  {
+    "id": "mail.error.not_uncertain",
+    "description": "Erreur d'une résolution sur un message dont l'issue est connue",
+    "other": "seul un message dont l'envoi est incertain peut être tranché"
+  },
+  {
+    "id": "mail.outbox.empty",
+    "description": "Texte d'une file d'envoi vide",
+    "other": "aucun envoi en attente dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.error.return_pending",
+    "description": "Erreur d'une annulation ou d'une résolution dont le brouillon revient au prochain passage",
+    "other": "le message ne partira pas : son brouillon revient au prochain passage"
+  },
+  {
+    "id": "mail.outbox.truncated",
+    "description": "Dernière ligne d'une liste d'envoi coupée à sa borne",
+    "other": "{{.Shown}} entrées affichées sur {{.Total}}"
+  },
+  {
+    "id": "mail.outbox.state.queued",
+    "description": "Libellé d'un envoi en attente",
+    "other": "en attente"
+  },
+  {
+    "id": "mail.outbox.state.sending",
+    "description": "Libellé d'un envoi en cours",
+    "other": "en envoi"
+  },
+  {
+    "id": "mail.outbox.state.sent",
+    "description": "Libellé d'un envoi parti",
+    "other": "envoyé"
+  },
+  {
+    "id": "mail.outbox.state.uncertain",
+    "description": "Libellé d'un envoi dont l'issue est inconnue",
+    "other": "incertain"
+  },
+  {
+    "id": "mail.outbox.state.blocked",
+    "description": "Libellé d'un envoi bloqué par une exclusion",
+    "other": "bloqué"
+  },
+  {
+    "id": "mail.outbox.state.unreadable",
+    "description": "Libellé d'un fichier d'envoi illisible",
+    "other": "illisible"
+  },
+  {
+    "id": "mail.outbox.state.returning",
+    "description": "Libellé d'un envoi dont le brouillon revient",
+    "other": "retour au brouillon en cours"
   }
 ]

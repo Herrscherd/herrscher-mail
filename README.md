@@ -7,7 +7,11 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs five phases in order, each with its own
+The host calls the connector's sync every 5 seconds. Each call first sends the
+queued messages that are due (see Sending below), then runs a Gmail pass only
+when the last one is at least 5 minutes old, so a departure never waits for
+the mailbox and the mailbox is not read more often than before. A pass of the
+Gmail connector runs five phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -137,13 +141,14 @@ before a local write does not overwrite that write: the message is verified
 again by the next pass.
 
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
-Sending is still unavailable: `mail send` refuses with a localised error. Drafts
-are described in the next section.
+Sending goes through `mail send` and `mail schedule`, described in the Sending
+section after the drafts.
 
 ## Drafts
 
-Drafts are local. They are written to the store, never sent and never synced
-with Gmail. A draft lives in `drafts/<id>.json` and its attachments in
+Drafts are local. They are written to the store and are never synced with
+Gmail; a draft leaves the store only through `mail send` or `mail schedule`
+(see Sending below). A draft lives in `drafts/<id>.json` and its attachments in
 `drafts/<id>.files/`, outside the messages, so sync, eviction and the index
 rebuild never read or remove them. Forget removes them with the instance.
 
@@ -193,11 +198,10 @@ or plain `http`; both are probed over `https` only, on the bare host. A trailing
 at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
 a group and may be reported as private or missing. On GitHub and Codeberg the
 first two path segments are the repository; reserved GitHub pages such as
-`settings` or `orgs` are not
-repositories. Each repository is checked with an anonymous HEAD request, all in
-parallel under one 5 second deadline, and no redirect is followed. At most five
-repositories per draft are probed; the others are reported as unverified without
-a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
+`settings` or `orgs` are not repositories. Each repository is checked with an
+anonymous HEAD request, all in parallel under one 5 second deadline, and no
+redirect is followed. At most five repositories per draft are probed; the others
+are reported as unverified without a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
 host is private, whatever the forge; any other answer, or a failed request, is
 unverified. The warning names the repository with its host.
 
@@ -218,6 +222,88 @@ read and check and cannot be written, but it can still be discarded. A draft
 that cannot be read is never replaced or downloaded again: the operations on it
 return an error and its file stays as it is, except `mail discard`, which
 removes it.
+
+## Sending
+
+`mail send` and `mail schedule` are the only operations that send mail. Both
+queue a draft, and the departure is made through the Gmail API
+(`users.messages.send`, through its multipart upload endpoint, with the raw
+message in a `message/rfc822` part). A departure needs an access token: without
+one, the message stays queued and the sync reports the error. The API documentation is at
+https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
+and the message format at https://www.rfc-editor.org/rfc/rfc5322.
+
+- `mail send --id <draft> [--accept <codes>]` queues the draft. Before queuing,
+  the draft's check alerts are read; every alert must be listed in `--accept`,
+  as comma-separated codes such as `external_recipient,empty_subject`. Otherwise
+  the send is refused and the error names the codes only, never the addresses,
+  the subject or the body. An unknown code is refused.
+- The queued message leaves 10 seconds later. `mail cancel --id <draft>` brings
+  it back to the drafts during those 10 seconds, and the draft is then
+  unchanged.
+- `mail schedule --id <draft> --until <instant>` queues the draft for an RFC
+  3339 instant in the future. It can be cancelled until that instant. A message
+  whose instant passed while the daemon was stopped leaves if it is less than
+  one hour late; otherwise it returns to the drafts and an operator notice says
+  so, and nothing is sent.
+- `mail cancel` after the message has started to leave is refused with an
+  error. `mail outbox` lists at most 200 messages with their identifiers, states
+  (queued, sending, sent, uncertain, blocked, unreadable or returning to the
+  draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
+  the list is cut. A message whose draft names an excluded domain shows its
+  identifier and state only.
+- A message that returns to the drafts (cancelled, refused, late, or resolved as
+  `draft`) goes through a `returning` state: its draft is written back first,
+  then its operator notice is raised, then its record is removed. A failure in
+  between is reported, and the next pass or the next write on that draft
+  completes the return. A returning message is never sent.
+- Due messages leave before each sync, then between the phases and between the
+  pages of a Gmail pass. A single long page delays them until it ends.
+- A departure failure never stops the Gmail pass nor the other messages. The same
+  failure is reported at most once every five minutes.
+- `mail resolve --id <message> --as sent|draft` settles an uncertain message
+  once its outcome has been checked by hand. `sent` removes the message and its
+  attachments; `draft` returns the draft with its attachments. Any other state
+  is refused. A message whose stored content cannot be read can only be settled
+  as `sent`. It is an administration operation, reserved to the operator.
+- A queued draft is no longer a draft: `mail discard` is refused until the
+  message is cancelled, and a second `mail send` is refused as already queued.
+  Attachments stay in the draft's files until the message has left.
+
+The message carries From, To, Cc, Subject (RFC 2047 when it is not
+ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
+upload names the `threadId` of the replied message, and a plain draft names
+none. Its body is UTF-8 text in quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
+as a header. Bcc is written as a header only in the copy sent to Gmail, because
+the send method takes its recipients from the To, Cc and Bcc headers of the
+message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
+Google does not document whether the delivered copy keeps its Bcc header; this
+is not verified here. Header values are checked for CR and LF before the message is built. Long headers are folded at
+their blanks to 998 bytes per line; a header without a blank to fold at is
+refused before the message is queued.
+
+A message is sent once. The request is made a single time and the connector
+never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer,
+a rate limit included) returns the message to the drafts with an operator
+notice. A failure before the request is written (the connection was never made), or a missing
+access token, keeps the message queued, and its next attempt waits the remote
+interval of five minutes. Any other failure, such as a 3xx or 5xx answer, or a
+lost connection after the request was written, leaves the message `uncertain`:
+it is never sent again, the operator is warned through the host notice until
+the notice is acknowledged, and the sent folder must be checked by hand. A 2xx
+answer counts as sent, even when its body cannot be read. The access token and
+the message content never appear in an error, a notice or a log.
+
+A message whose draft names a domain excluded by the `exclude` setting is
+blocked when it is about to leave, even if the exclusion was added after it was
+queued; a blocked message stays in the outbox until it is cancelled.
+
+Every send uses the multipart upload endpoint
+(`/upload/gmail/v1/users/me/messages/send?uploadType=multipart`), whatever the
+size of the message. A raw message above 35 MiB (36 700 160 bytes) is refused
+before it is queued, and the error names its size and the limit. That limit is
+the `users.messages.send.mediaUpload.maxSize` of the discovery document
+(https://gmail.googleapis.com/$discovery/rest?version=v1).
 
 ## Local search
 

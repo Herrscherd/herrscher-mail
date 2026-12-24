@@ -118,13 +118,16 @@ func seededMailbox(t *testing.T, excluded ...string) (*contracts.ConnectorInstan
 
 func mailboxWith(t *testing.T, fake *fakeGmail, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
-	var connector *contracts.Connector
-	var config contracts.ConnectorConfig
+	return mailboxWithFiles(t, fake, osFiles(), excluded...)
+}
+
+func mailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+	t.Helper()
+	setting := "bank.example"
 	if len(excluded) > 0 {
-		connector, config = mailboxConfigExcluding(t, fake, excluded[0])
-	} else {
-		connector, config = mailboxConfig(t, fake)
+		setting = excluded[0]
 	}
+	connector, config := mailboxConfigWith(t, fake, setting, files)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +398,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mailbox := &account{root: instanceRoot(config), guards: newGuardTable()}
+	mailbox := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
 	listed, _, err := mailbox.visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
@@ -635,7 +638,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	failing := func(*library, Draft) error { return errors.New("disk full") }
 	if _, err := mailbox.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
@@ -764,14 +767,14 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	}
 	root := instanceRoot(config)
 	stored := filepath.Join(root, draftFile(draft.ID))
-	stuck := func(path string) *library {
-		store := draftStore(path)
+	stuck := func(target *account) *library {
+		store := target.draftStore()
 		store.removeTree = func(files string) error {
 			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), storeDirMode))
 		}
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	_, err := discard(stuck)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the draft file could not be removed")
@@ -791,12 +794,12 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	locked := func(path string) *library {
-		store := draftStore(path)
+	locked := func(target *account) *library {
+		store := target.draftStore()
 		store.removeTree = func(string) error { return errors.New("attachments are locked") }
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	_, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")

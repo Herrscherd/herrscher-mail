@@ -17,50 +17,59 @@ const (
 	Family = "mail"
 	// ListMessages is the most messages a listing returns.
 	ListMessages = 200
-	// SyncEvery is the period at which the daemon syncs each mailbox.
-	SyncEvery = 5 * time.Minute
+	// SyncEvery is the period at which the daemon runs the local departures of each mailbox.
+	SyncEvery = 5 * time.Second
 
 	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleExchangeURL = "https://oauth2.googleapis.com/token"
 
-	listDataBytes    = 4 << 20
-	draftListBytes   = 8 << 20
-	messageDataBytes = 1 << 20
-	paramMailbox     = "mailbox"
-	paramFolder      = "folder"
-	paramLabel       = "label"
-	paramID          = "id"
-	paramIDs         = "ids"
-	paramTo          = "to"
-	paramAction      = "action"
-	paramUntil       = "until"
-	operationLs      = "ls"
-	operationRead    = "read"
-	operationLabels  = "labels"
-	operationMark    = "mark"
-	operationLabel   = "label"
-	operationMove    = "move"
-	operationSnooze  = "snooze"
-	operationFolders = "folders"
-	operationDraft   = "draft"
-	operationSend    = "send"
-	kindGmail        = "gmail"
-	settingExclude   = "exclude"
-	settingClientID  = "client_id"
-	keyUnavailable   = "mail.error.unavailable"
-	resourceMailbox  = contracts.Resource("boîte")
+	listDataBytes     = 4 << 20
+	draftListBytes    = 8 << 20
+	messageDataBytes  = 1 << 20
+	paramMailbox      = "mailbox"
+	paramFolder       = "folder"
+	paramLabel        = "label"
+	paramID           = "id"
+	paramIDs          = "ids"
+	paramTo           = "to"
+	paramAction       = "action"
+	paramUntil        = "until"
+	paramAccept       = "accept"
+	paramAs           = "as"
+	operationLs       = "ls"
+	operationRead     = "read"
+	operationLabels   = "labels"
+	operationMark     = "mark"
+	operationLabel    = "label"
+	operationMove     = "move"
+	operationSnooze   = "snooze"
+	operationFolders  = "folders"
+	operationDraft    = "draft"
+	operationSend     = "send"
+	operationSchedule = "schedule"
+	operationCancel   = "cancel"
+	operationOutbox   = "outbox"
+	operationResolve  = "resolve"
+	kindGmail         = "gmail"
+	settingExclude    = "exclude"
+	settingClientID   = "client_id"
+	resourceMailbox   = contracts.Resource("boîte")
 )
 
 // Connector declares the mail connector.
 func Connector() *contracts.Connector {
-	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff)
+	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff, remoteInterval)
 }
 
-func newConnector(client, forge *http.Client, api string, backoff time.Duration) *contracts.Connector {
-	guards := newGuardTable()
+func newConnector(client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+	return newConnectorWith(osFiles(), client, forge, api, backoff, remote)
+}
+
+func newConnectorWith(files fileOps, client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+	guards := newGuardTable(remote)
 	probe := forgeProbe{client: forge}
 	return contracts.NewConnector(
-		Family, kinds(), buildFactory(client, api, backoff, guards),
+		Family, kinds(), buildFactory(client, api, backoff, guards, files),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
@@ -165,7 +174,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
-		}, discard(draftStore)),
+		}, discard((*account).draftStore)),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
@@ -173,15 +182,51 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 		}, check(probe)).WithText(checkText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationSend, Help: "mail.op.send", Resource: resourceMailbox, Effect: contracts.EffectSend,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				acceptParam(),
+			},
 			MaxDataBytes: messageDataBytes,
-		}, unavailable),
+		}, send(probe)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSchedule, Help: "mail.op.schedule", Resource: resourceMailbox, Effect: contracts.EffectSend,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramUntil, Help: "mail.param.schedule_until", Role: contracts.ParamValue, Required: true},
+				acceptParam(),
+			},
+			MaxDataBytes: messageDataBytes,
+		}, schedule(probe)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationCancel, Help: "mail.op.cancel", Resource: resourceMailbox, Effect: contracts.EffectSend,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: messageDataBytes,
+		}, cancel),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationResolve, Help: "mail.op.resolve", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				mailboxParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramAs, Help: "mail.param.as", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: messageDataBytes,
+		}, resolve),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, outbox).WithText(outboxText),
 	).WithHooks(contracts.ConnectorHooks{
-		Holds:     holds,
-		Forget:    forget,
-		Sync:      syncMailbox(client, api, backoff, guards),
-		SyncEvery: SyncEvery,
-		Peer:      newMetadataSearch(api, client, backoff).peer,
+		Holds:       holds,
+		Forget:      forget,
+		Sync:        syncMailbox(client, api, backoff, guards, files),
+		SyncEvery:   SyncEvery,
+		Notify:      notifyOperator(guards),
+		NotifyEvery: SyncEvery,
+		Acknowledge: acknowledgeOperator(guards),
+		Peer:        newMetadataSearch(api, client, backoff).peer,
 	})
 }
 
@@ -199,6 +244,10 @@ func idsParam() contracts.OperationParam {
 
 func choiceParam(name, help string, required bool) contracts.OperationParam {
 	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+}
+
+func acceptParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramAccept, Help: "mail.param.accept", Role: contracts.ParamValue, OperatorOnly: true}
 }
 
 func kinds() []contracts.ConnectorKind {
@@ -219,9 +268,9 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable) contracts.ConnectorFactory[*account] {
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps) contracts.ConnectorFactory[*account] {
 	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
-		return newAccount(config, api, client, backoff, secrets, guards)
+		return newAccount(config, api, client, backoff, secrets, guards, files)
 	}
 }
 
@@ -283,24 +332,6 @@ func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (con
 	return contracts.OperationOutput{Data: found}, nil
 }
 
-type unavailableError struct{}
-
-func (unavailableError) Error() string {
-	return "not available yet: no message was drafted or sent"
-}
-
-func (unavailableError) MessageKey() string {
-	return keyUnavailable
-}
-
-func (unavailableError) MessageParams() map[string]any {
-	return nil
-}
-
-func unavailable(_ context.Context, _ *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	return contracts.OperationOutput{}, unavailableError{}
-}
-
 func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {
 	_, err := os.Stat(filepath.Join(dir, instance.String()))
 	if errors.Is(err, os.ErrNotExist) {
@@ -316,9 +347,9 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		mailbox, err := newAccount(config, api, client, backoff, secrets, guards)
+		mailbox, err := newAccount(config, api, client, backoff, secrets, guards, files)
 		if err != nil {
 			return err
 		}

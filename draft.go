@@ -70,6 +70,7 @@ type Draft struct {
 	ReplyTo     string            `json:"reply_to"`
 	InReplyTo   string            `json:"in_reply_to"`
 	References  string            `json:"references"`
+	ThreadID    string            `json:"thread_id,omitempty"`
 	Attachments []draftAttachment `json:"attachments"`
 	Created     time.Time         `json:"created"`
 	Updated     time.Time         `json:"updated"`
@@ -134,7 +135,7 @@ func draftFilesDir(identifier string) string {
 }
 
 func draftStore(root string) *library {
-	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
+	return newLibrary(root, osFiles())
 }
 
 func (l *library) draftIDs() ([]string, error) {
@@ -266,12 +267,14 @@ func removeIfPresent(path string) error {
 	return nil
 }
 
+const maxAttachmentNameBytes = 255
+
 func attachmentName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	switch {
 	case name == "", name == ".", name == "..", strings.HasPrefix(name, "."):
 		return "", ErrBadAttachmentName
-	case len(name) > maxFieldBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
+	case len(name) > maxAttachmentNameBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return "", ErrBadAttachmentName
 	}
 	return name, nil

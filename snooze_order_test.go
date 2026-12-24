@@ -115,7 +115,7 @@ func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	client := gmailClient{base: server.URL + "/users/me", http: server.Client(), token: fake.token, backoff: time.Millisecond}
-	sync, err := newGmailSync(lib, exclusions{}, client, newGuardTable().of(root))
+	sync, err := newGmailSync(lib, exclusions{}, client, newGuardTable(0).of(root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestRemovingAMessageIsNotBlockedByAnUnreadableDatesFile(t *testing.T) {
 func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root}
+	a := &account{root: root, files: osFiles()}
 	if err := a.applyEdit([]string{"gone", "0d4"}, change{add: []string{gmailUnread}}); err != nil {
 		t.Fatalf("an edit with a vanished message = %v", err)
 	}
@@ -181,7 +181,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root, capacity: 1, guards: newGuardTable()}
+	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles()}
 	guard := a.guards.of(root)
 	stale, err := openLibrary(root)
 	if err != nil {

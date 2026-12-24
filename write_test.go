@@ -271,7 +271,7 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 	if err := lib.put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable().of(root)
+	guard := newGuardTable(0).of(root)
 	pass := &gmailSync{library: lib, guard: guard}
 	observed := guard.now()
 	if err := guard.mutate([]string{"a1"}, func() error { return nil }); err != nil {
