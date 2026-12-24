@@ -7,7 +7,7 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs three phases in order, each with its own
+A pass of the Gmail connector runs four phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -21,11 +21,14 @@ position saved on disk, all within one budget of 500 Gmail requests:
    stored message is checked with `format=minimal`. Its labels are updated, and
    it is removed only when Gmail answers 404. A message is also removed when
    a `messagesDeleted` event for it is applied in the history phase.
+4. **Retry.** The messages that failed on their own are tried again, as
+   described below.
 
 A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
 without a history identifier, takes a new cursor before the listing and the
-verification are started again. A pass that fails at any step deletes nothing
-locally, and the next pass resumes from the saved positions.
+verification are started again. The failure of a pass never deletes a message:
+only a deletion confirmed by Gmail, an exclusion or the storage cap does. The
+next pass resumes from the saved positions.
 
 Failures come in two kinds. A general failure (HTTP 401, 403 or 429 after its
 retries, a lost connection, a spent budget) changes no position and puts no
@@ -85,6 +88,12 @@ is never stored or downloaded.
 A message whose Bcc, sender or recipient is under an excluded domain is never
 stored, and no read operation renders it. Domain names are compared in their
 ASCII form, so an internationalised domain and its punycode form match.
+
+Stored address headers are cut at 1 KiB, but the domains they name are recorded
+before the cut, so an exclusion added later still matches the last recipient of
+a long list. A message that names more than 500 domains, or a domain longer than
+253 bytes, has an incomplete record: it is treated as excluded as soon as the
+instance excludes any domain.
 
 ## Errors
 

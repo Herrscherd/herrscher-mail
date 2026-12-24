@@ -338,7 +338,7 @@ func (l *library) readJSON(name string, into any) (bool, error) {
 		return false, err
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		return true, errors.Join(errCorrupt, err)
+		return true, errCorrupt
 	}
 	return true, nil
 }
