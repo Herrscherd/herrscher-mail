@@ -39,7 +39,9 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 
 func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdict, error) {
 	var verdicts []ruleVerdict
-	for _, entry := range s.library.list() {
+	entries := s.library.list()
+	for index := range entries {
+		entry := entries[index]
 		pending := unseenRules(stored, entry)
 		if len(pending) == 0 {
 			continue
@@ -92,7 +94,8 @@ func evaluateRules(message Message, pending []storedRule, labels []Label) (ruleV
 
 func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, observed uint64) error {
 	var changed, idle, active []ruleVerdict
-	for _, verdict := range verdicts {
+	for index := range verdicts {
+		verdict := verdicts[index]
 		switch {
 		case s.guard.changedSince(verdict.message.ID, observed):
 			changed = append(changed, verdict)
@@ -122,7 +125,8 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 
 func groupRules(verdicts []ruleVerdict) []ruleBatch {
 	var batches []ruleBatch
-	for _, verdict := range verdicts {
+	for index := range verdicts {
+		verdict := verdicts[index]
 		index := slices.IndexFunc(batches, func(batch ruleBatch) bool { return sameEdit(batch.edit, verdict.edit) })
 		if index < 0 {
 			batches = append(batches, ruleBatch{edit: verdict.edit})
@@ -139,7 +143,8 @@ func sameEdit(first, second change) bool {
 
 func verdictIDs(verdicts []ruleVerdict) []string {
 	ids := make([]string, 0, len(verdicts))
-	for _, verdict := range verdicts {
+	for index := range verdicts {
+		verdict := verdicts[index]
 		ids = append(ids, verdict.message.ID)
 	}
 	return ids
@@ -159,7 +164,8 @@ func (s *gmailSync) settleRules(verdicts []ruleVerdict, owned bool, edit change)
 func (s *gmailSync) writeVerdicts(verdicts []ruleVerdict, owned bool, edit change) error {
 	var failures []error
 	var touched []string
-	for _, verdict := range verdicts {
+	for index := range verdicts {
+		verdict := verdicts[index]
 		message, err := s.library.get(verdict.message.ID)
 		if errors.Is(err, ErrNoMessage) {
 			continue

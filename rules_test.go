@@ -90,7 +90,9 @@ func TestRuleFailedRemoteWriteStaysPendingForTheNextPass(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.modifyFailing = 10
-	_ = connector.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
+		t.Fatal("a refused remote write went unreported by the sync pass")
+	}
 	if got := fake.labelsOf("n1"); slices.Contains(got, "Label_1") {
 		t.Fatalf("remote labels of n1 = %v after a refused write", got)
 	}
@@ -145,7 +147,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable().of(lib.root)
@@ -155,11 +157,11 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	observed := guard.now()
-	if err := guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
+	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	verdict := ruleVerdict{message: Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{gmailStarred}}}
-	if err := sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
+	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	if got := modifyCount(fake); got != 0 {
@@ -183,7 +185,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
@@ -199,14 +201,22 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes with a spent budget, want none", got)
 	}
-	if message, _ := lib.get("n1"); slices.Contains(message.RulesSeen, "shop") {
+	message, err := lib.get("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("the rule was marked seen although nothing was applied: %v", message.RulesSeen)
 	}
 	sync.client.budget = nil
-	if err := sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0); err != nil {
+	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if message, _ := lib.get("n1"); !slices.Contains(message.LabelIDs, "Label_1") || !slices.Contains(message.RulesSeen, "shop") {
+	message, err = lib.get("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(message.LabelIDs, "Label_1") || !slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("local n1 = labels %v seen %v after the next pass", message.LabelIDs, message.RulesSeen)
 	}
 }
@@ -216,7 +226,7 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	stored := []storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
@@ -235,7 +245,7 @@ func TestRuleCarriedAcrossARefetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
+	if err = lib.put(Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
 		t.Fatal(err)
 	}
 	refetched := carryRules(Message{ID: "n1", Subject: "Colis"}, lib)
@@ -306,7 +316,7 @@ func TestRuleTestListsTheMatchesWithoutWritingThenRemoveForgetsIt(t *testing.T) 
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("rule-test sent %d remote writes, want none", got)
 	}
-	if _, err := instance.Run(context.Background(), operationRuleRemove, ruleCall(config, map[string]string{paramRuleName: "shop"})); err != nil {
+	if _, err = instance.Run(context.Background(), operationRuleRemove, ruleCall(config, map[string]string{paramRuleName: "shop"})); err != nil {
 		t.Fatal(err)
 	}
 	_, err = instance.Run(context.Background(), operationRuleTest, ruleCall(config, map[string]string{paramRuleName: "shop"}))

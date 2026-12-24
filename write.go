@@ -162,9 +162,9 @@ func withoutIDs(identifiers, dropped []string) []string {
 
 func unionIDs(identifiers, more []string) []string {
 	kept := slices.Clone(identifiers)
-	for _, id := range more {
-		if !slices.Contains(kept, id) {
-			kept = append(kept, id)
+	for _, identifier := range more {
+		if !slices.Contains(kept, identifier) {
+			kept = append(kept, identifier)
 		}
 	}
 	return kept

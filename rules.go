@@ -312,9 +312,9 @@ func fixedAction(token string) (change, bool) {
 	return change{}, false
 }
 
-func actionChange(token string, labels []Label) (change, string) {
-	if edit, fixed := fixedAction(token); fixed {
-		return edit, ""
+func actionChange(token string, labels []Label) (edit change, missingName string) {
+	if action, fixed := fixedAction(token); fixed {
+		return action, ""
 	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
 	labelID, found := labelIDOf(labels, name)
