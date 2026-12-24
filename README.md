@@ -305,6 +305,39 @@ before it is queued, and the error names its size and the limit. That limit is
 the `users.messages.send.mediaUpload.maxSize` of the discovery document
 (https://gmail.googleapis.com/$discovery/rest?version=v1).
 
+## Send-as aliases
+
+Each sync pass reads the send-as addresses of the mailbox
+(`users.settings.sendAs.list`, https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs/list)
+and keeps five fields only: the address, the display name, whether it is the
+primary address, whether it is the default one, and its verification status. The
+method is covered by the `gmail.modify` scope the connector already requests; the
+reference lists it among the scopes accepted for this method. The list is stored in
+`aliases.json`. Its read is one request of the pass budget. When it fails, the
+stored list is kept, the error is part of the pass result, and the messages are
+still synchronised.
+
+- `mail aliases` lists the addresses a draft may be sent from. Those under an
+  excluded domain are hidden, and so are the ones that cannot be chosen.
+- A draft with no From takes the default alias when one is verified and marked as
+  default, and the mailbox address otherwise.
+- A From given to `mail draft` must be the mailbox address or a verified alias.
+  Any other address is refused with a typed error, and so is an alias under an
+  excluded domain.
+- A reply takes the From of the first address it was received at, among To, Cc
+  and Bcc, when that address is the mailbox or one of its verified aliases. The
+  Delivered-To header is not stored, so a message received only through it is
+  answered from the default sender. Reply addresses never include the mailbox nor
+  its aliases.
+- Before a message leaves, the alias list is read again. When its From is no
+  longer the mailbox address or a verified alias, nothing is sent: the message
+  returns to the drafts with the refusal notice. A failed read keeps the message
+  queued and retries it at the next attempt.
+- For the external-recipient alert, a recipient is internal only when its domain
+  is both the mailbox domain and the From domain. A message sent from an alias on
+  another domain therefore flags every recipient as external, because no domain is
+  shared by the mailbox and the alias.
+
 ## Local search
 
 The `search` operation looks through the synced messages on this machine and

@@ -82,6 +82,9 @@ const (
 	keyBadAttachName     = "mail.error.bad_attachment_name"
 	keyNoAttachment      = "mail.error.no_attachment"
 	keyExcludedAddress   = "mail.error.excluded_address"
+	keyUnknownSender     = "mail.error.unknown_sender"
+	keyUnreadableAliases = "mail.error.unreadable_aliases"
+	keySenderUnverified  = "mail.error.sender_unverified"
 	keyBadReference      = "mail.error.bad_reference"
 	keyCopyRecipients    = "mail.error.copy_recipients"
 	keyAllNeedsReply     = "mail.error.all_needs_reply"
@@ -190,6 +193,12 @@ var (
 	ErrInOutbox = &messageError{text: "this draft is waiting to be sent: cancel it instead", key: keyInOutbox}
 	// ErrExcludedAddress reports a draft whose own addresses fall under an excluded domain: it is refused, as if absent.
 	ErrExcludedAddress = &messageError{text: "an address of the draft is under an excluded domain", key: keyExcludedAddress}
+	// ErrUnknownSender reports a From that is neither the mailbox address nor a verified send-as alias of it.
+	ErrUnknownSender = &messageError{text: "the sender is neither the mailbox address nor a verified alias of it", key: keyUnknownSender}
+	// ErrUnreadableAliases reports a stored alias list that cannot be read.
+	ErrUnreadableAliases = &messageError{text: "the stored send-as aliases cannot be read", key: keyUnreadableAliases}
+	// ErrSenderUnverified reports a scheduled message whose sender is no longer verified at departure.
+	ErrSenderUnverified = &messageError{text: "the sender of the message is no longer verified", key: keySenderUnverified}
 )
 
 type unreadableStoredMessageError struct {

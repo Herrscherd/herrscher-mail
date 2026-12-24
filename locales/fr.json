@@ -848,5 +848,45 @@
     "id": "mail.rule.missing_label",
     "description": "Text of mail.rule.missing_label",
     "other": "libellé absent, son action est ignorée : {{.Labels}}"
+  },
+  {
+    "id": "mail.op.aliases",
+    "description": "Aide de l'opération mail aliases",
+    "other": "lister les adresses d'envoi depuis lesquelles une boîte peut écrire"
+  },
+  {
+    "id": "mail.aliases.empty",
+    "description": "Texte d'une liste d'adresses d'envoi vide",
+    "other": "aucune adresse d'envoi dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.alias.primary",
+    "description": "Étiquette de l'adresse d'envoi principale",
+    "other": "principale"
+  },
+  {
+    "id": "mail.alias.default",
+    "description": "Étiquette de l'adresse d'envoi par défaut",
+    "other": "par défaut"
+  },
+  {
+    "id": "mail.alias.unverified",
+    "description": "Étiquette d'une adresse d'envoi non vérifiée par Gmail",
+    "other": "non vérifiée"
+  },
+  {
+    "id": "mail.error.unknown_sender",
+    "description": "Erreur d'un expéditeur qui n'est pas un expéditeur vérifié",
+    "other": "l'expéditeur n'est ni l'adresse de la boîte ni un alias vérifié de celle-ci"
+  },
+  {
+    "id": "mail.error.unreadable_aliases",
+    "description": "Erreur d'une liste enregistrée d'adresses d'envoi illisible",
+    "other": "les adresses d'envoi enregistrées ne peuvent pas être lues"
+  },
+  {
+    "id": "mail.error.sender_unverified",
+    "description": "Erreur d'un message programmé dont l'expéditeur n'est plus vérifié",
+    "other": "l'expéditeur du message n'est plus vérifié"
   }
 ]

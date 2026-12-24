@@ -848,5 +848,45 @@
     "id": "mail.rule.missing_label",
     "description": "Text of mail.rule.missing_label",
     "other": "label missing, its action is skipped: {{.Labels}}"
+  },
+  {
+    "id": "mail.op.aliases",
+    "description": "Help of the operation mail aliases",
+    "other": "list the send-as addresses a mailbox may write from"
+  },
+  {
+    "id": "mail.aliases.empty",
+    "description": "Text of an empty send-as listing",
+    "other": "no send-as address in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.alias.primary",
+    "description": "Tag of the primary send-as address",
+    "other": "primary"
+  },
+  {
+    "id": "mail.alias.default",
+    "description": "Tag of the default send-as address",
+    "other": "default"
+  },
+  {
+    "id": "mail.alias.unverified",
+    "description": "Tag of a send-as address not verified by Gmail",
+    "other": "not verified"
+  },
+  {
+    "id": "mail.error.unknown_sender",
+    "description": "Error of a draft From that is not a verified sender",
+    "other": "the sender is neither the mailbox address nor a verified alias of it"
+  },
+  {
+    "id": "mail.error.unreadable_aliases",
+    "description": "Error of an unreadable stored list of send-as addresses",
+    "other": "the stored send-as addresses cannot be read"
+  },
+  {
+    "id": "mail.error.sender_unverified",
+    "description": "Error of a scheduled message whose sender is no longer verified",
+    "other": "the sender of the message is no longer verified"
   }
 ]

@@ -141,9 +141,15 @@ func externalAlerts(draft Draft, own string) []alert {
 		return []alert{{Code: alertOwnUnknown}}
 	}
 	ownDomain := domainOf(own)
+	senderDomain := ownDomain
+	if draft.From != "" {
+		senderDomain = domainOf(draft.From)
+	}
 	var outside []string
 	for _, address := range recipients {
-		if domainOf(address) != ownDomain && !slices.ContainsFunc(outside, func(known string) bool { return strings.EqualFold(known, address) }) {
+		domain := domainOf(address)
+		external := domain != ownDomain || domain != senderDomain
+		if external && !slices.ContainsFunc(outside, func(known string) bool { return strings.EqualFold(known, address) }) {
 			outside = append(outside, address)
 		}
 	}

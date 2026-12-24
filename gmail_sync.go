@@ -125,6 +125,14 @@ func anyError(err error, match func(error) bool) bool {
 }
 
 func (s *gmailSync) pass(ctx context.Context) error {
+	aliasesErr := s.refreshAliases(ctx)
+	if stopsPass(ctx, aliasesErr) {
+		return aliasesErr
+	}
+	return errors.Join(aliasesErr, s.messages(ctx))
+}
+
+func (s *gmailSync) messages(ctx context.Context) error {
 	if err := s.refreshLabels(ctx); err != nil {
 		return err
 	}
