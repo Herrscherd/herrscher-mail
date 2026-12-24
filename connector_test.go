@@ -35,7 +35,7 @@ func mustName(tb testing.TB, raw string) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(client, client, api, defaultBackoff)
+	return newConnector(client, client, api, defaultBackoff, 0)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
@@ -69,6 +69,7 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationSchedule:  contracts.EffectSend,
 		operationCancel:    contracts.EffectSend,
 		operationOutbox:    contracts.EffectRead,
+		operationResolve:   contracts.EffectAdmin,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]

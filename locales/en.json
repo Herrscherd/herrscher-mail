@@ -678,5 +678,35 @@
     "id": "mail.notice.unreadable",
     "description": "Operator notice of an outbox file that cannot be read",
     "other": "the outbox file {{.id}} cannot be read: it was left intact"
+  },
+  {
+    "id": "mail.error.message_too_large",
+    "description": "Error of a message above the size Gmail accepts",
+    "other": "the message weighs {{.size}} bytes, above the {{.limit}} bytes Gmail accepts; nothing was queued"
+  },
+  {
+    "id": "mail.notice.unbuildable",
+    "description": "Notice of a queued message the service could not build",
+    "other": "the message {{.id}} could not be built and went back to the drafts"
+  },
+  {
+    "id": "mail.op.resolve",
+    "description": "Help of the operation mail resolve",
+    "other": "settle an uncertain send: record it as sent, or return it to the draft"
+  },
+  {
+    "id": "mail.param.as",
+    "description": "Help of the parameter as of mail resolve",
+    "other": "the outcome: sent or draft"
+  },
+  {
+    "id": "mail.error.not_uncertain",
+    "description": "Error of a resolve on a message whose outcome is known",
+    "other": "only a message whose send outcome is unknown can be resolved"
+  },
+  {
+    "id": "mail.outbox.empty",
+    "description": "Text of an empty outbox",
+    "other": "nothing waits to be sent in {{.Mailbox}}"
   }
 ]

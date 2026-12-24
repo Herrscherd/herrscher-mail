@@ -678,5 +678,35 @@
     "id": "mail.notice.unreadable",
     "description": "Avis à l'opérateur d'un fichier de l'envoi illisible",
     "other": "le fichier d'envoi {{.id}} est illisible : il a été laissé intact"
+  },
+  {
+    "id": "mail.error.message_too_large",
+    "description": "Erreur d'un message plus grand que la taille acceptée par Gmail",
+    "other": "le message pèse {{.size}} octets, au-delà des {{.limit}} octets acceptés par Gmail ; rien n'a été mis en file"
+  },
+  {
+    "id": "mail.notice.unbuildable",
+    "description": "Avis d'un message en file que le service n'a pas pu construire",
+    "other": "le message {{.id}} n'a pas pu être construit et est revenu dans les brouillons"
+  },
+  {
+    "id": "mail.op.resolve",
+    "description": "Aide de l'opération mail resolve",
+    "other": "trancher un envoi incertain : le noter comme envoyé, ou le rendre au brouillon"
+  },
+  {
+    "id": "mail.param.as",
+    "description": "Aide du paramètre as de mail resolve",
+    "other": "le résultat : sent (envoyé) ou draft (brouillon)"
+  },
+  {
+    "id": "mail.error.not_uncertain",
+    "description": "Erreur d'une résolution sur un message dont l'issue est connue",
+    "other": "seul un message dont l'envoi est incertain peut être tranché"
+  },
+  {
+    "id": "mail.outbox.empty",
+    "description": "Texte d'une file d'envoi vide",
+    "other": "aucun envoi en attente dans {{.Mailbox}}"
   }
 ]

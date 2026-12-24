@@ -46,6 +46,8 @@ const (
 	keyAlreadyQueued     = "mail.error.already_queued"
 	keyNoOutgoing        = "mail.error.no_outgoing"
 	keyCancelTooLate     = "mail.error.cancel_too_late"
+	keyNotUncertain      = "mail.error.not_uncertain"
+	keyOutboxEmpty       = "mail.outbox.empty"
 	keyScheduleNotFuture = "mail.error.schedule_not_future"
 	keyInOutbox          = "mail.error.in_outbox"
 	keyDraftChanged      = "mail.error.draft_changed"
@@ -131,6 +133,8 @@ var (
 	ErrAlreadyQueued = &messageError{text: "this draft is already waiting to be sent", key: keyAlreadyQueued}
 	// ErrCancelTooLate reports a cancel after the message left the window in which it can be held back.
 	ErrCancelTooLate = &messageError{text: "the message has left or is leaving: it can no longer be cancelled", key: keyCancelTooLate}
+	// ErrNotUncertain reports a resolve of a message whose send outcome is known or whose state does not allow it.
+	ErrNotUncertain = &messageError{text: "only a message whose send outcome is unknown can be resolved", key: keyNotUncertain}
 	// ErrScheduleNotFuture reports a scheduled departure that is not after now.
 	ErrScheduleNotFuture = &messageError{text: "the scheduled departure is not in the future", key: keyScheduleNotFuture}
 	// ErrUnreadableOutbox reports a stored outgoing message that cannot be read: it is kept as it is.

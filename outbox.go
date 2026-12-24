@@ -23,6 +23,8 @@ const (
 	outboxUncertain  = "uncertain"
 	outboxBlocked    = "blocked"
 	outboxUnreadable = "unreadable"
+	resolvedSent     = "sent"
+	resolvedDraft    = "draft"
 )
 
 type outboxRecord struct {
@@ -35,10 +37,11 @@ type outboxRecord struct {
 }
 
 type outboxEntry struct {
-	ID      string    `json:"id"`
-	State   string    `json:"state"`
-	Departs time.Time `json:"departs,omitzero"`
-	Subject string    `json:"subject,omitempty"`
+	ID         string    `json:"id"`
+	State      string    `json:"state"`
+	Departs    time.Time `json:"departs,omitzero"`
+	Subject    string    `json:"subject,omitempty"`
+	Recipients string    `json:"recipients,omitempty"`
 }
 
 type outboxListing struct {
@@ -152,7 +155,15 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 		if !current.Updated.Equal(draft.Updated) {
 			return unsent(ErrDraftChanged)
 		}
+		delete(a.guards.of(a.root).retryAt, identifier)
 		record = outboxRecord{ID: identifier, State: outboxQueued, Departs: departs, MessageID: messageID, Draft: current, Updated: time.Now().UTC()}
+		outgoing, err := a.outgoingBytes(store, outboxRecord{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
+		if err != nil {
+			return unsent(err)
+		}
+		if err := sendableSize(len(outgoing)); err != nil {
+			return unsent(err)
+		}
 		if err := store.saveRecord(record); err != nil {
 			return unsent(errors.Join(err, store.removeRecord(identifier)))
 		}
@@ -176,7 +187,8 @@ func ifQueued(queued bool) error {
 
 func outboxEntryOf(record outboxRecord) outboxEntry {
 	entry := outboxEntry{ID: record.ID, State: record.State, Departs: record.Departs}
-	if record.State != outboxBlocked && record.Draft.Subject != "" {
+	if record.State != outboxBlocked {
+		entry.Recipients = joinAddresses(record.Draft.To, record.Draft.Cc, record.Draft.Bcc)
 		entry.Subject = record.Draft.Subject
 	}
 	return entry
@@ -202,6 +214,49 @@ func (a *account) cancelOutgoing(identifier string) error {
 			return ErrCancelTooLate
 		}
 	})
+}
+
+func (a *account) resolveOutgoing(identifier, choice string) error {
+	if !validMessageID(identifier) {
+		return ErrNoOutgoing
+	}
+	if choice != resolvedSent && choice != resolvedDraft {
+		return ErrBadChoice
+	}
+	store := draftStore(a.root)
+	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		record, err := store.loadRecord(identifier)
+		if errors.Is(err, ErrUnreadableOutbox) {
+			return resolveUnreadable(store, identifier, choice)
+		}
+		if err != nil {
+			return err
+		}
+		if record.State != outboxUncertain {
+			return ErrNotUncertain
+		}
+		if choice == resolvedDraft {
+			if err := store.saveDraft(record.Draft); err != nil {
+				return err
+			}
+			return store.removeRecord(identifier)
+		}
+		return resolveSentRecord(store, identifier)
+	})
+}
+
+func resolveUnreadable(store *library, identifier, choice string) error {
+	if choice != resolvedSent {
+		return ErrNotUncertain
+	}
+	return resolveSentRecord(store, identifier)
+}
+
+func resolveSentRecord(store *library, identifier string) error {
+	if err := store.removeTree(filepath.Join(store.root, draftFilesDir(identifier))); err != nil {
+		return err
+	}
+	return store.removeRecord(identifier)
 }
 
 func (a *account) outboxEntries() ([]outboxEntry, error) {
@@ -256,6 +311,15 @@ func cancel(_ context.Context, mailbox *account, call contracts.OperationCall) (
 	identifier, _ := call.Value(paramID)
 	if err := mailbox.cancelOutgoing(identifier); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+}
+
+func resolve(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	identifier, _ := call.Value(paramID)
+	choice, _ := call.Value(paramAs)
+	if err := mailbox.resolveOutgoing(identifier, choice); err != nil {
+		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }

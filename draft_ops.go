@@ -209,6 +209,7 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 	draft.ReplyTo = message.ID
 	draft.InReplyTo = replyInReplyTo(message)
 	draft.References = replyReferences(message)
+	draft.ThreadID = message.Thread
 	if !toGiven {
 		draft.To = replyRecipient(message)
 	}

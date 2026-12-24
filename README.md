@@ -249,14 +249,23 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   so, and nothing is sent.
 - `mail cancel` after the message has started to leave is refused with an
   error. `mail outbox` lists the queued, sending and uncertain messages with their
-  identifiers, states and instants. A message whose draft names an excluded
-  domain shows its identifier and state only.
+  identifiers, states, instants, recipients (To, Cc and Bcc) and subjects. A
+  message whose draft names an excluded domain shows its identifier and state
+  only.
+- Due messages leave before each sync and again between the phases and the
+  pages of a Gmail pass, so a long pass does not hold them back.
+- `mail resolve --id <message> --as sent|draft` settles an uncertain message
+  once its outcome has been checked by hand. `sent` removes the message and its
+  attachments; `draft` returns the draft with its attachments. Any other state
+  is refused. A message whose stored content cannot be read can only be settled
+  as `sent`. It is an administration operation, reserved to the operator.
 - A queued draft is no longer a draft: `mail discard` is refused until the
   message is cancelled, and a second `mail send` is refused as already queued.
   Attachments stay in the draft's files until the message has left.
 
-The message carries From, To, Cc, Reply-To, Subject (RFC 2047 when it is not
-ASCII), Date, a Message-ID and the reply headers. Its body is UTF-8 text in
+The message carries From, To, Cc, Subject (RFC 2047 when it is not
+ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
+upload names the `threadId` of the replied message, and a plain draft names none. Its body is UTF-8 text in
 quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
 as a header. Bcc is written as a header only in the copy sent to Gmail, because
 the send method takes its recipients from the To, Cc and Bcc headers of the
@@ -266,24 +275,28 @@ requires RFC 2822 MIME in base64url. Google does not document whether the
 delivered copy keeps its Bcc header; this is not verified here. Header values are checked for CR
 and LF before the message is built.
 
-A message is sent once. The request is made a single time and never retried.
-A refusal (HTTP 400, 401, 403 or 429) returns the message to the drafts with an
-operator notice. A failure before the request is written (the connection was
-never made) puts the message back in the queue. Any other failure, such as a
-5xx answer, a lost connection after the request was written, or an answer that
-cannot be read, leaves the message `uncertain`: it is never sent again, the
-operator is warned through the host notice until the notice is acknowledged,
-and the sent folder must be checked by hand. The access token and the message
-content never appear in an error, a notice or a log.
+A message is sent once. The request is made a single time and the connector
+never retries it. Redirects are never followed. A refusal (HTTP 400, 401, 403
+or 429) returns the message to the drafts with an operator notice. A failure
+before the request is written (the connection was never made), or a missing
+access token, keeps the message queued, and its next attempt waits the remote
+interval of five minutes. Any other failure, such as a 3xx or 5xx answer, or a
+lost connection after the request was written, leaves the message `uncertain`:
+it is never sent again, the operator is warned through the host notice until
+the notice is acknowledged, and the sent folder must be checked by hand. A 2xx
+answer counts as sent, even when its body cannot be read. The access token and
+the message content never appear in an error, a notice or a log.
 
 A message whose draft names a domain excluded by the `exclude` setting is
 blocked when it is about to leave, even if the exclusion was added after it was
 queued; a blocked message stays in the outbox until it is cancelled.
 
-The connector sends through the JSON request only and refuses a raw message
-above 5 MiB before any request is sent, a limit taken from third-party guides:
-Google's pages do not state it. The media upload endpoint, which the reference
-lists for larger messages, is not implemented.
+Every send uses the multipart upload endpoint
+(`/upload/gmail/v1/users/me/messages/send?uploadType=multipart`), whatever the
+size of the message. A raw message above 35 MiB (36 700 160 bytes) is refused
+before it is queued, and the error names its size and the limit. That limit is
+the `users.messages.send.mediaUpload.maxSize` of the discovery document
+(https://gmail.googleapis.com/$discovery/rest?version=v1).
 
 ## Local search
 

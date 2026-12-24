@@ -7,6 +7,7 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,7 +37,7 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 	var envelope []string
 	var header bytes.Buffer
 	writeHeader := func(name, value string) {
-		header.WriteString(name + ": " + value + "\r\n")
+		header.WriteString(foldHeader(name, value))
 	}
 	for _, field := range []struct{ name, value string }{{headerFrom, draft.From}, {headerTo, draft.To}, {headerCc, draft.Cc}, {headerBcc, draft.Bcc}} {
 		if field.value == "" {
@@ -46,18 +47,13 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 		if err != nil {
 			return outgoingMessage{}, err
 		}
-		envelope = append(envelope, addresses...)
+		if field.name != headerFrom {
+			envelope = appendMissing(envelope, addresses)
+		}
 		if field.name == headerBcc && !withBcc {
 			continue
 		}
 		writeHeader(field.name, formatted)
-	}
-	if draft.ReplyTo != "" {
-		formatted, _, err := formatAddresses(draft.ReplyTo)
-		if err != nil {
-			return outgoingMessage{}, err
-		}
-		writeHeader(headerReplyTo, formatted)
 	}
 	writeHeader(headerSubject, mime.QEncoding.Encode("utf-8", draft.Subject))
 	writeHeader(headerDate, at.UTC().Format(time.RFC1123Z))
@@ -90,6 +86,33 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 	}
 	header.WriteString("--" + boundary + "--\r\n")
 	return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
+}
+
+const maxHeaderLine = 998
+
+func foldHeader(name, value string) string {
+	var out strings.Builder
+	line := name + ":"
+	for _, word := range strings.Split(value, " ") {
+		next := line + " " + word
+		if len(next) <= maxHeaderLine || line == name+":" {
+			line = next
+			continue
+		}
+		out.WriteString(line + "\r\n")
+		line = " " + word
+	}
+	out.WriteString(line + "\r\n")
+	return out.String()
+}
+
+func appendMissing(list, items []string) []string {
+	for _, item := range items {
+		if !slices.Contains(list, item) {
+			list = append(list, item)
+		}
+	}
+	return list
 }
 
 func formatAddresses(list string) (string, []string, error) {

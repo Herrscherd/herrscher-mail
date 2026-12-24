@@ -28,6 +28,7 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationSchedule:  {Resource: resourceMailbox, Level: contracts.LevelSend},
 		operationCancel:    {Resource: resourceMailbox, Level: contracts.LevelSend},
 		operationOutbox:    {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationResolve:   {Resource: resourceMailbox, Level: contracts.LevelAdmin},
 	}
 	operations := Connector().Operations()
 	if len(operations) != len(want) {

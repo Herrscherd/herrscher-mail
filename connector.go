@@ -35,6 +35,7 @@ const (
 	paramAction       = "action"
 	paramUntil        = "until"
 	paramAccept       = "accept"
+	paramAs           = "as"
 	operationLs       = "ls"
 	operationRead     = "read"
 	operationLabels   = "labels"
@@ -48,6 +49,7 @@ const (
 	operationSchedule = "schedule"
 	operationCancel   = "cancel"
 	operationOutbox   = "outbox"
+	operationResolve  = "resolve"
 	kindGmail         = "gmail"
 	settingExclude    = "exclude"
 	settingClientID   = "client_id"
@@ -56,11 +58,11 @@ const (
 
 // Connector declares the mail connector.
 func Connector() *contracts.Connector {
-	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff)
+	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff, remoteInterval)
 }
 
-func newConnector(client, forge *http.Client, api string, backoff time.Duration) *contracts.Connector {
-	guards := newGuardTable()
+func newConnector(client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+	guards := newGuardTable(remote)
 	probe := forgeProbe{client: forge}
 	return contracts.NewConnector(
 		Family, kinds(), buildFactory(client, api, backoff, guards),
@@ -199,10 +201,19 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 			MaxDataBytes: messageDataBytes,
 		}, cancel),
 		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationResolve, Help: "mail.op.resolve", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				mailboxParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramAs, Help: "mail.param.as", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: messageDataBytes,
+		}, resolve),
+		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, outbox),
+		}, outbox).WithText(outboxText),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:       holds,
 		Forget:      forget,

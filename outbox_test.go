@@ -3,9 +3,11 @@ package mail
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,19 +27,40 @@ const (
 )
 
 func (f *fakeGmail) serveSend(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Raw string `json:"raw"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if r.URL.Query().Get("uploadType") != "multipart" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	raw, err := base64.URLEncoding.DecodeString(body.Raw)
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	reader := multipart.NewReader(r.Body, params["boundary"])
+	metadata, err := reader.NextPart()
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	var fields struct {
+		ThreadID string `json:"threadId"`
+	}
+	if err := json.NewDecoder(metadata).Decode(&fields); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	media, err := reader.NextPart()
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	raw, err := io.ReadAll(media)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	f.sends = append(f.sends, raw)
+	f.threads = append(f.threads, fields.ThreadID)
 	switch f.sendMode {
 	case sendModeRefuse:
 		w.WriteHeader(http.StatusBadRequest)
@@ -236,7 +259,8 @@ func TestALostResponseIsUncertainAndNeverReplayed(t *testing.T) {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
 	notices := pendingNotices(t, connector, config)
-	if len(notices) != 1 || notices[0].ID != "uncertain:"+draft.ID {
+	want := "uncertain:" + draft.ID + ":" + recordOf(t, config, draft.ID).MessageID
+	if len(notices) != 1 || notices[0].ID != want {
 		t.Fatalf("notices = %+v, want one uncertain notice", notices)
 	}
 }
@@ -409,7 +433,7 @@ func TestAnUnreadableOutboxFileIsLeftIntactAndReported(t *testing.T) {
 func TestANoticeIsRaisedOnceUntilItIsAcknowledged(t *testing.T) {
 	_, connector, config, fake := outboxFixture(t)
 	store := draftStore(instanceRoot(config))
-	notice := refusedNotice("probe")
+	notice := unreadableNotice("probe")
 	for range 2 {
 		if err := store.raiseNotice(notice); err != nil {
 			t.Fatal(err)
@@ -426,6 +450,27 @@ func TestANoticeIsRaisedOnceUntilItIsAcknowledged(t *testing.T) {
 	}
 	if got := pendingNotices(t, connector, config); len(got) != 0 {
 		t.Fatalf("notices after ack = %+v, want none", got)
+	}
+}
+
+func TestEachAttemptRaisesItsOwnNotice(t *testing.T) {
+	_, connector, config, fake := outboxFixture(t)
+	store := draftStore(instanceRoot(config))
+	first := refusedNotice(outboxRecord{ID: "probe", MessageID: "<first@example.invalid>"})
+	second := refusedNotice(outboxRecord{ID: "probe", MessageID: "<second@example.invalid>"})
+	for _, notice := range []noticeEntry{first, second} {
+		if err := store.raiseNotice(notice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := pendingNotices(t, connector, config); len(got) != 2 {
+		t.Fatalf("notices = %+v, want one per attempt", got)
+	}
+	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := pendingNotices(t, connector, config); len(got) != 1 || got[0].ID != second.ID {
+		t.Fatalf("notices after acking the first = %+v, want only the second", got)
 	}
 }
 
@@ -484,7 +529,7 @@ func TestAMessageNeverConnectedStaysQueuedAndLeavesOnALaterPass(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	draft := queuedDraft(t, instance, config, "external_recipient")
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	unreachable := newConnector(http.DefaultClient, http.DefaultClient, "http://127.0.0.1:1/users/me", time.Millisecond)
+	unreachable := newConnector(http.DefaultClient, http.DefaultClient, "http://127.0.0.1:1/users/me", time.Millisecond, 0)
 	_ = unreachable.Sync(context.Background(), config, tokenSecrets{token: fake.token})
 	if record := recordOf(t, config, draft.ID); record.State != outboxQueued {
 		t.Fatalf("state = %s, want queued after a connection that was never made", record.State)

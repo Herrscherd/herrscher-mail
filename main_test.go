@@ -1,21 +1,12 @@
 package mail
 
 import (
-	"os"
 	"testing"
 	"time"
 )
 
-func TestMain(m *testing.M) {
-	remoteEvery = 0
-	os.Exit(m.Run())
-}
-
 func TestTheRemotePassWaitsItsIntervalBetweenRuns(t *testing.T) {
-	previous := remoteEvery
-	remoteEvery = remoteInterval
-	t.Cleanup(func() { remoteEvery = previous })
-	guard := &mailboxGuard{}
+	guard := newGuardTable(remoteInterval).of("mailbox")
 	start := time.Now()
 	if !guard.remoteDue(start) {
 		t.Fatal("the first remote pass is not due")

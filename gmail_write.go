@@ -118,6 +118,8 @@ func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error)
 		return retryAfterOf(response), outcomeThrottled, errors.Join(&apiError{code: status}, closeErr)
 	case status == http.StatusForbidden:
 		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorForbidden, &apiError{code: status}, closeErr)
+	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
+		return 0, outcomeAmbiguous, errors.Join(&apiError{code: status}, closeErr)
 	case status >= http.StatusInternalServerError:
 		return 0, outcomeAmbiguous, errors.Join(&apiError{code: status}, closeErr)
 	default:

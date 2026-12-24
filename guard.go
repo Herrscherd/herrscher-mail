@@ -11,25 +11,26 @@ import (
 
 const remoteInterval = 5 * time.Minute
 
-var remoteEvery = remoteInterval
-
 type mailboxGuard struct {
-	writer    chan struct{}
-	mu        sync.Mutex
-	sequence  uint64
-	lastWrite map[string]uint64
-	inFlight  map[string]bool
-	noticeMu  sync.Mutex
-	remoteAt  time.Time
+	writer      chan struct{}
+	mu          sync.Mutex
+	sequence    uint64
+	lastWrite   map[string]uint64
+	inFlight    map[string]bool
+	noticeMu    sync.Mutex
+	remoteAt    time.Time
+	remoteEvery time.Duration
+	retryAt     map[string]time.Time
 }
 
 type guardTable struct {
-	mu     sync.Mutex
-	guards map[string]*mailboxGuard
+	mu          sync.Mutex
+	guards      map[string]*mailboxGuard
+	remoteEvery time.Duration
 }
 
-func newGuardTable() *guardTable {
-	return &guardTable{guards: make(map[string]*mailboxGuard)}
+func newGuardTable(remoteEvery time.Duration) *guardTable {
+	return &guardTable{guards: make(map[string]*mailboxGuard), remoteEvery: remoteEvery}
 }
 
 func (t *guardTable) of(root string) *mailboxGuard {
@@ -37,10 +38,19 @@ func (t *guardTable) of(root string) *mailboxGuard {
 	defer t.mu.Unlock()
 	guard, found := t.guards[root]
 	if !found {
-		guard = &mailboxGuard{writer: make(chan struct{}, 1), lastWrite: make(map[string]uint64), inFlight: make(map[string]bool)}
+		guard = &mailboxGuard{writer: make(chan struct{}, 1), lastWrite: make(map[string]uint64), inFlight: make(map[string]bool), remoteEvery: t.remoteEvery, retryAt: make(map[string]time.Time)}
 		t.guards[root] = guard
 	}
 	return guard
+}
+
+func (g *mailboxGuard) deferRetryLocked(identifier string, now time.Time) {
+	g.retryAt[identifier] = now.Add(g.remoteEvery)
+}
+
+func (g *mailboxGuard) retryWaitsLocked(identifier string, now time.Time) bool {
+	retry, waiting := g.retryAt[identifier]
+	return waiting && now.Before(retry)
 }
 
 func (g *mailboxGuard) now() uint64 {
@@ -96,7 +106,7 @@ func (g *mailboxGuard) remoteDue(now time.Time) bool {
 	if now.Before(g.remoteAt) {
 		return false
 	}
-	g.remoteAt = now.Add(remoteEvery)
+	g.remoteAt = now.Add(g.remoteEvery)
 	return true
 }
 

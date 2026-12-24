@@ -55,6 +55,8 @@ type fakeGmail struct {
 	modifyRefused bool
 	modifyFailing int
 	sends         [][]byte
+	onList        func(f *fakeGmail, start int)
+	threads       []string
 	sendMode      string
 }
 
@@ -263,6 +265,9 @@ func (f *fakeGmail) writeList(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if f.onList != nil {
+		f.onList(f, start)
+	}
 	end := min(start+fakeListPage, len(visible))
 	entries := []map[string]string{}
 	for _, id := range visible[start:end] {
@@ -419,7 +424,7 @@ func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*c
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(tb, "work"), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},

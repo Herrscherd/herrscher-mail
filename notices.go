@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -17,7 +18,9 @@ const (
 	keyNoticeUncert  = "mail.notice.uncertain"
 	keyNoticeBlocked = "mail.notice.blocked"
 	keyNoticeUnread  = "mail.notice.unreadable"
+	keyNoticeUnbuild = "mail.notice.unbuildable"
 	paramNoticeID    = "id"
+	unreadablePrefix = "unreadable:"
 )
 
 type noticeEntry struct {
@@ -31,24 +34,32 @@ type noticeState struct {
 	Seen    []string      `json:"seen"`
 }
 
-func lateNotice(identifier string) noticeEntry {
-	return recordNotice("late:"+identifier, keyNoticeLate, identifier)
+func lateNotice(record outboxRecord) noticeEntry {
+	return attemptNotice("late", keyNoticeLate, record)
 }
 
-func refusedNotice(identifier string) noticeEntry {
-	return recordNotice("refused:"+identifier, keyNoticeRefused, identifier)
+func refusedNotice(record outboxRecord) noticeEntry {
+	return attemptNotice("refused", keyNoticeRefused, record)
 }
 
-func uncertainNotice(identifier string) noticeEntry {
-	return recordNotice("uncertain:"+identifier, keyNoticeUncert, identifier)
+func unbuildableNotice(record outboxRecord) noticeEntry {
+	return attemptNotice("unbuildable", keyNoticeUnbuild, record)
 }
 
-func blockedNotice(identifier string) noticeEntry {
-	return recordNotice("blocked:"+identifier, keyNoticeBlocked, identifier)
+func uncertainNotice(record outboxRecord) noticeEntry {
+	return attemptNotice("uncertain", keyNoticeUncert, record)
+}
+
+func blockedNotice(record outboxRecord) noticeEntry {
+	return attemptNotice("blocked", keyNoticeBlocked, record)
+}
+
+func attemptNotice(kind, key string, record outboxRecord) noticeEntry {
+	return recordNotice(kind+":"+record.ID+":"+record.MessageID, key, record.ID)
 }
 
 func unreadableNotice(identifier string) noticeEntry {
-	return recordNotice("unreadable:"+identifier, keyNoticeUnread, identifier)
+	return recordNotice(unreadablePrefix+identifier, keyNoticeUnread, identifier)
 }
 
 func recordNotice(id, key, identifier string) noticeEntry {
@@ -84,12 +95,31 @@ func (l *library) acknowledgeNotices(ids []string) error {
 	var pending []noticeEntry
 	for _, item := range state.Pending {
 		if slices.Contains(ids, item.ID) {
-			state.Seen = append(state.Seen, item.ID)
+			if strings.HasPrefix(item.ID, unreadablePrefix) {
+				state.Seen = append(state.Seen, item.ID)
+			}
 			continue
 		}
 		pending = append(pending, item)
 	}
 	state.Pending = pending
+	return l.writeJSON(noticesFile, state)
+}
+
+func (l *library) pruneSeen(unreadableNames []string) error {
+	state, err := l.noticeState()
+	if err != nil {
+		return err
+	}
+	live := make([]string, 0, len(unreadableNames))
+	for _, name := range unreadableNames {
+		live = append(live, unreadablePrefix+name)
+	}
+	kept := slices.DeleteFunc(slices.Clone(state.Seen), func(id string) bool { return !slices.Contains(live, id) })
+	if len(kept) == len(state.Seen) {
+		return nil
+	}
+	state.Seen = kept
 	return l.writeJSON(noticesFile, state)
 }
 

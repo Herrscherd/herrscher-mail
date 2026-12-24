@@ -70,6 +70,7 @@ type Draft struct {
 	ReplyTo     string            `json:"reply_to"`
 	InReplyTo   string            `json:"in_reply_to"`
 	References  string            `json:"references"`
+	ThreadID    string            `json:"thread_id,omitempty"`
 	Attachments []draftAttachment `json:"attachments"`
 	Created     time.Time         `json:"created"`
 	Updated     time.Time         `json:"updated"`

@@ -21,6 +21,7 @@ func (a *account) departDue(ctx context.Context, store *library, guard *mailboxG
 	for _, name := range names {
 		errs = append(errs, a.raise(guard, store, unreadableNotice(name)))
 	}
+	errs = append(errs, store.pruneSeen(names))
 	for _, identifier := range ids {
 		errs = append(errs, a.departOne(ctx, store, guard, identifier))
 	}
@@ -59,7 +60,10 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
-		return err
+		return errors.Join(err, guard.mutate([]string{identifier}, func() error {
+			guard.deferRetryLocked(identifier, time.Now())
+			return nil
+		}))
 	}
 	record, claimed, err := a.claim(store, guard, identifier, time.Now())
 	if err != nil || !claimed {
@@ -72,7 +76,7 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
 	sendErr := guard.writeRemote(ctx, func() error {
-		return client.sendMessage(ctx, raw)
+		return client.sendMessage(ctx, record.Draft.ThreadID, raw)
 	})
 	return a.settle(store, guard, record, sendErr)
 }
@@ -94,7 +98,10 @@ func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier st
 			return a.block(store, guard, current)
 		}
 		if now.Sub(current.Departs) > lateAfter {
-			return a.returnToDraft(store, guard, current, lateNotice(current.ID))
+			return a.returnToDraft(store, guard, current, lateNotice(current))
+		}
+		if guard.retryWaitsLocked(identifier, now) {
+			return nil
 		}
 		due = true
 		return nil
@@ -123,6 +130,7 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 			return errors.Join(err, store.saveRecord(queued))
 		}
 		guard.inFlight[identifier] = true
+		delete(guard.retryAt, identifier)
 		record = current
 		claimed = true
 		return nil
@@ -142,11 +150,14 @@ func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecor
 				return err
 			}
 			return store.removeTree(filepath.Join(store.root, draftFilesDir(record.ID)))
-		case errors.Is(sendErr, errSendRefused), errors.Is(sendErr, errBuildMessage):
-			return a.returnToDraft(store, guard, record, refusedNotice(record.ID))
+		case errors.Is(sendErr, errBuildMessage):
+			return a.returnToDraft(store, guard, record, unbuildableNotice(record))
+		case errors.Is(sendErr, errSendRefused):
+			return a.returnToDraft(store, guard, record, refusedNotice(record))
 		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
 			record.State = outboxQueued
 			record.Updated = now
+			guard.deferRetryLocked(record.ID, now)
 			return store.saveRecord(record)
 		default:
 			record.State = outboxUncertain
@@ -154,7 +165,7 @@ func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecor
 			if err := store.saveRecord(record); err != nil {
 				return err
 			}
-			return a.raise(guard, store, uncertainNotice(record.ID))
+			return a.raise(guard, store, uncertainNotice(record))
 		}
 	})
 }
@@ -176,7 +187,7 @@ func (a *account) settleStale(store *library, guard *mailboxGuard, identifier st
 		if err := store.saveRecord(current); err != nil {
 			return err
 		}
-		return a.raise(guard, store, uncertainNotice(identifier))
+		return a.raise(guard, store, uncertainNotice(current))
 	})
 }
 
@@ -186,7 +197,7 @@ func (a *account) block(store *library, guard *mailboxGuard, record outboxRecord
 	if err := store.saveRecord(record); err != nil {
 		return err
 	}
-	return a.raise(guard, store, blockedNotice(record.ID))
+	return a.raise(guard, store, blockedNotice(record))
 }
 
 func (a *account) returnToDraft(store *library, guard *mailboxGuard, record outboxRecord, notice noticeEntry) error {
@@ -212,17 +223,32 @@ func (a *account) raise(guard *mailboxGuard, store *library, notice noticeEntry)
 }
 
 func (a *account) outgoingBytes(store *library, record outboxRecord, at time.Time) ([]byte, error) {
-	attachments := make([]attachmentBody, 0, len(record.Draft.Attachments))
-	for _, item := range record.Draft.Attachments {
-		data, err := os.ReadFile(filepath.Join(store.root, draftFilesDir(record.ID), item.File))
-		if err != nil {
-			return nil, errors.Join(errSendRefused, errBuildMessage, err)
-		}
-		attachments = append(attachments, attachmentBody{Name: item.Name, Data: data})
+	attachments, err := readAttachments(store, record)
+	if err != nil {
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, at, true)
 	if err != nil {
 		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	return message.Data, nil
+}
+
+func readAttachments(store *library, record outboxRecord) ([]attachmentBody, error) {
+	attachments := make([]attachmentBody, 0, len(record.Draft.Attachments))
+	if len(record.Draft.Attachments) == 0 {
+		return attachments, nil
+	}
+	root, err := os.OpenRoot(filepath.Join(store.root, draftFilesDir(record.ID)))
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range record.Draft.Attachments {
+		data, err := root.ReadFile(item.File)
+		if err != nil {
+			return nil, errors.Join(err, root.Close())
+		}
+		attachments = append(attachments, attachmentBody{Name: item.Name, Data: data})
+	}
+	return attachments, root.Close()
 }

@@ -123,6 +123,8 @@ func (a *account) pass(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
+	store := draftStore(a.root)
+	gmailPass.between = func() error { return a.departDue(ctx, store, a.guards.of(a.root)) }
 	return gmailPass.run(ctx)
 }
 

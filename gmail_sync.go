@@ -45,6 +45,7 @@ type gmailSync struct {
 	client     gmailClient
 	state      syncState
 	guard      *mailboxGuard
+	between    func() error
 }
 
 func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard) (*gmailSync, error) {
@@ -71,6 +72,9 @@ func (s *gmailSync) pass(ctx context.Context) error {
 	if err := s.refreshLabels(ctx); err != nil {
 		return err
 	}
+	if err := s.departBetween(); err != nil {
+		return err
+	}
 	if s.state.Cursor == "" {
 		if err := s.restart(ctx); err != nil {
 			return err
@@ -79,17 +83,33 @@ func (s *gmailSync) pass(ctx context.Context) error {
 	if err := s.history(ctx); err != nil {
 		return err
 	}
+	if err := s.departBetween(); err != nil {
+		return err
+	}
 	if s.state.Listing {
 		if err := s.list(ctx); err != nil {
 			return err
 		}
+	}
+	if err := s.departBetween(); err != nil {
+		return err
 	}
 	if s.state.Verify {
 		if err := s.verify(ctx); err != nil {
 			return err
 		}
 	}
+	if err := s.departBetween(); err != nil {
+		return err
+	}
 	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx))
+}
+
+func (s *gmailSync) departBetween() error {
+	if s.between == nil {
+		return nil
+	}
+	return s.between()
 }
 
 func (s *gmailSync) save() error {
@@ -134,6 +154,9 @@ func (s *gmailSync) history(ctx context.Context) error {
 		}
 		s.state.HistoryToken = page.NextPageToken
 		s.state.HistoryOffset = 0
+		if err := s.departBetween(); err != nil {
+			return err
+		}
 	}
 }
 
@@ -252,6 +275,9 @@ func (s *gmailSync) list(ctx context.Context) error {
 		}
 		s.state.Token = page.NextPageToken
 		s.state.Last = ""
+		if err := s.departBetween(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
