@@ -126,7 +126,7 @@ func (m rawMessage) metadataResult() mailapi.MailMetadata {
 	return mailapi.MailMetadata{
 		ID:         m.ID,
 		Thread:     m.ThreadID,
-		Subject:    m.headerValue(headerSubject),
+		Subject:    decodeText(m.headerValue(headerSubject)),
 		From:       firstAddress(m.headerValue(headerFrom)),
 		Recipients: recipientAddresses(m.headerValue(headerTo), m.headerValue(headerCc)),
 		Date:       m.date(),

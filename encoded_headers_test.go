@@ -1,0 +1,123 @@
+package mail
+
+import (
+	"context"
+	"encoding/base64"
+	"slices"
+	"testing"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	encodedDupont = "=?UTF-8?Q?Dupont=2C_Jean?= <jean@shop.example>"
+	encodedRenee  = "=?UTF-8?Q?Ren=C3=A9e_Dupont=2C_Jean?= <jean@shop.example>"
+)
+
+func encodedWordB(text string) string {
+	return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(text)) + "?="
+}
+
+func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+	t.Helper()
+	fake := newFakeGmail()
+	fake.labels = []Label{
+		{ID: "INBOX", Name: "INBOX", Type: "system"},
+		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
+		{ID: "Label_1", Name: "Projets", Type: "user"},
+	}
+	for _, message := range messages {
+		fake.add(message)
+	}
+	connector, config := mailboxConfigExcluding(t, fake, excluded)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := instance.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return instance, connector, config, fake
+}
+
+func listedSummaries(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) []summary {
+	t.Helper()
+	output, err := instance.Run(context.Background(), operationLs, ruleCall(config, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded[[]summary](t, output.Data)
+}
+
+func TestAnEncodedDisplayNameIsStoredDecodedInTheListingAndTheSearch(t *testing.T) {
+	message := gmailMessage("e1", encodedRenee, encodedWordB("Facture électricité"), "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	items := listedSummaries(t, instance, config)
+	if len(items) != 1 || items[0].From != `"Renée Dupont, Jean" <jean@shop.example>` || items[0].Subject != "Facture électricité" {
+		t.Fatalf("listing = %+v, want the decoded name and subject", items)
+	}
+	expectIDs(t, instance, config, map[string]string{paramQuery: "renee"}, "e1")
+	expectIDs(t, instance, config, map[string]string{paramQuery: "électricité"}, "e1")
+}
+
+func TestAReplyToAnEncodedDisplayNameQuotesItOnce(t *testing.T) {
+	message := gmailMessage("e1", encodedDupont, encodedWordB("Facture"), "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "e1"})
+	if reply.To != `"Dupont, Jean" <jean@shop.example>` {
+		t.Errorf("reply to = %q, want the decoded name quoted once", reply.To)
+	}
+	if reply.Subject != "Re: Facture" {
+		t.Errorf("reply subject = %q, want the decoded subject", reply.Subject)
+	}
+}
+
+func TestARuleReadsTheDecodedDisplayName(t *testing.T) {
+	message := gmailMessage("e1", encodedRenee, "Plan", "corps", []string{"INBOX"}, ruleFuture())
+	instance, connector, config, fake := encodedMailbox(t, "", message)
+	if err := setRule(instance, config, "renee", "star", map[string]string{paramQuery: "renee"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, connector, config, fake)
+	if got := fake.labelsOf("e1"); !slices.Contains(got, gmailStarred) {
+		t.Fatalf("remote labels of e1 = %v, want STARRED from the decoded name", got)
+	}
+}
+
+func TestAnEncodedNameCannotHideOrForgeAnExcludedDomain(t *testing.T) {
+	cases := []struct {
+		name   string
+		from   string
+		hidden bool
+	}{
+		{"excluded domain spelled in an encoded name", "=?UTF-8?Q?bank.example?= <jean@shop.example>", false},
+		{"address spelled inside an encoded quoted name", `=?UTF-8?Q?=22_=3Cx@bank.example=3E?= <jean@shop.example>`, false},
+		{"real excluded address behind an encoded name", "=?UTF-8?Q?Jean?= <jean@bank.example>", true},
+		{"unparseable header with an excluded address", "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@bank.example>", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			message := gmailMessage("e1", tc.from, "Sujet", "corps", []string{"INBOX"}, syncWhen())
+			instance, _, config, _ := encodedMailbox(t, "bank.example", message)
+			want := []string{"e1"}
+			if tc.hidden {
+				want = nil
+			}
+			expectIDs(t, instance, config, map[string]string{paramQuery: "sujet"}, want...)
+		})
+	}
+}
+
+func TestAnEncodedWordWithAControlCharacterCannotAddALine(t *testing.T) {
+	message := gmailMessage("e1", "=?UTF-8?Q?Dupont=0A=2C_Jean?= <jean@shop.example>", "=?UTF-8?Q?a=0Ab?=", "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	items := listedSummaries(t, instance, config)
+	if len(items) != 1 || items[0].From != "jean@shop.example" || items[0].Subject != "=?UTF-8?Q?a=0Ab?=" {
+		t.Fatalf("listing = %+v, want the address alone and the subject kept encoded", items)
+	}
+}

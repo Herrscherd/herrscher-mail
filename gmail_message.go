@@ -30,7 +30,21 @@ func newMessage(raw rawMessage) Message {
 		Body:        bodyOf(raw.Payload),
 		Attachments: attachmentsOf(raw.Payload, nil),
 	}
-	return withLabels(message, raw.LabelIDs).bounded()
+	return withLabels(message.displayed(), raw.LabelIDs).bounded()
+}
+
+func (m Message) displayed() Message {
+	m.From = displayAddresses(m.From)
+	m.Sender = displayAddresses(m.Sender)
+	m.ReplyTo = displayAddresses(m.ReplyTo)
+	m.To = displayAddresses(m.To)
+	m.Cc = displayAddresses(m.Cc)
+	m.Bcc = displayAddresses(m.Bcc)
+	m.Subject = decodeText(m.Subject)
+	for index := range m.Attachments {
+		m.Attachments[index].Name = decodeText(m.Attachments[index].Name)
+	}
+	return m
 }
 
 func withLabels(message Message, labelIDs []string) Message {
