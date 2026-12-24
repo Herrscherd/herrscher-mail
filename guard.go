@@ -37,13 +37,6 @@ func (g *mailboxGuard) now() uint64 {
 	return g.sequence
 }
 
-func (g *mailboxGuard) begin() uint64 {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	clear(g.lastWrite)
-	return g.sequence
-}
-
 func (g *mailboxGuard) hold(read func() error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()

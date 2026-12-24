@@ -55,7 +55,7 @@ func (s *gmailSync) decideRelease(identifier string) (uint64, releaseDecision, e
 	err := s.guard.hold(func() error {
 		observed = s.guard.sequence
 		var err error
-		decision, err = s.library.releaseDecisionFor(identifier, time.Now(), s.exclusions.excludesMessage)
+		decision, err = s.library.releaseDecisionFor(identifier, time.Now())
 		return err
 	})
 	if err != nil || decision != releaseDrop {

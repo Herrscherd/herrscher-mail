@@ -178,7 +178,7 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := guard.begin()
+	started := guard.now()
 	err = guard.mutate([]string{"0d4"}, func() error {
 		fresh, openErr := openLibrary(root)
 		if openErr != nil {

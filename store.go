@@ -220,6 +220,13 @@ func (l *library) put(message Message) error {
 }
 
 func (l *library) remove(identifier string) error {
+	if err := l.discard(identifier); err != nil {
+		return err
+	}
+	return l.forgetWaiting(identifier)
+}
+
+func (l *library) discard(identifier string) error {
 	if !validMessageID(identifier) {
 		return nil
 	}
@@ -228,7 +235,7 @@ func (l *library) remove(identifier string) error {
 	}
 	delete(l.entries, identifier)
 	delete(l.broken, identifier)
-	return l.forgetWaiting(identifier)
+	return nil
 }
 
 func (l *library) removeFile(name string) error {
@@ -252,7 +259,7 @@ func (l *library) dropWhere(drop func(Message) bool) error {
 	messages := l.list()
 	for index := range messages {
 		if drop(messages[index]) {
-			if err := l.remove(messages[index].ID); err != nil {
+			if err := l.discard(messages[index].ID); err != nil {
 				return err
 			}
 		}

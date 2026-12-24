@@ -126,6 +126,14 @@ type folderCount struct {
 }
 
 func (a *account) placement() (placement, error) {
+	layout, err := a.placementForEdit()
+	if err != nil {
+		return placement{}, err
+	}
+	return layout, layout.unreadable
+}
+
+func (a *account) placementForEdit() (placement, error) {
 	lib, err := openLibrary(a.root)
 	if err != nil {
 		return placement{}, err

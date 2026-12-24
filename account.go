@@ -111,7 +111,7 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	guard := a.guards.of(a.root)
-	started := guard.begin()
+	started := guard.now()
 	passErr := a.pass(ctx, lib)
 	return errors.Join(passErr, a.tidy(guard, lib, started))
 }

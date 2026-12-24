@@ -184,7 +184,7 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := a.placement()
+	layout, err := a.placementForEdit()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -255,15 +255,14 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 	}
 	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
 	if remoteErr != nil {
-		if !definitelyNotApplied(remoteErr) {
-			return remoteErr
-		}
-		restoreErr := guard.settle(ids, observed, func(kept []string) error {
+		return errors.Join(remoteErr, guard.settle(ids, observed, func(kept []string) error {
+			if !definitelyNotApplied(remoteErr) {
+				return settleDates(lib, kept, edit)
+			}
 			return lib.withSnoozes(func(dates map[string]time.Time) {
 				restorePrior(dates, kept, prior)
 			})
-		})
-		return errors.Join(remoteErr, restoreErr)
+		}))
 	}
 	return guard.settle(ids, observed, func(kept []string) error {
 		return a.applyEdit(kept, edit)
@@ -332,9 +331,6 @@ func folders(_ context.Context, mailbox *account, _ contracts.OperationCall) (co
 	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
-	}
-	if layout.unreadable != nil {
-		return contracts.OperationOutput{}, layout.unreadable
 	}
 	return contracts.OperationOutput{Data: folderCounts(messages, layout)}, nil
 }

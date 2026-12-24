@@ -119,7 +119,7 @@ func TestAnAnswerToAWriteNeverNamesTheBodyOfAnUnknownOutcome(t *testing.T) {
 
 func TestTheGuardSettleLeavesOutAnIdentifierTheOperatorWroteAfterTheObservation(t *testing.T) {
 	guard := newGuardTable().of("mailbox")
-	observed := guard.begin()
+	observed := guard.now()
 	if err := guard.mutate([]string{"0a1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -133,16 +133,5 @@ func TestTheGuardSettleLeavesOutAnIdentifierTheOperatorWroteAfterTheObservation(
 	}
 	if !slices.Equal(applied, []string{"0d4"}) {
 		t.Fatalf("settle applied %v, want only 0d4", applied)
-	}
-}
-
-func TestAPassStartForgetsTheWritesOfEarlierPasses(t *testing.T) {
-	guard := newGuardTable().of("mailbox")
-	if err := guard.mutate([]string{"0a1"}, func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	guard.begin()
-	if len(guard.lastWrite) != 0 {
-		t.Errorf("a new pass still remembers %d earlier writes", len(guard.lastWrite))
 	}
 }

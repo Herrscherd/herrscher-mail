@@ -7,7 +7,7 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs four phases in order, each with its own
+A pass of the Gmail connector runs five phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -34,8 +34,9 @@ verification are started again. The failure of a pass never deletes a message:
 only a deletion confirmed by Gmail, an exclusion or the storage cap does. The
 next pass resumes from the saved positions.
 
-Failures come in two kinds. A general failure (HTTP 401, 403 or 429 after its
-retries, a lost connection, a spent budget) changes no position and puts no
+Failures come in two kinds. A general failure (HTTP 401, 403 or 429, a lost
+connection, a spent budget) stops the pass, after the retries that a 429 and a
+403 for a quota are given. It changes no position and puts no
 message on the retry list. A server error (HTTP 5xx) that persists after the
 retries belongs to one message: the message is put on the retry list, the
 position moves past it, and the pass stops with the error. Its stored copy, if
@@ -103,10 +104,10 @@ Snooze:
 
 | Step | If the process stops here | Gmail |
 |---|---|---|
-| 1. The dates of the batch are written in one file write | Dates set; the message is still in the local inbox, and the next pass drops the date when it sees INBOX again | Unchanged |
+| 1. The dates of the batch are written in one file write | Dates set: the message is listed as snoozed and comes back at its date. Gmail still shows it in its inbox | Unchanged |
 | 2. batchModify removes INBOX | Same as step 1 | INBOX removed, if the request was applied |
 | 3a. Gmail refuses (4xx) | Prior dates restored, unless the operator wrote since | Unchanged |
-| 3b. No clear answer (5xx, lost connection) | Dates kept, error returned | Unknown: INBOX may be removed |
+| 3b. No clear answer (5xx, lost connection) | Dates confirmed, unless the operator wrote since; error returned | Unknown: INBOX may be removed |
 | 4. Success | Local labels applied and dates confirmed | INBOX removed |
 
 Release:
@@ -114,9 +115,9 @@ Release:
 | Step | If the process stops here | Gmail |
 |---|---|---|
 | 1. Due dates are listed under the guard | Nothing changed | Unchanged |
-| 2. Decision under the guard: the date is still set, and the stored message has no INBOX, TRASH or SPAM and is not excluded; otherwise the date is dropped | Nothing changed | Unchanged |
+| 2. Decision under the guard: the date is dropped when the operator put the message in the trash or in spam. A message that is stale, excluded since or no longer stored is still released, so its reminder is never lost | Nothing changed | Unchanged |
 | 3. batchModify adds INBOX and UNREAD | Date and local snooze still there; a failed release keeps the date and the next pass retries it | INBOX and UNREAD added, if applied |
-| 4. The local message is updated and the date forgotten, under the guard, skipping identifiers the operator wrote since step 2 | Local message back in the inbox | Same as step 3 |
+| 4. The local message is updated and the date forgotten, under the guard, skipping identifiers the operator wrote since step 2 | Local message back in the inbox. A 404 at step 3 forgets the date | Same as step 3 |
 
 Writes and remote-derived changes share a lock per mailbox, held only while the
 local files are written and never across a network call. A remote answer read

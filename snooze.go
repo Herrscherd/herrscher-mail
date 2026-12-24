@@ -99,7 +99,7 @@ func (l *library) dueSnoozes(now time.Time) ([]snoozeEntry, error) {
 	return due, nil
 }
 
-func (l *library) releaseDecisionFor(identifier string, now time.Time, excluded func(Message) bool) (releaseDecision, error) {
+func (l *library) releaseDecisionFor(identifier string, now time.Time) (releaseDecision, error) {
 	dates, err := l.snoozeDates()
 	if err != nil {
 		return releaseWait, err
@@ -111,13 +111,13 @@ func (l *library) releaseDecisionFor(identifier string, now time.Time, excluded 
 	message, err := l.get(identifier)
 	switch {
 	case errors.Is(err, ErrNoMessage):
-		return releaseDrop, nil
+		return releaseNow, nil
 	case isUnreadableStored(err):
 		return releaseWait, nil
 	case err != nil:
 		return releaseWait, err
 	}
-	if excluded(message) || hasAnyLabel(message, gmailInbox, gmailTrash, gmailSpam) {
+	if hasAnyLabel(message, gmailTrash, gmailSpam) {
 		return releaseDrop, nil
 	}
 	return releaseNow, nil
