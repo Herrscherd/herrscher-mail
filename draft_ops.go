@@ -17,6 +17,8 @@ import (
 type draftSummary struct {
 	ID          string    `json:"id"`
 	To          string    `json:"to"`
+	Cc          string    `json:"cc"`
+	Bcc         string    `json:"bcc"`
 	Subject     string    `json:"subject"`
 	Updated     time.Time `json:"updated"`
 	Attachments int       `json:"attachments"`
@@ -286,7 +288,7 @@ func drafts(_ context.Context, mailbox *account, _ contracts.OperationCall) (con
 }
 
 func (d *Draft) summary() draftSummary {
-	return draftSummary{ID: d.ID, To: d.To, Subject: d.Subject, Updated: d.Updated, Attachments: len(d.Attachments)}
+	return draftSummary{ID: d.ID, To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, Updated: d.Updated, Attachments: len(d.Attachments)}
 }
 
 func (a *account) visibleDrafts() ([]Draft, []string, error) {
@@ -442,20 +444,19 @@ func discard(_ context.Context, mailbox *account, call contracts.OperationCall) 
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
-	if err := mailbox.discardDraft(identifier); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+	if err := mailbox.discardDraft(draftStore(mailbox.root), identifier); err != nil {
+		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func (a *account) discardDraft(identifier string) error {
+func (a *account) discardDraft(store *library, identifier string) error {
 	if !validMessageID(identifier) {
-		return ErrNoDraft
+		return unsent(ErrNoDraft)
 	}
 	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		store := draftStore(a.root)
 		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
-			return err
+			return unsent(err)
 		}
 		return store.discardDraft(identifier)
 	})

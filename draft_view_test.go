@@ -59,3 +59,13 @@ func TestAnEmptyDraftsListingSaysSo(t *testing.T) {
 		t.Errorf("drafts = %q", text)
 	}
 }
+
+func TestTheDraftsListingShowsTheHiddenRecipients(t *testing.T) {
+	text, err := draftsText(testView(t, []draftSummary{{ID: "d1", Cc: "carl@partner.test", Bcc: "dana@partner.test", Subject: "Hi"}}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "  carl@partner.test, dana@partner.test  Hi  ") {
+		t.Errorf("drafts = %q, want the copied and hidden recipients", text)
+	}
+}

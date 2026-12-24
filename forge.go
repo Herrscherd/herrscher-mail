@@ -29,11 +29,11 @@ type forgeRepo struct {
 }
 
 func (r forgeRepo) String() string {
-	return r.Owner + "/" + r.Name
+	return r.Host + "/" + r.Owner + "/" + r.Name
 }
 
 func (r forgeRepo) url() string {
-	return "https://" + r.Host + "/" + r.Owner + "/" + r.Name
+	return "https://" + r.String()
 }
 
 type forgeProbe struct {
