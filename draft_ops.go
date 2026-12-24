@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/mail"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +19,17 @@ type draftSummary struct {
 	Subject     string    `json:"subject"`
 	Updated     time.Time `json:"updated"`
 	Attachments int       `json:"attachments"`
+}
+
+type draftListing struct {
+	Truncated  bool     `json:"truncated"`
+	Unreadable []string `json:"unreadable,omitempty"`
+}
+
+type draftPersist func(*library, Draft) error
+
+func saveDraftFile(store *library, draft Draft) error {
+	return store.saveDraft(draft)
 }
 
 func unsent(err error) error {
@@ -63,6 +76,9 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 		if err != nil {
 			return err
 		}
+		if sweepErr := store.sweepAttachments(identifier, draft); sweepErr != nil {
+			return sweepErr
+		}
 		draft, err = a.applyDraftFields(draft, call)
 		if err != nil {
 			return err
@@ -106,10 +122,21 @@ func (a *account) applyDraftFields(draft Draft, call contracts.OperationCall) (D
 	setField(&draft.Bcc, paramBcc)
 	setField(&draft.Subject, paramSubject)
 	setField(&draft.Body, paramBody)
+	everyone, err := allOption(call)
+	if err != nil {
+		return Draft{}, err
+	}
 	if reply, given := call.Value(paramReply); given {
-		if err := a.answer(&draft, reply, call); err != nil {
+		if err := a.answer(&draft, reply, everyone, call); err != nil {
 			return Draft{}, err
 		}
+	}
+	if draft.From == "" {
+		own, err := a.ownAddress()
+		if err != nil {
+			return Draft{}, err
+		}
+		draft.From = own
 	}
 	if err := draft.validate(); err != nil {
 		return Draft{}, err
@@ -121,26 +148,86 @@ func (a *account) applyDraftFields(draft Draft, call contracts.OperationCall) (D
 	return draft, nil
 }
 
-func (a *account) answer(draft *Draft, identifier string, call contracts.OperationCall) error {
+func allOption(call contracts.OperationCall) (bool, error) {
+	value, given := call.Value(paramAll)
+	if !given {
+		return false, nil
+	}
+	if value != allRecipientsValue {
+		return false, ErrBadChoice
+	}
+	if _, replying := call.Value(paramReply); !replying {
+		return false, ErrAllNeedsReply
+	}
+	return true, nil
+}
+
+func (a *account) ownAddress() (string, error) {
+	var state syncState
+	found, err := draftStore(a.root).readJSON(syncFile, &state)
+	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", nil
+	}
+	return state.Address, nil
+}
+
+func (a *account) answer(draft *Draft, identifier string, everyone bool, call contracts.OperationCall) error {
 	message, err := a.message(identifier)
 	if err != nil {
 		return err
 	}
+	_, toGiven := call.Value(paramRecipients)
+	_, subjectGiven := call.Value(paramSubject)
+	_, ccGiven := call.Value(paramCc)
+	copiesCc := everyone && !ccGiven
+	if message.AddressesCut && (!toGiven || copiesCc) {
+		return ErrCopyRecipients
+	}
 	draft.ReplyTo = message.ID
 	draft.InReplyTo = message.MessageID
 	draft.References = strings.TrimSpace(message.References + " " + message.MessageID)
-	if _, given := call.Value(paramRecipients); !given {
+	if !toGiven {
 		draft.To = replyRecipient(message)
 	}
-	if _, given := call.Value(paramSubject); !given {
+	if !subjectGiven {
 		draft.Subject = replySubject(message.Subject)
 	}
-	if everyone, _ := call.Value(paramAll); everyone == allRecipientsValue {
-		if _, given := call.Value(paramCc); !given {
-			draft.Cc = joinAddresses(message.To, message.Cc)
+	if copiesCc {
+		own, err := a.ownAddress()
+		if err != nil {
+			return err
 		}
+		copies, err := withoutAddress(joinAddresses(message.To, message.Cc), own)
+		if err != nil {
+			return err
+		}
+		draft.Cc = copies
 	}
 	return nil
+}
+
+func withoutAddress(list, own string) (string, error) {
+	if strings.TrimSpace(list) == "" {
+		return "", nil
+	}
+	addresses, err := mail.ParseAddressList(list)
+	if err != nil {
+		return "", ErrCopyRecipients
+	}
+	var kept []string
+	for _, address := range addresses {
+		if own != "" && strings.EqualFold(address.Address, own) {
+			continue
+		}
+		kept = append(kept, address.String())
+	}
+	return strings.Join(kept, ", "), nil
 }
 
 func replyRecipient(message Message) string {
@@ -168,39 +255,51 @@ func joinAddresses(parts ...string) string {
 }
 
 func drafts(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := mailbox.visibleDrafts()
+	found, unreadable, err := mailbox.visibleDrafts()
 	if err != nil {
 		return contracts.OperationOutput{}, err
+	}
+	truncated := len(found) > ListMessages
+	if truncated {
+		found = found[:ListMessages]
 	}
 	summaries := make([]draftSummary, 0, len(found))
 	for index := range found {
 		summaries = append(summaries, found[index].summary())
 	}
-	return contracts.OperationOutput{Data: summaries}, nil
+	return contracts.OperationOutput{Data: summaries, Meta: draftListing{Truncated: truncated, Unreadable: unreadable}}, nil
 }
 
 func (d *Draft) summary() draftSummary {
 	return draftSummary{ID: d.ID, To: d.To, Subject: d.Subject, Updated: d.Updated, Attachments: len(d.Attachments)}
 }
 
-func (a *account) visibleDrafts() ([]Draft, error) {
+func (a *account) visibleDrafts() ([]Draft, []string, error) {
 	store := draftStore(a.root)
 	ids, err := store.draftIDs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var kept []Draft
+	var unreadable []string
 	for _, identifier := range ids {
 		draft, err := store.loadDraft(identifier)
+		if errors.Is(err, ErrUnreadableDraft) {
+			unreadable = append(unreadable, identifier)
+			continue
+		}
+		if errors.Is(err, ErrNoDraft) {
+			continue
+		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !draft.excludedBy(a.exclusions) {
 			kept = append(kept, draft)
 		}
 	}
 	slices.SortFunc(kept, func(x, y Draft) int { return y.Updated.Compare(x.Updated) })
-	return kept, nil
+	return kept, unreadable, nil
 }
 
 func draftRead(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -230,6 +329,10 @@ func attach(_ context.Context, mailbox *account, call contracts.OperationCall) (
 }
 
 func (a *account) attachFile(identifier, rawName string, source io.Reader) (Draft, error) {
+	return a.attachFileWith(identifier, rawName, source, saveDraftFile)
+}
+
+func (a *account) attachFileWith(identifier, rawName string, source io.Reader, persist draftPersist) (Draft, error) {
 	name, err := attachmentName(rawName)
 	if err != nil {
 		return Draft{}, err
@@ -237,29 +340,48 @@ func (a *account) attachFile(identifier, rawName string, source io.Reader) (Draf
 	if !validMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
+	store := draftStore(a.root)
+	staged, err := store.stageAttachment(identifier, source)
+	if err != nil {
+		return Draft{}, err
+	}
 	var result Draft
 	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		store := draftStore(a.root)
-		draft, loadErr := a.visibleDraft(store, identifier)
-		if loadErr != nil {
-			return loadErr
-		}
-		if _, replacing := draft.attachment(name); !replacing && len(draft.Attachments) >= maxDraftAttachments {
-			return ErrTooManyAttachments
-		}
-		size, storeErr := store.storeAttachment(identifier, name, source)
-		if storeErr != nil {
-			return storeErr
-		}
-		draft.setAttachment(draftAttachment{Name: name, Size: size})
-		draft.Updated = time.Now().UTC()
-		if saveErr := store.saveDraft(draft); saveErr != nil {
-			return errors.Join(saveErr, store.removeAttachment(identifier, name))
-		}
-		result = draft
-		return nil
+		var placeErr error
+		result, placeErr = a.placeAttachment(store, identifier, name, staged.path, staged.size, persist)
+		return placeErr
 	})
-	return result, err
+	if err != nil {
+		return Draft{}, errors.Join(err, removeIfPresent(staged.path))
+	}
+	return result, nil
+}
+
+func (a *account) placeAttachment(store *library, identifier, name, staged string, size int64, persist draftPersist) (Draft, error) {
+	draft, err := a.visibleDraft(store, identifier)
+	if err != nil {
+		return Draft{}, err
+	}
+	_, replacing := draft.attachment(name)
+	if !replacing && len(draft.Attachments) >= maxDraftAttachments {
+		return Draft{}, ErrTooManyAttachments
+	}
+	if sweepErr := store.sweepAttachments(identifier, draft); sweepErr != nil {
+		return Draft{}, sweepErr
+	}
+	file, err := newDraftID()
+	if err != nil {
+		return Draft{}, err
+	}
+	if err := store.placeStaged(identifier, staged, file); err != nil {
+		return Draft{}, err
+	}
+	draft.setAttachment(draftAttachment{Name: name, File: file, Size: size})
+	draft.Updated = time.Now().UTC()
+	if err := persist(store, draft); err != nil {
+		return Draft{}, errors.Join(err, store.removeAttachment(identifier, file))
+	}
+	return draft, nil
 }
 
 func detach(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -283,14 +405,14 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 		if err != nil {
 			return err
 		}
+		if err := store.sweepAttachments(identifier, draft); err != nil {
+			return err
+		}
 		if !draft.dropAttachment(name) {
 			return ErrNoAttachment
 		}
 		draft.Updated = time.Now().UTC()
 		if err := store.saveDraft(draft); err != nil {
-			return err
-		}
-		if err := store.removeAttachment(identifier, name); err != nil {
 			return err
 		}
 		result = draft
@@ -316,7 +438,7 @@ func (a *account) discardDraft(identifier string) error {
 	}
 	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		store := draftStore(a.root)
-		if _, err := store.loadDraft(identifier); err != nil {
+		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
 			return err
 		}
 		return store.discardDraft(identifier)

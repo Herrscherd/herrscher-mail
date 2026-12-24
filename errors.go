@@ -51,6 +51,9 @@ const (
 	keyBadAttachName     = "mail.error.bad_attachment_name"
 	keyNoAttachment      = "mail.error.no_attachment"
 	keyExcludedAddress   = "mail.error.excluded_address"
+	keyBadReference      = "mail.error.bad_reference"
+	keyCopyRecipients    = "mail.error.copy_recipients"
+	keyAllNeedsReply     = "mail.error.all_needs_reply"
 )
 
 var (
@@ -93,10 +96,16 @@ var (
 	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
 	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.
 	ErrBadAddress = &messageError{text: "an address of the draft is not a valid mail address", key: keyBadAddress}
-	// ErrHeaderBreak reports a header value holding a line break, which would inject a header.
-	ErrHeaderBreak = &messageError{text: "a line break is not allowed in an address, a subject or a file name", key: keyHeaderBreak}
-	// ErrFieldTooLarge reports a subject longer than the connector keeps.
-	ErrFieldTooLarge = &messageError{text: "the subject of the draft is longer than the connector keeps", key: keyFieldTooLarge}
+	// ErrHeaderBreak reports a header value holding a control character, which would inject a header.
+	ErrHeaderBreak = &messageError{text: "a control character is not allowed in an address, a subject or a file name", key: keyHeaderBreak}
+	// ErrFieldTooLarge reports a field of the draft longer than the connector keeps.
+	ErrFieldTooLarge = &messageError{text: "a field of the draft is longer than the connector keeps", key: keyFieldTooLarge}
+	// ErrBadReference reports a message reference that is not an identifier between angle brackets.
+	ErrBadReference = &messageError{text: "a message reference of the draft is not an identifier between angle brackets, without blank or control character", key: keyBadReference}
+	// ErrCopyRecipients reports a reply copying recipients that the stored message cut: they must be named again.
+	ErrCopyRecipients = &messageError{text: "the recipients of this message cannot be copied whole: name them with to and cc", key: keyCopyRecipients}
+	// ErrAllNeedsReply reports an all option given without a reply, which has no message to copy recipients from.
+	ErrAllNeedsReply = &messageError{text: "all copies the recipients of a message: it needs reply", key: keyAllNeedsReply}
 	// ErrBodyTooLarge reports a draft body longer than the connector keeps.
 	ErrBodyTooLarge = &messageError{text: "the body of the draft is longer than the connector keeps", key: keyBodyTooLarge}
 	// ErrTooManyAttachments reports a draft that already holds the most attachments it may.
@@ -123,6 +132,26 @@ func (e *unreadableStoredMessageError) MessageKey() string {
 
 func (e *unreadableStoredMessageError) MessageParams() map[string]any {
 	return map[string]any{"ID": e.id}
+}
+
+type fieldError struct {
+	field string
+}
+
+func (e fieldError) Error() string {
+	return "the " + e.field + " of the draft is longer than the connector keeps"
+}
+
+func (e fieldError) MessageKey() string {
+	return keyFieldTooLarge
+}
+
+func (e fieldError) MessageParams() map[string]any {
+	return map[string]any{"Field": e.field}
+}
+
+func (e fieldError) Is(target error) bool {
+	return target == ErrFieldTooLarge
 }
 
 type apiError struct {

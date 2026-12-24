@@ -14,12 +14,24 @@ func draftsText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &items); err != nil {
 		return "", err
 	}
-	if len(items) == 0 {
+	var listed draftListing
+	if len(view.Meta) > 0 {
+		if err := json.Unmarshal(view.Meta, &listed); err != nil {
+			return "", err
+		}
+	}
+	if len(items) == 0 && len(listed.Unreadable) == 0 {
 		return view.Text("mail.drafts.empty", map[string]any{textMailbox: view.Target.String()}), nil
 	}
 	lines := make([]string, 0, len(items))
 	for _, item := range items {
 		lines = append(lines, item.ID+"  "+item.Updated.UTC().Format(time.RFC3339)+"  "+item.To+"  "+item.Subject+"  "+strconv.Itoa(item.Attachments))
+	}
+	if len(listed.Unreadable) > 0 {
+		lines = append(lines, view.Text("mail.drafts.unreadable", map[string]any{paramIDs: strings.Join(listed.Unreadable, ", ")}))
+	}
+	if listed.Truncated {
+		lines = append(lines, view.Text("mail.ls.truncated", map[string]any{"Limit": ListMessages}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -29,11 +41,23 @@ func draftText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &draft); err != nil {
 		return "", err
 	}
-	head := []string{
-		view.Text("mail.read.subject", map[string]any{textValue: draft.Subject}),
-		view.Text("mail.read.to", map[string]any{textValue: draft.To}),
-		view.Text("mail.read.date", map[string]any{textValue: draft.Updated.UTC().Format(time.RFC3339)}),
+	head := []string{view.Text("mail.read.subject", map[string]any{textValue: draft.Subject})}
+	fields := []struct {
+		key   string
+		value string
+	}{
+		{"mail.read.from", draft.From},
+		{"mail.read.to", draft.To},
+		{"mail.read.cc", draft.Cc},
+		{"mail.read.bcc", draft.Bcc},
+		{"mail.draft.reply", draft.ReplyTo},
 	}
+	for _, field := range fields {
+		if field.value != "" {
+			head = append(head, view.Text(field.key, map[string]any{textValue: field.value}))
+		}
+	}
+	head = append(head, view.Text("mail.read.date", map[string]any{textValue: draft.Updated.UTC().Format(time.RFC3339)}))
 	for _, item := range draft.Attachments {
 		head = append(head, view.Text("mail.draft.attachment", map[string]any{"Name": item.Name, "Size": item.Size}))
 	}

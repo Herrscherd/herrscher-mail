@@ -3,6 +3,7 @@ package mail
 import (
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -35,28 +36,29 @@ type Attachment struct {
 
 // Message is a synced message as the store keeps it, with its headers and a bounded plain text body.
 type Message struct {
-	ID          string       `json:"id"`
-	Thread      string       `json:"thread"`
-	From        string       `json:"from"`
-	Sender      string       `json:"sender"`
-	ReplyTo     string       `json:"reply_to"`
-	To          string       `json:"to"`
-	Cc          string       `json:"cc"`
-	Bcc         string       `json:"bcc"`
-	Subject     string       `json:"subject"`
-	MessageID   string       `json:"message_id"`
-	InReplyTo   string       `json:"in_reply_to"`
-	References  string       `json:"references"`
-	Date        time.Time    `json:"date"`
-	LabelIDs    []string     `json:"label_ids"`
-	Unread      bool         `json:"unread"`
-	Starred     bool         `json:"starred"`
-	Snippet     string       `json:"snippet"`
-	Body        string       `json:"body"`
-	Truncated   bool         `json:"truncated"`
-	Attachments []Attachment `json:"attachments"`
-	Domains     []string     `json:"domains"`
-	DomainsCut  bool         `json:"domains_cut"`
+	ID           string       `json:"id"`
+	Thread       string       `json:"thread"`
+	From         string       `json:"from"`
+	Sender       string       `json:"sender"`
+	ReplyTo      string       `json:"reply_to"`
+	To           string       `json:"to"`
+	Cc           string       `json:"cc"`
+	Bcc          string       `json:"bcc"`
+	Subject      string       `json:"subject"`
+	MessageID    string       `json:"message_id"`
+	InReplyTo    string       `json:"in_reply_to"`
+	References   string       `json:"references"`
+	Date         time.Time    `json:"date"`
+	LabelIDs     []string     `json:"label_ids"`
+	Unread       bool         `json:"unread"`
+	Starred      bool         `json:"starred"`
+	Snippet      string       `json:"snippet"`
+	Body         string       `json:"body"`
+	Truncated    bool         `json:"truncated"`
+	Attachments  []Attachment `json:"attachments"`
+	Domains      []string     `json:"domains"`
+	DomainsCut   bool         `json:"domains_cut"`
+	AddressesCut bool         `json:"addresses_cut"`
 }
 
 func validMessageID(identifier string) bool {
@@ -79,10 +81,17 @@ func (m Message) hasLabel(names map[string]string, wanted string) bool {
 func (m Message) bounded() Message {
 	m.Domains, m.DomainsCut = boundedDomains(m.addresses())
 	var cut bool
-	for _, field := range []*string{&m.From, &m.Sender, &m.ReplyTo, &m.To, &m.Cc, &m.Bcc, &m.Subject, &m.MessageID, &m.InReplyTo, &m.References} {
+	for _, field := range []*string{&m.From, &m.Sender, &m.ReplyTo, &m.To, &m.Cc, &m.Bcc} {
+		*field, cut = clip(*field, maxFieldBytes)
+		m.AddressesCut = m.AddressesCut || cut
+		m.Truncated = m.Truncated || cut
+	}
+	for _, field := range []*string{&m.Subject, &m.MessageID, &m.InReplyTo} {
 		*field, cut = clip(*field, maxFieldBytes)
 		m.Truncated = m.Truncated || cut
 	}
+	m.References, cut = boundedReferences(m.References)
+	m.Truncated = m.Truncated || cut
 	m.Snippet, cut = clip(m.Snippet, maxSnippetBytes)
 	m.Truncated = m.Truncated || cut
 	m.Body, cut = clip(m.Body, maxStoredBytes)
@@ -96,6 +105,33 @@ func (m Message) bounded() Message {
 		m.Truncated = m.Truncated || cut
 	}
 	return m
+}
+
+func boundedReferences(text string) (string, bool) {
+	if len(text) <= maxFieldBytes {
+		return text, false
+	}
+	identifiers := strings.Fields(text)
+	if len(identifiers) == 0 {
+		return "", true
+	}
+	var kept []string
+	if fits([]string{identifiers[0]}) {
+		kept = []string{identifiers[0]}
+	}
+	var tail []string
+	for index := len(identifiers) - 1; index >= 1; index-- {
+		candidate := slices.Concat([]string{identifiers[index]}, tail)
+		if !fits(slices.Concat(kept, candidate)) {
+			break
+		}
+		tail = candidate
+	}
+	return strings.Join(slices.Concat(kept, tail), " "), true
+}
+
+func fits(identifiers []string) bool {
+	return len(strings.Join(identifiers, " ")) <= maxFieldBytes
 }
 
 func boundedDomains(headers []string) ([]string, bool) {

@@ -421,8 +421,8 @@
   },
   {
     "id": "mail.check.external_recipient",
-    "description": "Avertissement de mail check : un destinataire hors du domaine de l'expéditeur",
-    "other": "un destinataire est hors du domaine de l'expéditeur"
+    "description": "Avertissement de mail check : destinataires hors du domaine de l'expéditeur",
+    "other": "destinataires hors du domaine de l'expéditeur : {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -451,13 +451,13 @@
   },
   {
     "id": "mail.error.header_break",
-    "description": "Erreur d'un saut de ligne dans une adresse, un sujet ou un nom de fichier",
-    "other": "un saut de ligne n'est pas admis dans une adresse, un sujet ou un nom de fichier"
+    "description": "Erreur d'un caractère de contrôle dans une adresse, un sujet ou un nom de fichier",
+    "other": "un caractère de contrôle n'est pas autorisé dans une adresse, un sujet ou un nom de fichier"
   },
   {
     "id": "mail.error.field_too_large",
-    "description": "Erreur d'un sujet plus long que ce que le connecteur garde",
-    "other": "le sujet du brouillon est plus long que ce que le connecteur garde"
+    "description": "Erreur d'un champ du brouillon plus long que ce que le connecteur garde, avec le nom du champ",
+    "other": "le champ {{.Field}} du brouillon est plus long que ce que le connecteur garde"
   },
   {
     "id": "mail.error.body_too_large",
@@ -483,5 +483,45 @@
     "id": "mail.error.excluded_address",
     "description": "Erreur d'un brouillon qui nomme un domaine exclu",
     "other": "une adresse du brouillon est sous un domaine exclu"
+  },
+  {
+    "id": "mail.check.own_address_unknown",
+    "description": "Avertissement de mail check : adresse de la boîte encore inconnue, destinataires non comparables",
+    "other": "l'adresse de la boîte n'est pas encore connue, les destinataires ne peuvent pas être comparés à l'expéditeur : synchronise d'abord la boîte"
+  },
+  {
+    "id": "mail.draft.reply",
+    "description": "Ligne d'un brouillon : le message auquel il répond",
+    "other": "En réponse à : {{.Value}}"
+  },
+  {
+    "id": "mail.read.cc",
+    "description": "Ligne de mail read : le champ Cc",
+    "other": "Cc : {{.Value}}"
+  },
+  {
+    "id": "mail.read.bcc",
+    "description": "Ligne de mail read : le champ Bcc",
+    "other": "Bcc : {{.Value}}"
+  },
+  {
+    "id": "mail.drafts.unreadable",
+    "description": "Ligne de mail drafts : brouillons dont le fichier stocké est illisible, conservés tels quels",
+    "other": "brouillons illisibles, conservés tels quels : {{.ids}}"
+  },
+  {
+    "id": "mail.error.bad_reference",
+    "description": "Erreur d'une référence de réponse qui n'est pas un identifiant entre chevrons",
+    "other": "une référence de message du brouillon n'est pas un identifiant entre chevrons, sans espace ni caractère de contrôle"
+  },
+  {
+    "id": "mail.error.copy_recipients",
+    "description": "Erreur d'une réponse dont les destinataires ne peuvent pas être copiés en entier",
+    "other": "les destinataires de ce message ne peuvent pas être copiés en entier : indique-les avec to et cc"
+  },
+  {
+    "id": "mail.error.all_needs_reply",
+    "description": "Erreur de l'option all sans reply",
+    "other": "all copie les destinataires d'un message : il faut reply"
   }
 ]

@@ -8,6 +8,7 @@ import (
 	"net/mail"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -45,7 +46,9 @@ const (
 	replySubjectPrefix  = "re:"
 )
 
-// Draft is a message written locally and never sent. It stays on this machine: the provider only learns of it when it is sent.
+var messageReference = regexp.MustCompile(`^<[^<>\s\p{Cc}]+>$`)
+
+// Draft is a local message being composed, kept until it is discarded.
 type Draft struct {
 	ID          string            `json:"id"`
 	From        string            `json:"from"`
@@ -64,6 +67,7 @@ type Draft struct {
 
 type draftAttachment struct {
 	Name string `json:"name"`
+	File string `json:"file"`
 	Size int64  `json:"size"`
 }
 
@@ -96,6 +100,10 @@ func (d *Draft) setAttachment(item draftAttachment) {
 		return
 	}
 	d.Attachments = append(d.Attachments, item)
+}
+
+func (d *Draft) holdsFile(file string) bool {
+	return slices.ContainsFunc(d.Attachments, func(item draftAttachment) bool { return item.File == file })
 }
 
 func (d *Draft) dropAttachment(name string) bool {
@@ -166,36 +174,69 @@ func (l *library) discardDraft(identifier string) error {
 	return os.RemoveAll(filepath.Join(l.root, draftFilesDir(identifier)))
 }
 
-func (l *library) storeAttachment(identifier, name string, source io.Reader) (int64, error) {
+type stagedAttachment struct {
+	path string
+	size int64
+}
+
+func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAttachment, error) {
 	dir := filepath.Join(l.root, draftFilesDir(identifier))
 	if err := os.MkdirAll(dir, storeDirMode); err != nil {
-		return 0, err
+		return stagedAttachment{}, err
 	}
 	temporary, err := os.CreateTemp(dir, draftCopyPrefix+"*")
 	if err != nil {
-		return 0, err
+		return stagedAttachment{}, err
 	}
 	written, copyErr := io.Copy(temporary, io.LimitReader(source, maxAttachmentBytes+1))
 	if copyErr == nil && written > maxAttachmentBytes {
 		copyErr = contracts.ErrConnectorTooLarge
 	}
 	if copyErr != nil {
-		return 0, errors.Join(copyErr, closeAndRemove(temporary))
+		return stagedAttachment{}, errors.Join(copyErr, closeAndRemove(temporary))
 	}
-	if err := temporary.Sync(); err != nil {
-		return 0, errors.Join(err, closeAndRemove(temporary))
+	if syncErr := temporary.Sync(); syncErr != nil {
+		return stagedAttachment{}, errors.Join(syncErr, closeAndRemove(temporary))
 	}
-	if err := temporary.Close(); err != nil {
-		return 0, errors.Join(err, os.Remove(temporary.Name()))
+	if closeErr := temporary.Close(); closeErr != nil {
+		return stagedAttachment{}, errors.Join(closeErr, os.Remove(temporary.Name()))
 	}
-	if err := os.Rename(temporary.Name(), filepath.Join(dir, name)); err != nil {
-		return 0, errors.Join(err, os.Remove(temporary.Name()))
-	}
-	return written, nil
+	return stagedAttachment{path: temporary.Name(), size: written}, nil
 }
 
-func (l *library) removeAttachment(identifier, name string) error {
-	return l.removeFile(filepath.Join(draftFilesDir(identifier), name))
+func (l *library) placeStaged(identifier, staged, file string) error {
+	return os.Rename(staged, filepath.Join(l.root, draftFilesDir(identifier), file))
+}
+
+func (l *library) removeAttachment(identifier, file string) error {
+	return l.removeFile(filepath.Join(draftFilesDir(identifier), file))
+}
+
+func (l *library) sweepAttachments(identifier string, draft Draft) error {
+	dir := filepath.Join(l.root, draftFilesDir(identifier))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), draftCopyPrefix) || draft.holdsFile(entry.Name()) {
+			continue
+		}
+		failures = append(failures, removeIfPresent(filepath.Join(dir, entry.Name())))
+	}
+	return errors.Join(failures...)
+}
+
+func removeIfPresent(path string) error {
+	err := os.Remove(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func attachmentName(raw string) (string, error) {
@@ -210,16 +251,13 @@ func attachmentName(raw string) (string, error) {
 }
 
 func checkLine(value string) error {
-	if strings.ContainsAny(value, "\r\n") {
+	if strings.IndexFunc(value, unicode.IsControl) >= 0 {
 		return ErrHeaderBreak
 	}
 	return nil
 }
 
 func checkAddresses(list string) error {
-	if err := checkLine(list); err != nil {
-		return err
-	}
 	if strings.TrimSpace(list) == "" {
 		return nil
 	}
@@ -229,17 +267,40 @@ func checkAddresses(list string) error {
 	return nil
 }
 
+func checkReferences(list string) error {
+	for _, identifier := range strings.Fields(list) {
+		if !messageReference.MatchString(identifier) {
+			return ErrBadReference
+		}
+	}
+	return nil
+}
+
 func (d *Draft) validate() error {
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"From", d.From}, {"To", d.To}, {"Cc", d.Cc}, {"Bcc", d.Bcc}, {"Subject", d.Subject},
+	}
+	for _, field := range fields {
+		if err := checkLine(field.value); err != nil {
+			return err
+		}
+		if len(field.value) > maxFieldBytes {
+			return fieldError{field: field.name}
+		}
+	}
 	for _, header := range []string{d.From, d.To, d.Cc, d.Bcc} {
 		if err := checkAddresses(header); err != nil {
 			return err
 		}
 	}
-	if err := checkLine(d.Subject); err != nil {
+	if err := checkReferences(d.InReplyTo); err != nil {
 		return err
 	}
-	if len(d.Subject) > maxFieldBytes {
-		return ErrFieldTooLarge
+	if err := checkReferences(d.References); err != nil {
+		return err
 	}
 	if len(d.Body) > maxDraftBody {
 		return ErrBodyTooLarge

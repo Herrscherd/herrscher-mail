@@ -135,12 +135,15 @@ func (c gmailClient) labels(ctx context.Context) ([]Label, error) {
 	return answer.Labels, nil
 }
 
-func (c gmailClient) profile(ctx context.Context) (string, error) {
-	var answer struct {
-		HistoryID string `json:"historyId"`
-	}
+type profile struct {
+	HistoryID    string `json:"historyId"`
+	EmailAddress string `json:"emailAddress"`
+}
+
+func (c gmailClient) profile(ctx context.Context) (profile, error) {
+	var answer profile
 	err := c.get(ctx, "/profile", nil, &answer)
-	return answer.HistoryID, err
+	return answer, err
 }
 
 func (c gmailClient) messagePage(ctx context.Context, token string) (idPage, error) {

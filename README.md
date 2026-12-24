@@ -151,34 +151,69 @@ rebuild never read or remove them. Forget removes them with the instance.
   one and returns its identifier. With `--id` it replaces the fields given, and
   the draft must exist. With `--reply <id>` it fills To (the reply-to address,
   else the sender), Subject (with a `Re:` prefix), In-Reply-To and References
-  from the message; `--all` also fills Cc with the other recipients. Fields given
-  explicitly win over the reply defaults. Replying to a message under an excluded
-  domain is refused as if the message were absent.
-- `mail drafts` lists the drafts, newest first, and `mail draft-read` reads one.
+  from the message. Fields given explicitly win over the reply defaults.
+  Replying to a message under an excluded domain is refused as if the message
+  were absent.
+- `--all` copies the other recipients of the replied message into Cc, without
+  the mailbox's own address. It takes the value `true` only and needs `--reply`.
+  A message whose recipient lists were cut when stored is never copied partly:
+  a reply to it is refused unless `--to` is given, and `--all` is refused unless
+  `--cc` is given too.
+- Without `From`, the draft is written from the mailbox's own address. The
+  address comes from the Gmail profile saved by the last sync, so a draft
+  written before the first sync has no sender.
+- `mail drafts` lists at most 200 drafts, newest first, and says so when the
+  list is cut. A draft whose file cannot be read is named in the listing and
+  kept as it is. `mail draft-read` reads one.
 - `mail attach` copies a file of the worktree into a draft: 25 MiB at most, 20
   attachments per draft at most. The name must be a plain file name, without a
   path, a leading dot or a control character. An invalid name is refused, never
-  rewritten. `mail detach` removes one attachment, `mail discard` removes the
-  draft and all its attachments.
-- `mail check` lists warnings and corrects nothing: no recipient, empty subject,
-  a body that announces an attachment (French or English, outside quoted lines)
-  with none attached, a recipient outside the domain of the sender, and a linked
-  repository on github.com, gitlab.com or codeberg.org that is private or
-  missing. A repository is checked with an anonymous HEAD request, a 5 second
-  timeout and no redirect followed; one that cannot be checked is reported as
-  unverified. At most five repositories per draft are checked.
+  rewritten. The file is copied outside the mailbox lock, then stored under an
+  internal name; attaching a name already present replaces its content, and the
+  old content stays readable until the new one is saved. `mail detach` removes
+  the attachment from the draft; its file is removed by the next write of that
+  draft. `mail discard` removes the draft and all its attachments, including an
+  unreadable draft.
+- `mail check` lists warnings and corrects nothing:
+  - no recipient, empty subject;
+  - a body that announces an attachment (French or English, whole words, in
+    Unicode-normalised text, outside quoted lines and below a `--` signature
+    line) with none attached;
+  - recipients whose domain differs from the mailbox's own domain, listed by
+    address; when the mailbox address is not known yet, `own_address_unknown`
+    is reported instead;
+  - a linked repository on github.com, gitlab.com or codeberg.org that is
+    private, missing or could not be checked.
 
-The mailbox's own address is not stored locally, so the domain of the draft's
-`From` is the sender domain. Without `From`, every recipient counts as external.
-Aliases are not recognised.
+Repository links are read from the subject and the unquoted body when they use
+`https`; a plain `http` link is never requested. A trailing `.`, `.git` or
+`/tree/...` is removed. On GitLab, nested groups are kept
+and the `/-/` route is cut. On GitHub and Codeberg the first two path segments
+are the repository; reserved GitHub pages such as `settings` or `orgs` are not
+repositories. Each repository is checked with an anonymous HEAD request, all in
+parallel under one 5 second deadline, and no redirect is followed. At most five
+repositories per draft are probed; the others are reported as unverified without
+a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
+host is private (GitLab); any other answer, or a failed request, is unverified.
 
-Input is refused when an address, subject or file name holds a CR or LF, when
-an address is not valid, when the subject or body exceeds the limits above.
+Forge answers are taken from the public documentation, not from a live account.
+GitHub documents a 404 for an unauthenticated request to a private repository.
+The GitLab sign-in redirect comes from reports, not from the official
+documentation. The Codeberg (Forgejo) behaviour is assumed by analogy and not
+verified: its private repositories are reported as private only if they answer
+404, otherwise as unverified.
+
+Input is refused when an address, subject or file name holds a control
+character (including CR and LF), when an address is not valid, when a field
+exceeds the limits above (the error names the field), when a reply reference
+is not a message identifier between angle brackets, or when the body exceeds
+its limit.
 
 A draft with a sender or recipient under an excluded domain is hidden from every
 read and check and cannot be written, but it can still be discarded. A draft
-that cannot be read is never replaced, removed or downloaded again: the
-operations on it return an error and its file stays as it is.
+that cannot be read is never replaced or downloaded again: the operations on it
+return an error and its file stays as it is, except `mail discard`, which
+removes it.
 
 ## Local storage
 

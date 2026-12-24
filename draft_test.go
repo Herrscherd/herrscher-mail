@@ -3,13 +3,16 @@ package mail
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -19,6 +22,21 @@ type zeroes struct{}
 func (zeroes) Read(p []byte) (int, error) {
 	clear(p)
 	return len(p), nil
+}
+
+type gatedReader struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	data    io.Reader
+}
+
+func (g *gatedReader) Read(p []byte) (int, error) {
+	g.once.Do(func() {
+		close(g.started)
+		<-g.release
+	})
+	return g.data.Read(p)
 }
 
 func mustPath(t *testing.T, value string) contracts.ScopedPath {
@@ -67,6 +85,27 @@ func attachTo(t *testing.T, instance *contracts.ConnectorInstance, config contra
 		return Draft{}, err
 	}
 	return decoded[Draft](t, output.Data), nil
+}
+
+func draftListingOf(t *testing.T, output contracts.OperationOutput) draftListing {
+	t.Helper()
+	raw, err := json.Marshal(output.Meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listing draftListing
+	if err := json.Unmarshal(raw, &listing); err != nil {
+		t.Fatal(err)
+	}
+	return listing
+}
+
+func longRecipients(count int) string {
+	addresses := make([]string, 0, count)
+	for index := range count {
+		addresses = append(addresses, fmt.Sprintf("person%03d@partner.test", index))
+	}
+	return strings.Join(addresses, ", ")
 }
 
 func seededMailbox(t *testing.T, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
@@ -128,6 +167,14 @@ func TestADraftIsWrittenReadAndListedWithoutBeingSent(t *testing.T) {
 	}
 }
 
+func TestAnUnsetSenderIsTheMailboxAddress(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	created := createDraft(t, instance, config, map[string]string{paramRecipients: "alice@partner.test"})
+	if created.From != fakeAddress {
+		t.Errorf("from = %q, want the mailbox address %s", created.From, fakeAddress)
+	}
+}
+
 func TestAnExplicitIdNeedsAnExistingDraft(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	if _, err := writeDraft(t, instance, config, map[string]string{paramID: "absent", paramSubject: "x"}); !errors.Is(err, ErrNoDraft) {
@@ -135,7 +182,7 @@ func TestAnExplicitIdNeedsAnExistingDraft(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableDraftIsKeptAsItIs(t *testing.T) {
+func TestAnUnreadableDraftIsKeptByReadsWritesAndSync(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
 	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
@@ -151,12 +198,6 @@ func TestAnUnreadableDraftIsKeptAsItIs(t *testing.T) {
 	if _, err := writeDraft(t, instance, config, map[string]string{paramID: "d2", paramSubject: "new"}); !errors.Is(err, ErrUnreadableDraft) {
 		t.Errorf("write over a corrupt draft = %v, want ErrUnreadableDraft", err)
 	}
-	if _, err := runDraftOp(t, instance, config, operationDiscard, map[string]string{paramID: "d2"}); !errors.Is(err, ErrUnreadableDraft) {
-		t.Errorf("discard of a corrupt draft = %v, want ErrUnreadableDraft", err)
-	}
-	if _, err := runDraftOp(t, instance, config, operationDrafts, nil); !errors.Is(err, ErrUnreadableDraft) {
-		t.Errorf("drafts with a corrupt draft = %v, want ErrUnreadableDraft", err)
-	}
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -169,13 +210,70 @@ func TestAnUnreadableDraftIsKeptAsItIs(t *testing.T) {
 	}
 }
 
+func TestTheDraftsListingNamesUnreadableDraftsInsteadOfFailing(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	createDraft(t, instance, config, map[string]string{paramSubject: "fine"})
+	path := filepath.Join(instanceRoot(config), draftFile("d2"))
+	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := runDraftOp(t, instance, config, operationDrafts, nil)
+	if err != nil {
+		t.Fatalf("drafts with a corrupt draft = %v, want the listing", err)
+	}
+	if items := decoded[[]draftSummary](t, listed.Data); len(items) != 1 {
+		t.Errorf("drafts = %+v, want the readable draft only", items)
+	}
+	if got := draftListingOf(t, listed).Unreadable; len(got) != 1 || got[0] != "d2" {
+		t.Errorf("unreadable drafts = %v, want [d2]", got)
+	}
+}
+
+func TestDiscardRemovesAnUnreadableDraft(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	path := filepath.Join(instanceRoot(config), draftFile("d2"))
+	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runDraftOp(t, instance, config, operationDiscard, map[string]string{paramID: "d2"}); err != nil {
+		t.Fatalf("discard of a corrupt draft = %v, want success", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the discarded corrupt draft is still stored: %v", err)
+	}
+}
+
+func TestTheDraftsListingIsCappedAndSaysSo(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	for index := range ListMessages + 1 {
+		createDraft(t, instance, config, map[string]string{paramSubject: fmt.Sprintf("draft %d", index)})
+	}
+	listed, err := runDraftOp(t, instance, config, operationDrafts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items := decoded[[]draftSummary](t, listed.Data); len(items) != ListMessages {
+		t.Errorf("listed %d drafts, want %d", len(items), ListMessages)
+	}
+	if !draftListingOf(t, listed).Truncated {
+		t.Error("a capped listing does not say it was cut")
+	}
+}
+
 func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramSubject: "keep"})
-	if _, err := attachTo(t, instance, config, created.ID, "notes.txt", strings.NewReader("hello")); err != nil {
+	attached, err := attachTo(t, instance, config, created.ID, "notes.txt", strings.NewReader("hello"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err = syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
@@ -186,7 +284,7 @@ func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 	if evictErr := lib.evict(0, nil); evictErr != nil {
 		t.Fatal(evictErr)
 	}
-	for _, path := range []string{draftFile(created.ID), filepath.Join(draftFilesDir(created.ID), "notes.txt")} {
+	for _, path := range []string{draftFile(created.ID), filepath.Join(draftFilesDir(created.ID), attached.Attachments[0].File)} {
 		if _, statErr := os.Stat(filepath.Join(root, path)); statErr != nil {
 			t.Errorf("%s was touched by sync or eviction: %v", path, statErr)
 		}
@@ -250,8 +348,11 @@ func TestAReplyToAnExcludedMessageIsRefusedLikeAnAbsentOne(t *testing.T) {
 func TestAReplyFillsTheRecipientsSubjectAndThread(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "m1", paramAll: allRecipientsValue})
-	if reply.To != "Alice <alice@partner.test>" || reply.Cc != "me@example.test" {
-		t.Errorf("recipients = To %q, Cc %q", reply.To, reply.Cc)
+	if reply.To != "Alice <alice@partner.test>" {
+		t.Errorf("to = %q", reply.To)
+	}
+	if reply.Cc != "" {
+		t.Errorf("cc = %q, want the mailbox address removed from the copy", reply.Cc)
 	}
 	if reply.Subject != "Re: Hello" || reply.ReplyTo != "m1" {
 		t.Errorf("subject = %q, reply to = %q", reply.Subject, reply.ReplyTo)
@@ -262,6 +363,97 @@ func TestAReplyFillsTheRecipientsSubjectAndThread(t *testing.T) {
 	}
 	if edited.To != "bob@partner.test" || edited.ReplyTo != "m1" {
 		t.Errorf("edited reply = To %q, reply to %q", edited.To, edited.ReplyTo)
+	}
+}
+
+func TestAllCopiesOnlyWithTheTrueValueAndAReply(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	cases := []struct {
+		name   string
+		values map[string]string
+		want   error
+	}{
+		{"all without a reply", map[string]string{paramAll: allRecipientsValue}, ErrAllNeedsReply},
+		{"all with another value", map[string]string{paramAll: "yes", paramReply: "m1"}, ErrBadChoice},
+		{"all with the answer value", map[string]string{paramAll: "everyone", paramReply: "m1"}, ErrBadChoice},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := writeDraft(t, instance, config, tc.values); !errors.Is(err, tc.want) {
+				t.Errorf("write = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestACutRecipientListIsNeverCopiedPartially(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	long := gmailMessage("m2", "Alice <alice@partner.test>", "Long", "body", []string{"INBOX"}, syncWhen())
+	long.Payload.Headers[1].Value = longRecipients(200)
+	fake.add(long)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	refused := []map[string]string{
+		{paramReply: "m2"},
+		{paramReply: "m2", paramAll: allRecipientsValue},
+		{paramReply: "m2", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"},
+	}
+	for _, values := range refused {
+		if _, err := writeDraft(t, instance, config, values); !errors.Is(err, ErrCopyRecipients) {
+			t.Errorf("reply with %v = %v, want ErrCopyRecipients", values, err)
+		}
+	}
+	if _, err := writeDraft(t, instance, config, map[string]string{paramReply: "m2", paramRecipients: "bob@partner.test"}); err != nil {
+		t.Errorf("reply with its own recipients = %v, want success", err)
+	}
+}
+
+func TestAFieldTooLargeNamesItsField(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	_, err := writeDraft(t, instance, config, map[string]string{paramRecipients: strings.Repeat("a", maxFieldBytes+1)})
+	var field fieldError
+	if !errors.As(err, &field) {
+		t.Fatalf("write = %v, want a field error", err)
+	}
+	if got := field.MessageParams()["Field"]; got != "To" {
+		t.Errorf("field param = %v, want To", got)
+	}
+}
+
+func TestAReferenceThatIsNotAnIdentifierIsRefused(t *testing.T) {
+	base := Draft{From: "me@example.test", To: "bob@example.test", Subject: "s"}
+	cases := map[string]Draft{
+		"header injected through the reference": withReferences(base, "<a@b>\r\nBcc: x@evil.test", ""),
+		"reference without brackets":            withReferences(base, "a@b", ""),
+		"blank inside a references item":        withReferences(base, "", "<a b>"),
+	}
+	for name, draft := range cases {
+		if err := draft.validate(); !errors.Is(err, ErrBadReference) {
+			t.Errorf("%s: validate = %v, want ErrBadReference", name, err)
+		}
+	}
+	valid := withReferences(base, "<a@b>", "<a@b> <c@d>")
+	if err := valid.validate(); err != nil {
+		t.Errorf("valid references = %v, want none", err)
+	}
+}
+
+func withReferences(base Draft, inReplyTo, references string) Draft {
+	base.InReplyTo = inReplyTo
+	base.References = references
+	return base
+}
+
+func TestAControlCharacterIsRefusedInTheHeaders(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	for _, values := range []map[string]string{
+		{paramSubject: "a\x07b"},
+		{paramRecipients: "alice@partner.test\x00"},
+	} {
+		if _, err := writeDraft(t, instance, config, values); !errors.Is(err, ErrHeaderBreak) {
+			t.Errorf("write %q = %v, want ErrHeaderBreak", values, err)
+		}
 	}
 }
 
@@ -327,7 +519,88 @@ func TestAttachmentsAreSanitizedCountedAndCapped(t *testing.T) {
 	}
 }
 
-func TestDetachAndDiscardRemoveTheirFiles(t *testing.T) {
+func TestAnAttachmentIsStoredUnderAnInternalName(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	added, err := attachTo(t, instance, config, id, "notes.txt", strings.NewReader("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := added.Attachments[0].File
+	if file == "" || file == "notes.txt" {
+		t.Fatalf("stored file name = %q, want an internal name", file)
+	}
+	if _, err := os.Stat(filepath.Join(instanceRoot(config), draftFilesDir(id), file)); err != nil {
+		t.Errorf("the stored file is missing: %v", err)
+	}
+}
+
+func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	if _, err := attachTo(t, instance, config, id, "notes.txt", strings.NewReader("old")); err != nil {
+		t.Fatal(err)
+	}
+	root := instanceRoot(config)
+	mailbox := &account{root: root, guards: newGuardTable()}
+	failing := func(*library, Draft) error { return errors.New("disk full") }
+	if _, err := mailbox.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
+		t.Fatal("a failed save reported success")
+	}
+	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decoded[Draft](t, read.Data)
+	if len(got.Attachments) != 1 {
+		t.Fatalf("attachments = %+v, want the old one", got.Attachments)
+	}
+	kept, err := os.ReadFile(filepath.Join(root, draftFilesDir(id), got.Attachments[0].File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(kept) != "old" {
+		t.Errorf("the attachment reads %q, want the old content", kept)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, draftFilesDir(id)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("a failed replace left %d files, want only the old one", len(entries))
+	}
+}
+
+func TestAnAttachmentStreamIsReadOutsideTheMailboxLock(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	source := &gatedReader{started: make(chan struct{}), release: make(chan struct{}), data: strings.NewReader("hello")}
+	attached := make(chan error, 1)
+	go func() {
+		_, err := attachTo(t, instance, config, id, "slow.txt", source)
+		attached <- err
+	}()
+	<-source.started
+	written := make(chan error, 1)
+	go func() {
+		_, err := writeDraft(t, instance, config, map[string]string{paramID: id, paramSubject: "while staging"})
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Errorf("write while a stream is being staged = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a write waited for an attachment stream: the stream is read under the mailbox lock")
+	}
+	close(source.release)
+	if err := <-attached; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestADetachedFileIsSweptByTheNextWrite(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	id := createDraft(t, instance, config, nil).ID
 	if _, err := attachTo(t, instance, config, id, "notes.txt", strings.NewReader("hello")); err != nil {
@@ -340,11 +613,24 @@ func TestDetachAndDiscardRemoveTheirFiles(t *testing.T) {
 	if got := decoded[Draft](t, detached.Data); len(got.Attachments) != 0 {
 		t.Errorf("attachments after detach = %+v", got.Attachments)
 	}
-	if _, err := os.Stat(filepath.Join(instanceRoot(config), draftFilesDir(id), "notes.txt")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the detached file is still stored: %v", err)
-	}
-	if _, err := runDraftOp(t, instance, config, operationDetach, map[string]string{paramID: id, paramAttachmentName: "notes.txt"}); !errors.Is(err, ErrNoAttachment) {
+	if _, err = runDraftOp(t, instance, config, operationDetach, map[string]string{paramID: id, paramAttachmentName: "notes.txt"}); !errors.Is(err, ErrNoAttachment) {
 		t.Errorf("detach of a missing attachment = %v, want ErrNoAttachment", err)
+	}
+	createDraft(t, instance, config, map[string]string{paramID: id, paramSubject: "after detach"})
+	entries, err := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(id)))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("the detached file survived the next write: %v", entries)
+	}
+}
+
+func TestDiscardRemovesTheDraftAndItsAttachments(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	if _, err := attachTo(t, instance, config, id, "notes.txt", strings.NewReader("hello")); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := runDraftOp(t, instance, config, operationDiscard, map[string]string{paramID: id}); err != nil {
 		t.Fatal(err)
@@ -352,18 +638,21 @@ func TestDetachAndDiscardRemoveTheirFiles(t *testing.T) {
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id}); !errors.Is(err, ErrNoDraft) {
 		t.Errorf("draft-read after discard = %v, want ErrNoDraft", err)
 	}
+	if _, err := os.Stat(filepath.Join(instanceRoot(config), draftFilesDir(id))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the attachments of a discarded draft are still stored: %v", err)
+	}
 }
 
-func TestStoreAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
+func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	_, _, config, _ := seededMailbox(t)
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
 		t.Fatal(err)
 	}
 	const identifier = "0123abcd"
-	_, storeErr := lib.storeAttachment(identifier, "big.bin", io.LimitReader(zeroes{}, maxAttachmentBytes+1))
-	if !errors.Is(storeErr, contracts.ErrConnectorTooLarge) {
-		t.Fatalf("storeAttachment over the cap = %v, want ErrConnectorTooLarge", storeErr)
+	_, stageErr := lib.stageAttachment(identifier, io.LimitReader(zeroes{}, maxAttachmentBytes+1))
+	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) {
+		t.Fatalf("stageAttachment over the cap = %v, want ErrConnectorTooLarge", stageErr)
 	}
 	entries, readErr := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(identifier)))
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {

@@ -421,8 +421,8 @@
   },
   {
     "id": "mail.check.external_recipient",
-    "description": "Warning of mail check: a recipient outside the domain of the sender",
-    "other": "a recipient is outside the domain of the sender"
+    "description": "Warning of mail check: recipients outside the domain of the sender",
+    "other": "recipients outside the domain of the sender: {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -451,13 +451,13 @@
   },
   {
     "id": "mail.error.header_break",
-    "description": "Error of a line break in an address, a subject or a file name",
-    "other": "a line break is not allowed in an address, a subject or a file name"
+    "description": "Error of a control character in an address, a subject or a file name",
+    "other": "a control character is not allowed in an address, a subject or a file name"
   },
   {
     "id": "mail.error.field_too_large",
-    "description": "Error of a subject longer than the connector keeps",
-    "other": "the subject of the draft is longer than the connector keeps"
+    "description": "Error of a draft field longer than the connector keeps, with the field name",
+    "other": "the {{.Field}} of the draft is longer than the connector keeps"
   },
   {
     "id": "mail.error.body_too_large",
@@ -483,5 +483,45 @@
     "id": "mail.error.excluded_address",
     "description": "Error of a draft naming an excluded domain",
     "other": "an address of the draft is under an excluded domain"
+  },
+  {
+    "id": "mail.check.own_address_unknown",
+    "description": "Warning of mail check: the mailbox address is not known yet, so recipients cannot be compared",
+    "other": "the address of the mailbox is not known yet, so recipients cannot be compared with the sender: sync the mailbox first"
+  },
+  {
+    "id": "mail.draft.reply",
+    "description": "Line of a draft: the message it replies to",
+    "other": "In reply to: {{.Value}}"
+  },
+  {
+    "id": "mail.read.cc",
+    "description": "Line of mail read: the Cc field",
+    "other": "Cc: {{.Value}}"
+  },
+  {
+    "id": "mail.read.bcc",
+    "description": "Line of mail read: the Bcc field",
+    "other": "Bcc: {{.Value}}"
+  },
+  {
+    "id": "mail.drafts.unreadable",
+    "description": "Line of mail drafts: drafts whose stored file cannot be read, kept as they are",
+    "other": "unreadable drafts, kept as they are: {{.ids}}"
+  },
+  {
+    "id": "mail.error.bad_reference",
+    "description": "Error of a reply reference that is not an identifier between angle brackets",
+    "other": "a message reference of the draft is not an identifier between angle brackets, without blank or control character"
+  },
+  {
+    "id": "mail.error.copy_recipients",
+    "description": "Error of a reply whose recipients cannot be copied whole",
+    "other": "the recipients of this message cannot be copied whole: name them with to and cc"
+  },
+  {
+    "id": "mail.error.all_needs_reply",
+    "description": "Error of the all option given without reply",
+    "other": "all copies the recipients of a message: it needs reply"
   }
 ]

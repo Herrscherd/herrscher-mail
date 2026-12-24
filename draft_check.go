@@ -6,8 +6,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -17,21 +21,35 @@ const (
 	alertExternalRecipient = "external_recipient"
 	alertPrivateRepository = "private_repository"
 	alertUnverifiedRepo    = "unverified_repository"
+	alertOwnUnknown        = "own_address_unknown"
 	maxProbedRepositories  = 5
 	paramRepository        = "Repo"
+	paramAddresses         = "Addresses"
 	textQuotePrefix        = ">"
+	textSignature          = "--"
 	keyCheckNothing        = "mail.check.none"
+	gitlabHost             = "gitlab.com"
 )
 
 func attachmentAnnouncements() []string {
-	return []string{"pièce jointe", "pièces jointes", "ci-joint", "ci-jointe", "attached", "attachment"}
+	return []string{
+		"pièce jointe", "pièces jointes", "ci-joint", "ci-jointe", "joint", "jointe", "joints", "jointes",
+		"en pj", "attaché", "attached", "attachment", "attachments", "enclosed",
+	}
 }
 
-var repositoryLink = regexp.MustCompile(`https://(github\.com|gitlab\.com|codeberg\.org)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)`)
+const ownerAndName = 2
+
+var repositoryLink = regexp.MustCompile(`(?i)https://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)((?:/[A-Za-z0-9_.-]+)+)`)
+
+func reservedOwners() []string {
+	return []string{"settings", "orgs", "features", "marketplace", "topics", "sponsors", "notifications", "login", "explore", "-"}
+}
 
 type alert struct {
-	Code string `json:"code"`
-	Repo string `json:"repo,omitempty"`
+	Code      string `json:"code"`
+	Repo      string `json:"repo,omitempty"`
+	Addresses string `json:"addresses,omitempty"`
 }
 
 type checkResult struct {
@@ -45,11 +63,15 @@ func check(probe forgeProbe) func(context.Context, *account, contracts.Operation
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}
-		return contracts.OperationOutput{Data: checkResult{Alerts: draftAlerts(ctx, probe, draft)}}, nil
+		own, err := mailbox.ownAddress()
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		return contracts.OperationOutput{Data: checkResult{Alerts: draftAlerts(ctx, probe, draft, own)}}, nil
 	}
 }
 
-func draftAlerts(ctx context.Context, probe forgeProbe, draft Draft) []alert {
+func draftAlerts(ctx context.Context, probe forgeProbe, draft Draft, own string) []alert {
 	alerts := []alert{}
 	if !hasRecipient(draft) {
 		alerts = append(alerts, alert{Code: alertNoRecipient})
@@ -60,9 +82,7 @@ func draftAlerts(ctx context.Context, probe forgeProbe, draft Draft) []alert {
 	if announcesAttachment(draft.Body) && len(draft.Attachments) == 0 {
 		alerts = append(alerts, alert{Code: alertAttachmentMissing})
 	}
-	if external(draft) {
-		alerts = append(alerts, alert{Code: alertExternalRecipient})
-	}
+	alerts = append(alerts, externalAlerts(draft, own)...)
 	return append(alerts, repositoryAlerts(ctx, probe, draft)...)
 }
 
@@ -71,66 +91,150 @@ func hasRecipient(draft Draft) bool {
 }
 
 func announcesAttachment(body string) bool {
-	for _, line := range strings.Split(strings.ToLower(body), "\n") {
+	for _, line := range strings.Split(norm.NFC.String(body), "\n") {
+		if strings.TrimRight(line, " \r") == textSignature {
+			break
+		}
 		if strings.HasPrefix(strings.TrimSpace(line), textQuotePrefix) {
 			continue
 		}
-		if containsAny(line, attachmentAnnouncements()) {
+		if announces(strings.ToLower(line), attachmentAnnouncements()) {
 			return true
 		}
 	}
 	return false
 }
 
-func containsAny(text string, needles []string) bool {
-	for _, needle := range needles {
-		if strings.Contains(text, needle) {
-			return true
-		}
-	}
-	return false
-}
-
-func external(draft Draft) bool {
-	own := domainOf(draft.From)
-	for _, header := range []string{draft.To, draft.Cc, draft.Bcc} {
-		for _, domain := range domainsOf(header) {
-			if domain != own {
+func announces(text string, phrases []string) bool {
+	for _, phrase := range phrases {
+		for start := 0; start < len(text); {
+			found := strings.Index(text[start:], phrase)
+			if found < 0 {
+				break
+			}
+			begin := start + found
+			if wholeWord(text, begin, begin+len(phrase)) {
 				return true
 			}
+			start = begin + 1
 		}
 	}
 	return false
+}
+
+func wholeWord(text string, begin, end int) bool {
+	before, _ := utf8.DecodeLastRuneInString(text[:begin])
+	after, _ := utf8.DecodeRuneInString(text[end:])
+	return !isWordRune(before) && !isWordRune(after)
+}
+
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+func externalAlerts(draft Draft, own string) []alert {
+	recipients := recipientAddresses(draft.To, draft.Cc, draft.Bcc)
+	if len(recipients) == 0 {
+		return nil
+	}
+	if own == "" {
+		return []alert{{Code: alertOwnUnknown}}
+	}
+	ownDomain := domainOf(own)
+	var outside []string
+	for _, address := range recipients {
+		if domainOf(address) != ownDomain && !slices.ContainsFunc(outside, func(known string) bool { return strings.EqualFold(known, address) }) {
+			outside = append(outside, address)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	return []alert{{Code: alertExternalRecipient, Addresses: strings.Join(outside, ", ")}}
 }
 
 func repositoryAlerts(ctx context.Context, probe forgeProbe, draft Draft) []alert {
+	repos := linkedRepositories(draft)
+	probed := repos[:min(len(repos), maxProbedRepositories)]
+	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	defer cancel()
+	results := make([]repoVisibility, len(probed))
+	var pending sync.WaitGroup
+	for index := range probed {
+		pending.Add(1)
+		go func() {
+			defer pending.Done()
+			results[index] = probe.visibility(ctx, probed[index])
+		}()
+	}
+	pending.Wait()
 	var alerts []alert
-	for _, repo := range linkedRepositories(draft) {
-		switch probe.visibility(ctx, repo) {
-		case repoPrivate:
-			alerts = append(alerts, alert{Code: alertPrivateRepository, Repo: repo.String()})
-		case repoUnverified:
-			alerts = append(alerts, alert{Code: alertUnverifiedRepo, Repo: repo.String()})
-		case repoPublic:
+	for index, repo := range probed {
+		if found, flagged := visibilityAlert(results[index], repo); flagged {
+			alerts = append(alerts, found)
 		}
 	}
+	for _, repo := range repos[len(probed):] {
+		alerts = append(alerts, alert{Code: alertUnverifiedRepo, Repo: repo.String()})
+	}
 	return alerts
+}
+
+func visibilityAlert(visibility repoVisibility, repo forgeRepo) (alert, bool) {
+	switch visibility {
+	case repoPrivate:
+		return alert{Code: alertPrivateRepository, Repo: repo.String()}, true
+	case repoUnverified:
+		return alert{Code: alertUnverifiedRepo, Repo: repo.String()}, true
+	case repoPublic:
+	}
+	return alert{}, false
 }
 
 func linkedRepositories(draft Draft) []forgeRepo {
 	var found []forgeRepo
 	for _, text := range []string{draft.Subject, unquotedLines(draft.Body)} {
 		for _, match := range repositoryLink.FindAllStringSubmatch(text, -1) {
-			repo := forgeRepo{Host: match[1], Owner: match[2], Name: match[3]}
-			if !slices.Contains(found, repo) {
+			repo, ok := forgeRepoAt(strings.ToLower(match[1]), match[2])
+			if ok && !slices.Contains(found, repo) {
 				found = append(found, repo)
 			}
 		}
 	}
-	if len(found) > maxProbedRepositories {
-		found = found[:maxProbedRepositories]
-	}
 	return found
+}
+
+func forgeRepoAt(host, path string) (forgeRepo, bool) {
+	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if host == gitlabHost {
+		if cut := slices.Index(segments, "-"); cut >= 0 {
+			segments = segments[:cut]
+		}
+	} else {
+		segments = segments[:min(ownerAndName, len(segments))]
+	}
+	if len(segments) < ownerAndName {
+		return forgeRepo{}, false
+	}
+	for index := range segments {
+		segments[index] = cleanSegment(segments[index])
+		if !validSegment(segments[index]) {
+			return forgeRepo{}, false
+		}
+	}
+	if slices.Contains(reservedOwners(), segments[0]) {
+		return forgeRepo{}, false
+	}
+	last := len(segments) - 1
+	return forgeRepo{Host: host, Owner: strings.Join(segments[:last], "/"), Name: segments[last]}, true
+}
+
+func cleanSegment(segment string) string {
+	return strings.TrimRight(strings.TrimSuffix(strings.TrimRight(segment, "."), ".git"), ".")
+}
+
+func validSegment(segment string) bool {
+	return segment != "" && segment != "." && segment != ".."
 }
 
 func unquotedLines(body string) string {
@@ -153,7 +257,7 @@ func checkText(view contracts.TextView) (string, error) {
 	}
 	lines := make([]string, 0, len(result.Alerts))
 	for _, item := range result.Alerts {
-		lines = append(lines, view.Text("mail.check."+item.Code, map[string]any{paramRepository: item.Repo}))
+		lines = append(lines, view.Text("mail.check."+item.Code, map[string]any{paramRepository: item.Repo, paramAddresses: item.Addresses}))
 	}
 	return strings.Join(lines, "\n"), nil
 }

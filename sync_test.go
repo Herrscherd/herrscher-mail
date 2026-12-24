@@ -25,6 +25,7 @@ const (
 	fakeListPage    = 3
 	fakeHistoryPage = 2
 	systemTrash     = "TRASH"
+	fakeAddress     = "me@example.test"
 )
 
 type fakeEvent struct {
@@ -169,7 +170,7 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/users/me")
 	switch {
 	case path == "/profile":
-		writeJSON(w, map[string]any{"historyId": f.historyID()})
+		writeJSON(w, map[string]any{"historyId": f.historyID(), "emailAddress": fakeAddress})
 	case path == "/labels":
 		writeJSON(w, map[string]any{"labels": f.labels})
 	case path == "/messages":
