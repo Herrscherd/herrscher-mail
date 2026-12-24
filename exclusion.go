@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -49,7 +50,10 @@ func (e exclusions) excludes(headers ...string) bool {
 }
 
 func (e exclusions) excludesMessage(message Message) bool {
-	return e.excludes(message.addresses()...)
+	if len(e) == 0 {
+		return false
+	}
+	return message.DomainsCut || slices.ContainsFunc(message.Domains, e.matches)
 }
 
 func (e exclusions) matches(domain string) bool {

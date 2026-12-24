@@ -67,7 +67,7 @@ func TestAMessageIsExcludedByAnyAddressHeaderAndItsRealAddress(t *testing.T) {
 		{"excluded real address behind a display name", Message{From: "Bank Team <team@bank.example>"}, true},
 	}
 	for _, tc := range cases {
-		if got := excluded.excludesMessage(tc.message); got != tc.want {
+		if got := excluded.excludesMessage(tc.message.bounded()); got != tc.want {
 			t.Errorf("%s: excludesMessage = %v, want %v", tc.name, got, tc.want)
 		}
 	}

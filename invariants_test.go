@@ -87,7 +87,7 @@ func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector
 	fake.relabel(ids[3], []string{"INBOX", "STARRED"})
 	if expire {
 		fake.vanish(ids[2])
-		fake.expireCursors()
+		fake.expireCursorsBeforeLastChange()
 	}
 	return fake, connector, config
 }
@@ -120,6 +120,17 @@ func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connecto
 	}
 }
 
+func requestsOfOnePass(t *testing.T, expire bool) int {
+	t.Helper()
+	fake, connector, config := churnedMailbox(t, expire)
+	before := fake.requestCount()
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	assertConverged(t, fake, config)
+	return fake.requestCount() - before
+}
+
 func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 	t.Parallel()
 	modes := []struct {
@@ -128,19 +139,22 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 	}{
 		{"forbidden", failure{status: http.StatusForbidden, times: 1}},
 		{"unauthorized", failure{status: http.StatusUnauthorized, times: 1}},
-		{"connection cut", failure{cut: true, times: 1}},
+		{"connection cut", failure{cut: true, times: 2}},
 		{"rate limited for every attempt", failure{status: http.StatusTooManyRequests, times: maxAttempts}},
 		{"server error for every attempt", failure{status: http.StatusInternalServerError, times: maxAttempts}},
 	}
 	for _, expire := range []bool{false, true} {
+		requests := requestsOfOnePass(t, expire)
 		for _, tc := range modes {
-			for offset := 1; offset <= 120; offset++ {
+			for offset := 1; offset <= requests; offset++ {
 				t.Run(fmt.Sprintf("%s/expire=%v/request=%d", tc.name, expire, offset), func(t *testing.T) {
 					t.Parallel()
 					fake, connector, config := churnedMailbox(t, expire)
 					before := storedIDs(t, config)
 					fake.failRequests(offset, tc.mode)
-					passLoggingFailure(t, connector, config, fake)
+					if err := syncOnce(connector, config, fake); err == nil {
+						t.Fatal("the pass hides its failed request")
+					}
 					assertIndexMatchesFiles(t, config)
 					assertRemoteMessagesKept(t, fake, config, before)
 					convergeWithin(t, fake, connector, config, 10)

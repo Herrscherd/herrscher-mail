@@ -77,6 +77,12 @@ func (f *fakeGmail) expireCursors() {
 	f.expiredBefore = len(f.events) + 1
 }
 
+func (f *fakeGmail) expireCursorsBeforeLastChange() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.expiredBefore = len(f.events)
+}
+
 func (f *fakeGmail) keepCursors() {
 	f.mu.Lock()
 	defer f.mu.Unlock()

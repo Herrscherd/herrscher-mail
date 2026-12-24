@@ -12,6 +12,8 @@ const (
 	maxSnippetBytes = 512
 	maxFieldBytes   = 1 << 10
 	maxAttachments  = 100
+	maxDomains      = 500
+	maxDomainBytes  = 253
 )
 
 var messageIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -53,6 +55,8 @@ type Message struct {
 	Body        string       `json:"body"`
 	Truncated   bool         `json:"truncated"`
 	Attachments []Attachment `json:"attachments"`
+	Domains     []string     `json:"domains"`
+	DomainsCut  bool         `json:"domains_cut"`
 }
 
 func validMessageID(identifier string) bool {
@@ -73,6 +77,7 @@ func (m Message) hasLabel(names map[string]string, wanted string) bool {
 }
 
 func (m Message) bounded() Message {
+	m.Domains, m.DomainsCut = boundedDomains(m.addresses())
 	var cut bool
 	for _, field := range []*string{&m.From, &m.Sender, &m.ReplyTo, &m.To, &m.Cc, &m.Bcc, &m.Subject, &m.MessageID, &m.InReplyTo, &m.References} {
 		*field, cut = clip(*field, maxFieldBytes)
@@ -91,6 +96,19 @@ func (m Message) bounded() Message {
 		m.Truncated = m.Truncated || cut
 	}
 	return m
+}
+
+func boundedDomains(headers []string) ([]string, bool) {
+	var domains []string
+	for _, header := range headers {
+		domains = append(domains, domainsOf(header)...)
+	}
+	slices.Sort(domains)
+	domains = slices.Compact(domains)
+	found := len(domains)
+	domains = slices.DeleteFunc(domains, func(domain string) bool { return len(domain) > maxDomainBytes })
+	domains = domains[:min(len(domains), maxDomains)]
+	return slices.Clip(domains), len(domains) < found
 }
 
 func (m Message) indexed() Message {

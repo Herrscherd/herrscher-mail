@@ -36,7 +36,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "0e5", From: "x@bank.example"}); err != nil {
+	if err = lib.put(Message{ID: "0e5", From: "x@bank.example"}.bounded()); err != nil {
 		t.Fatal(err)
 	}
 	_, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{
