@@ -122,10 +122,24 @@ func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connecto
 	t.Helper()
 	for range passes {
 		passLoggingFailure(t, connector, config, fake)
-		if slices.Equal(storedIDs(t, config), fake.remoteIDs()) {
+		if holdsRemoteState(t, fake, config) {
 			return
 		}
 	}
+}
+
+func holdsRemoteState(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig) bool {
+	t.Helper()
+	remote := fake.remoteIDs()
+	if !slices.Equal(storedIDs(t, config), remote) {
+		return false
+	}
+	for _, id := range remote {
+		if !slices.Equal(sortedCopy(storedMessage(t, config, id).LabelIDs), sortedCopy(fake.labelsOf(id))) {
+			return false
+		}
+	}
+	return true
 }
 
 func requestsOfOnePass(t *testing.T, expire bool) int {
@@ -147,7 +161,7 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 	}{
 		{"forbidden", failure{status: http.StatusForbidden, times: 1}},
 		{"unauthorized", failure{status: http.StatusUnauthorized, times: 1}},
-		{"connection cut", failure{cut: true, times: 2}},
+		{"connection cut for every attempt", failure{cut: true, times: maxAttempts}},
 		{"rate limited for every attempt", failure{status: http.StatusTooManyRequests, times: maxAttempts}},
 		{"server error for every attempt", failure{status: http.StatusInternalServerError, times: maxAttempts}},
 	}

@@ -248,6 +248,9 @@ func TestACorruptSnoozesFileIsAVisibleErrorAndIsNeverReplaced(t *testing.T) {
 	if !errors.Is(err, ErrSnoozesUnreadable) {
 		t.Fatalf("ls with a corrupt snoozes file = %v, want ErrSnoozesUnreadable", err)
 	}
+	if strings.Contains(err.Error(), "{not") {
+		t.Errorf("the error names the content of the file: %q", err)
+	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -316,5 +319,25 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 	edited := withLabels(message, []string{"INBOX", gmailStarred})
 	if !(exclusions{"bank.example"}).excludesMessage(edited) {
 		t.Error("a state change dropped the recipients beyond the cut from the exclusion")
+	}
+}
+
+func TestAnUnreadableJSONFileNeverLeaksItsBytesInTheError(t *testing.T) {
+	root := t.TempDir()
+	secret := `{"leaked": "tresor-42"`
+	if err := os.WriteFile(filepath.Join(root, "labels.json"), []byte(secret), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibrary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var labels []Label
+	_, err = lib.readJSON("labels.json", &labels)
+	if err == nil {
+		t.Fatal("a corrupt file reads without error")
+	}
+	if strings.Contains(err.Error(), "tresor") || strings.Contains(err.Error(), "leaked") {
+		t.Errorf("the error carries the bytes of the file: %q", err)
 	}
 }
