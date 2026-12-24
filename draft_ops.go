@@ -36,8 +36,9 @@ func saveDraftFile(store *library, draft Draft) error {
 }
 
 func unsent(err error) error {
-	if err == nil {
-		return nil
+	var pending returnPendingError
+	if err == nil || errors.As(err, &pending) {
+		return err
 	}
 	return errors.Join(contracts.ErrConnectorUnsent, err)
 }
@@ -457,13 +458,13 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 	return result, err
 }
 
-func discard(open func(string) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
+func discard(open func(*account) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
 	return func(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		if err := requireDraftsFolder(call); err != nil {
 			return contracts.OperationOutput{}, unsent(err)
 		}
 		identifier, _ := call.Value(paramID)
-		if err := mailbox.discardDraft(open(mailbox.root), identifier); err != nil {
+		if err := mailbox.discardDraft(open(mailbox), identifier); err != nil {
 			return contracts.OperationOutput{}, err
 		}
 		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil

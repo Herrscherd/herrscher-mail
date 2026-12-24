@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"time"
 
@@ -12,17 +13,16 @@ import (
 const remoteInterval = 5 * time.Minute
 
 type mailboxGuard struct {
-	writer          chan struct{}
-	passes          chan struct{}
-	mu              sync.Mutex
-	sequence        uint64
-	lastWrite       map[string]uint64
-	noticeMu        sync.Mutex
-	remoteAt        time.Time
-	remoteEvery     time.Duration
-	retryAt         map[string]time.Time
-	departFailure   string
-	departFailureAt time.Time
+	writer         chan struct{}
+	passes         chan struct{}
+	mu             sync.Mutex
+	sequence       uint64
+	lastWrite      map[string]uint64
+	noticeMu       sync.Mutex
+	remoteAt       time.Time
+	remoteEvery    time.Duration
+	retryAt        map[string]time.Time
+	departFailures map[string]time.Time
 }
 
 type guardTable struct {
@@ -40,7 +40,7 @@ func (t *guardTable) of(root string) *mailboxGuard {
 	defer t.mu.Unlock()
 	guard, found := t.guards[root]
 	if !found {
-		guard = &mailboxGuard{writer: make(chan struct{}, 1), passes: make(chan struct{}, 1), lastWrite: make(map[string]uint64), remoteEvery: t.remoteEvery, retryAt: make(map[string]time.Time)}
+		guard = &mailboxGuard{writer: make(chan struct{}, 1), passes: make(chan struct{}, 1), lastWrite: make(map[string]uint64), remoteEvery: t.remoteEvery, retryAt: make(map[string]time.Time), departFailures: make(map[string]time.Time)}
 		t.guards[root] = guard
 	}
 	return guard
@@ -106,18 +106,19 @@ func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() e
 }
 
 func (g *mailboxGuard) reportDeparture(err error, now time.Time) error {
+	if err == nil {
+		return nil
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err == nil {
-		g.departFailure = ""
-		return nil
-	}
+	maps.DeleteFunc(g.departFailures, func(_ string, reported time.Time) bool {
+		return now.Sub(reported) >= g.remoteEvery
+	})
 	message := err.Error()
-	if message == g.departFailure && now.Sub(g.departFailureAt) < g.remoteEvery {
+	if _, reported := g.departFailures[message]; reported {
 		return nil
 	}
-	g.departFailure = message
-	g.departFailureAt = now
+	g.departFailures[message] = now
 	return err
 }
 

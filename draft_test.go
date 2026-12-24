@@ -767,8 +767,8 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	}
 	root := instanceRoot(config)
 	stored := filepath.Join(root, draftFile(draft.ID))
-	stuck := func(path string) *library {
-		store := draftStore(path)
+	stuck := func(target *account) *library {
+		store := target.draftStore()
 		store.removeTree = func(files string) error {
 			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), storeDirMode))
 		}
@@ -794,8 +794,8 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	locked := func(path string) *library {
-		store := draftStore(path)
+	locked := func(target *account) *library {
+		store := target.draftStore()
 		store.removeTree = func(string) error { return errors.New("attachments are locked") }
 		return store
 	}

@@ -112,7 +112,12 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	departErr := guard.reportDeparture(a.departDue(ctx, a.draftStore(), guard), time.Now())
+	store := a.draftStore()
+	var departErr error
+	depart := func() {
+		departErr = errors.Join(departErr, guard.reportDeparture(a.departDue(ctx, store, guard), time.Now()))
+	}
+	depart()
 	if !guard.remoteDue(time.Now()) {
 		return departErr
 	}
@@ -124,11 +129,11 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	started := guard.now()
-	passErr := a.pass(ctx, lib)
+	passErr := a.pass(ctx, lib, depart)
 	return errors.Join(departErr, passErr, a.tidy(guard, lib, started))
 }
 
-func (a *account) pass(ctx context.Context, lib *library) error {
+func (a *account) pass(ctx context.Context, lib *library, between func()) error {
 	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err
@@ -138,8 +143,7 @@ func (a *account) pass(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
-	store := a.draftStore()
-	gmailPass.between = func() error { return a.departDue(ctx, store, a.guards.of(a.root)) }
+	gmailPass.between = between
 	return gmailPass.run(ctx)
 }
 

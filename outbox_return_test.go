@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -413,12 +414,21 @@ func TestAReportedDepartureErrorIsRepeatedOnlyOncePerWindow(t *testing.T) {
 	if err := guard.reportDeparture(nil, start.Add(2*time.Second)); err != nil {
 		t.Fatalf("success = %v", err)
 	}
-	if err := guard.reportDeparture(boom, start.Add(3*time.Second)); !errors.Is(err, boom) {
-		t.Fatalf("after a success = %v, want the error again", err)
-	}
 	other := errors.New("other")
-	if err := guard.reportDeparture(other, start.Add(4*time.Second)); !errors.Is(err, other) {
+	if err := guard.reportDeparture(other, start.Add(3*time.Second)); !errors.Is(err, other) {
 		t.Fatalf("different error = %v, want it reported", err)
+	}
+	for second := range 6 {
+		alternating := []error{boom, other}[second%2]
+		if err := guard.reportDeparture(alternating, start.Add(time.Duration(4+second)*time.Second)); err != nil {
+			t.Fatalf("alternating error within the window = %v, want nil", err)
+		}
+	}
+	if err := guard.reportDeparture(boom, start.Add(time.Hour)); !errors.Is(err, boom) {
+		t.Fatalf("after the window = %v, want the error again", err)
+	}
+	if err := guard.reportDeparture(other, start.Add(time.Hour)); err != nil {
+		t.Fatalf("other error still within its own window = %v, want nil", err)
 	}
 }
 
@@ -451,13 +461,126 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	if state := recordOf(t, config, due.ID).State; state != outboxSent {
 		t.Fatalf("state of the due message = %s, want sent despite the failure of the other", state)
 	}
-	guard.departFailureAt = guard.departFailureAt.Add(-time.Hour)
+	for message, reported := range guard.departFailures {
+		guard.departFailures[message] = reported.Add(-time.Hour)
+	}
 	if syncErr := mailbox.sync(t.Context()); syncErr == nil {
 		t.Fatal("pass after the window = nil, want the failure reported again")
 	}
 	if got := fake.sendAttempts(); got != 1 {
 		t.Fatalf("sends = %d, want 1", got)
 	}
+}
+
+func TestAnUnreadableNoticesFileDoesNotStopTheRemotePass(t *testing.T) {
+	instance, connector, config, fake := outboxFixture(t)
+	late := queuedDraft(t, instance, config)
+	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), noticesFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake.add(gmailMessage("arrived", "Alice <alice@partner.test>", "Sujet", "corps", []string{"INBOX"}, syncWhen()))
+	if err := syncOnce(connector, config, fake); err == nil {
+		t.Fatal("sync = nil, want the unreadable notices reported")
+	}
+	if ids := storedIDs(t, config); !slices.Contains(ids, "arrived") {
+		t.Fatalf("stored = %v, want the message that arrived", ids)
+	}
+	assertNoSend(t, fake)
+}
+
+func TestAnOperationStoppedByAPendingReturnNeverClaimsNothingChanged(t *testing.T) {
+	instance, _, config, fake, fault := faultyFixture(t)
+	draft := queuedDraft(t, instance, config)
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
+	if err := cancelDraft(t, instance, config, draft.ID); err == nil {
+		t.Fatal("cancel with a failing record removal must report the pending return")
+	}
+	identified := map[string]string{paramID: draft.ID}
+	attempts := map[string]func() error{
+		operationDraft: func() error {
+			_, err := runDraftOp(t, instance, config, operationDraft, map[string]string{paramID: draft.ID, paramSubject: "Corrigé"})
+			return err
+		},
+		operationSend: func() error { return sendDraft(t, instance, config, draft) },
+		operationAttach: func() error {
+			_, err := attachTo(t, instance, config, draft.ID, "notes.txt", strings.NewReader("notes"))
+			return err
+		},
+		operationDetach: func() error {
+			_, err := runDraftOp(t, instance, config, operationDetach, map[string]string{paramID: draft.ID, paramAttachmentName: "notes.txt"})
+			return err
+		},
+		operationDiscard: func() error {
+			_, err := runDraftOp(t, instance, config, operationDiscard, identified)
+			return err
+		},
+	}
+	for name, attempt := range attempts {
+		var pending returnPendingError
+		if err := attempt(); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+			t.Errorf("%s = %v, want a pending return that is not unsent", name, err)
+		}
+	}
+	assertDraftReadable(t, instance, config, draft.ID)
+	assertNoSend(t, fake)
+}
+
+func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) {
+	instance, _, config, _ := outboxFixture(t)
+	draft := queuedDraft(t, instance, config)
+	mailbox := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
+	store := mailbox.draftStore()
+	failingDirectorySync(store)
+	var pending returnPendingError
+	if err := mailbox.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
+	}
+	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
+		t.Fatalf("state = %s, want returning", state)
+	}
+}
+
+func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
+	store := draftStore(t.TempDir())
+	held := newDraft("held")
+	held.Subject = "Version de l'opérateur"
+	if err := store.saveDraft(held); err != nil {
+		t.Fatal(err)
+	}
+	older := held
+	older.Subject = "Version en file"
+	if err := restoreDraft(store, outboxRecord{ID: held.ID, State: outboxReturning, Draft: older}); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := store.loadDraft(held.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Subject != held.Subject {
+		t.Fatalf("subject = %q, want the draft on disk kept", kept.Subject)
+	}
+}
+
+func TestAHeaderThatCannotBeFoldedIsRefusedBeforeTheQueue(t *testing.T) {
+	instance, connector, config, fake := outboxFixture(t)
+	unbroken := strings.Repeat("a", maxHeaderLine)
+	for name, values := range map[string]map[string]string{
+		headerSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
+		headerTo:      {paramSubject: "Bonjour", paramRecipients: unbroken + "@partner.test"},
+	} {
+		values[paramFrom] = fakeAddress
+		values[paramBody] = "Corps"
+		draft := createDraft(t, instance, config, values)
+		if err := sendDraft(t, instance, config, draft); !errors.Is(err, ErrFieldTooLarge) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+			t.Errorf("send with an unbroken %s = %v, want ErrFieldTooLarge marked unsent", name, err)
+		}
+		assertDraftReadable(t, instance, config, draft.ID)
+	}
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	assertNoSend(t, fake)
 }
 
 func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {

@@ -36,8 +36,13 @@ type outgoingMessage struct {
 func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, sentAt time.Time, withBcc bool) (outgoingMessage, error) {
 	var envelope []string
 	var header bytes.Buffer
+	var oversized string
 	writeHeader := func(name, value string) {
-		_, _ = header.WriteString(foldHeader(name, value))
+		folded := foldHeader(name, value)
+		if exceedsHeaderLine(folded) {
+			oversized = name
+		}
+		_, _ = header.WriteString(folded)
 	}
 	for _, field := range []struct{ name, value string }{{headerFrom, draft.From}, {headerTo, draft.To}, {headerCc, draft.Cc}, {headerBcc, draft.Bcc}} {
 		if field.value == "" {
@@ -63,6 +68,9 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 	}
 	if draft.References != "" {
 		writeHeader(headerReferences, draft.References)
+	}
+	if oversized != "" {
+		return outgoingMessage{}, fieldError{field: oversized}
 	}
 	writeHeader(headerMIMEVersion, mimeVersion)
 	body, err := quotedPrintable(draft.Body)
@@ -112,6 +120,15 @@ func foldHeader(name, value string) string {
 	}
 	_, _ = out.WriteString(line + "\r\n")
 	return out.String()
+}
+
+func exceedsHeaderLine(folded string) bool {
+	for line := range strings.SplitSeq(folded, "\r\n") {
+		if len(line) > maxHeaderLine {
+			return true
+		}
+	}
+	return false
 }
 
 func appendMissing(list, items []string) []string {

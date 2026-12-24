@@ -259,6 +259,8 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   completes the return. A returning message is never sent.
 - Due messages leave before each sync, then between the phases and between the
   pages of a Gmail pass. A single long page delays them until it ends.
+- A departure failure never stops the Gmail pass nor the other messages. The same
+  failure is reported at most once every five minutes.
 - `mail resolve --id <message> --as sent|draft` settles an uncertain message
   once its outcome has been checked by hand. `sent` removes the message and its
   attachments; `draft` returns the draft with its attachments. Any other state
@@ -278,7 +280,9 @@ message (https://developers.google.com/workspace/gmail/api/v1/reference/users/me
 The sending guide (https://developers.google.com/workspace/gmail/api/guides/sending)
 requires RFC 2822 MIME in base64url. Google does not document whether the
 delivered copy keeps its Bcc header; this is not verified here. Header values
-are checked for CR and LF before the message is built.
+are checked for CR and LF before the message is built. Long headers are folded at
+their blanks to 998 bytes per line; a header without a blank to fold at is
+refused before the message is queued.
 
 A message is sent once. The request is made a single time and the connector
 never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer,

@@ -174,7 +174,7 @@ func newConnectorWith(files fileOps, client, forge *http.Client, api string, bac
 				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
-		}, discard(draftStore)),
+		}, discard((*account).draftStore)),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},

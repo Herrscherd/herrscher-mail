@@ -236,6 +236,10 @@ func (a *account) beginReturn(store *library, record outboxRecord, notice *notic
 	record.Notice = notice
 	record.Updated = time.Now().UTC()
 	if err := store.saveRecord(record); err != nil {
+		stored, loadErr := store.loadRecord(record.ID)
+		if loadErr == nil && stored.State == outboxReturning {
+			return outboxRecord{}, returnPendingError{cause: err}
+		}
 		return outboxRecord{}, err
 	}
 	return record, nil
