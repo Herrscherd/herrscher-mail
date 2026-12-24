@@ -33,24 +33,28 @@ type outgoingMessage struct {
 	Data     []byte
 }
 
-func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, sentAt time.Time, withBcc bool) (outgoingMessage, error) {
-	var envelope []string
-	var header bytes.Buffer
-	var oversized string
-	writeHeader := func(name, value string) {
-		folded := foldHeader(name, value)
-		if exceedsHeaderLine(folded) {
-			oversized = name
-		}
-		_, _ = header.WriteString(folded)
+type messageHeader struct {
+	bytes.Buffer
+	oversized string
+}
+
+func (h *messageHeader) add(name, value string) {
+	folded := foldHeader(name, value)
+	if exceedsHeaderLine(folded) {
+		h.oversized = name
 	}
+	_, _ = h.WriteString(folded)
+}
+
+func (h *messageHeader) addRecipients(draft Draft, withBcc bool) ([]string, error) {
+	var envelope []string
 	for _, field := range []struct{ name, value string }{{headerFrom, draft.From}, {headerTo, draft.To}, {headerCc, draft.Cc}, {headerBcc, draft.Bcc}} {
 		if field.value == "" {
 			continue
 		}
 		formatted, err := formatAddresses(field.value)
 		if err != nil {
-			return outgoingMessage{}, err
+			return nil, err
 		}
 		if field.name != headerFrom {
 			envelope = appendMissing(envelope, formatted.addresses)
@@ -58,28 +62,37 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 		if field.name == headerBcc && !withBcc {
 			continue
 		}
-		writeHeader(field.name, formatted.header)
+		h.add(field.name, formatted.header)
 	}
-	writeHeader(headerSubject, mime.QEncoding.Encode("utf-8", draft.Subject))
-	writeHeader(headerDate, sentAt.UTC().Format(time.RFC1123Z))
-	writeHeader(headerMessageID, messageID)
+	return envelope, nil
+}
+
+func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, sentAt time.Time, withBcc bool) (outgoingMessage, error) {
+	var header messageHeader
+	envelope, err := header.addRecipients(draft, withBcc)
+	if err != nil {
+		return outgoingMessage{}, err
+	}
+	header.add(headerSubject, mime.QEncoding.Encode("utf-8", draft.Subject))
+	header.add(headerDate, sentAt.UTC().Format(time.RFC1123Z))
+	header.add(headerMessageID, messageID)
 	if draft.InReplyTo != "" {
-		writeHeader(headerInReplyTo, draft.InReplyTo)
+		header.add(headerInReplyTo, draft.InReplyTo)
 	}
 	if draft.References != "" {
-		writeHeader(headerReferences, draft.References)
+		header.add(headerReferences, draft.References)
 	}
-	if oversized != "" {
-		return outgoingMessage{}, fieldError{field: oversized}
+	if header.oversized != "" {
+		return outgoingMessage{}, fieldError{field: header.oversized}
 	}
-	writeHeader(headerMIMEVersion, mimeVersion)
+	header.add(headerMIMEVersion, mimeVersion)
 	body, err := quotedPrintable(draft.Body)
 	if err != nil {
 		return outgoingMessage{}, err
 	}
 	if len(attachments) == 0 {
-		writeHeader(headerContentType, `text/plain; charset="utf-8"`)
-		writeHeader(headerTransfer, "quoted-printable")
+		header.add(headerContentType, `text/plain; charset="utf-8"`)
+		header.add(headerTransfer, "quoted-printable")
 		_, _ = header.WriteString("\r\n")
 		_, _ = header.Write(body)
 		return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
@@ -88,10 +101,10 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 	if err != nil {
 		return outgoingMessage{}, err
 	}
-	writeHeader(headerContentType, mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": boundary}))
+	header.add(headerContentType, mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": boundary}))
 	_, _ = header.WriteString("\r\n")
-	writeBodyPart(&header, boundary, `text/plain; charset="utf-8"`, "quoted-printable", nil, body)
-	writeAttachmentParts(&header, boundary, attachments)
+	writeBodyPart(&header.Buffer, boundary, `text/plain; charset="utf-8"`, "quoted-printable", nil, body)
+	writeAttachmentParts(&header.Buffer, boundary, attachments)
 	_, _ = header.WriteString("--" + boundary + "--\r\n")
 	return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
 }
