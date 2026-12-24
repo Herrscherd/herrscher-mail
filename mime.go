@@ -35,6 +35,7 @@ type outgoingMessage struct {
 
 type messageHeader struct {
 	bytes.Buffer
+
 	oversized string
 }
 
