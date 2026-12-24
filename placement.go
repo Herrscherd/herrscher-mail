@@ -134,7 +134,7 @@ func (a *account) placement() (placement, error) {
 }
 
 func (a *account) placementForEdit() (placement, error) {
-	lib, err := openLibrary(a.root)
+	lib, err := openLibraryWith(a.root, a.files)
 	if err != nil {
 		return placement{}, err
 	}

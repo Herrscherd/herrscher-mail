@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,47 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+var errInjected = errors.New("injected failure")
+
+type faults struct {
+	mu    sync.Mutex
+	match func(op, path string) bool
+}
+
+func (f *faults) fail(match func(op, path string) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.match = match
+}
+
+func (f *faults) clear() {
+	f.fail(nil)
+}
+
+func (f *faults) hit(op, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.match != nil && f.match(op, path) {
+		return errInjected
+	}
+	return nil
+}
+
+func (f *faults) files() fileOps {
+	return fileOps{
+		rename: func(oldpath, newpath string) error {
+			if err := f.hit("write", newpath); err != nil {
+				return err
+			}
+			return os.Rename(oldpath, newpath)
+		},
+		remove: os.Remove,
+	}
+}
+
 type gatedGmail struct {
 	fake              *fakeGmail
+	local             *faults
 	mu                sync.Mutex
 	before            func(*http.Request) int
 	after             func(*http.Request)
@@ -62,9 +102,10 @@ func gatedMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInstance,
 	t.Helper()
 	server := httptest.NewServer(gate)
 	t.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
+	gate.local = &faults{}
+	connector := newConnectorWith(gate.local.files(), server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
 	config := contracts.ConnectorConfig{
-		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
+		Instance: workName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
@@ -102,23 +143,11 @@ func gatedRuleMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInsta
 	return instance, connector, config
 }
 
-func messagesPath(config contracts.ConnectorConfig) string {
-	return filepath.Join(config.Dir, config.Instance.String(), messagesDir)
-}
-
-func freezeMessages(t *testing.T, config contracts.ConnectorConfig, frozen bool) {
-	t.Helper()
-	mode := os.FileMode(0o700)
-	if frozen {
-		mode = 0o500
+func messageWrites(config contracts.ConnectorConfig) func(op, path string) bool {
+	dir := filepath.Join(config.Dir, config.Instance.String(), messagesDir)
+	return func(op, path string) bool {
+		return op == "write" && filepath.Dir(path) == dir
 	}
-	if err := os.Chmod(messagesPath(config), mode); err != nil {
-		t.Error(err)
-	}
-}
-
-func thawOnCleanup(t *testing.T, config contracts.ConnectorConfig) {
-	t.Cleanup(func() { freezeMessages(t, config, false) })
 }
 
 func refusingBatch(gate *gatedGmail, number int32, status int) func(*http.Request) int {
@@ -162,7 +191,6 @@ func TestRuleRetriesAfterARefusedBatch(t *testing.T) {
 func TestRuleKeepsItsMarkWhenTheRefusalCannotBeUndone(t *testing.T) {
 	gate := &gatedGmail{fake: newFakeGmail()}
 	instance, connector, config := gatedRuleMailbox(t, gate)
-	thawOnCleanup(t, config)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,13 +198,13 @@ func TestRuleKeepsItsMarkWhenTheRefusalCannotBeUndone(t *testing.T) {
 		if !isBatchRequest(r) {
 			return 0
 		}
-		freezeMessages(t, config, true)
+		gate.local.fail(messageWrites(config))
 		return http.StatusBadRequest
 	}, nil)
 	if err := syncOnce(connector, config, gate.fake); err == nil {
 		t.Fatal("a refused batch left no error in the pass")
 	}
-	freezeMessages(t, config, false)
+	gate.local.clear()
 	gate.arm(nil, nil)
 	if err := syncOnce(connector, config, gate.fake); err != nil {
 		t.Fatal(err)
@@ -195,19 +223,18 @@ func TestRuleKeepsItsMarkWhenTheRefusalCannotBeUndone(t *testing.T) {
 func TestRuleDoesNotReplayAfterALocalWriteFailure(t *testing.T) {
 	gate := &gatedGmail{fake: newFakeGmail()}
 	instance, connector, config := gatedRuleMailbox(t, gate)
-	thawOnCleanup(t, config)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
 	gate.arm(nil, func(r *http.Request) {
 		if isBatchRequest(r) {
-			freezeMessages(t, config, true)
+			gate.local.fail(messageWrites(config))
 		}
 	})
 	if err := syncOnce(connector, config, gate.fake); err == nil {
 		t.Fatal("a local write failure left no error in the pass")
 	}
-	freezeMessages(t, config, false)
+	gate.local.clear()
 	if !slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
 		t.Fatal("the batch did not reach Gmail before the local failure")
 	}
@@ -227,13 +254,12 @@ func TestRuleDoesNotReplayAfterALocalWriteFailure(t *testing.T) {
 func TestRuleSendsNothingWhenTheMarkCannotBeWritten(t *testing.T) {
 	gate := &gatedGmail{fake: newFakeGmail()}
 	instance, connector, config := gatedRuleMailbox(t, gate)
-	thawOnCleanup(t, config)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	freezeMessages(t, config, true)
+	gate.local.fail(messageWrites(config))
 	if err := syncOnce(connector, config, gate.fake); err == nil {
-		t.Fatal("a pass with frozen messages left no error")
+		t.Fatal("a pass whose messages cannot be written left no error")
 	}
 	if got := gate.batches.Load(); got != 0 {
 		t.Fatalf("%d batch requests with no mark written, want none", got)
@@ -309,11 +335,11 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	}
 	guard := newGuardTable().of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
-	sync, err := newGmailSync(lib, nil, client, guard)
+	syncer, err := newGmailSync(lib, nil, client, guard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sync.run(context.Background())
+	return syncer.run(context.Background())
 }
 
 func TestPassStopsAfterAThrottledRule(t *testing.T) {
@@ -387,8 +413,8 @@ func TestRuleExclusionAppliesToAMatchedMessageBeforeSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := excluding.Close(); err != nil {
-			t.Error(err)
+		if closeErr := excluding.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	if !slices.Contains(storedIDs(t, stricter), "n1") {

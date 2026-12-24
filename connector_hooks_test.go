@@ -16,7 +16,7 @@ func TestTheMailboxIsSyncedEveryFiveMinutes(t *testing.T) {
 
 func TestHoldsReportsOnlyAMailboxThatExists(t *testing.T) {
 	dir := t.TempDir()
-	name := mustName(t, "work")
+	name := workName(t)
 	ctx := context.Background()
 	held, err := testConnector("", nil).Holds(ctx, dir, name)
 	if err != nil || held {

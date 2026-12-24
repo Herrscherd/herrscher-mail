@@ -236,18 +236,22 @@ func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
 				failures = append(failures, err)
 				continue
 			}
-			for _, name := range verdict.seen {
-				message.RulesSeen = withoutName(message.RulesSeen, name)
-			}
-			for _, name := range verdict.matched {
-				message.RulesMatched = withoutName(message.RulesMatched, name)
-			}
-			if putErr := s.library.put(message); putErr != nil {
+			if putErr := s.library.put(unmarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 			}
 		}
 		return errors.Join(errors.Join(failures...), s.library.dropIndex())
 	})
+}
+
+func unmarkVerdict(message Message, verdict ruleVerdict) Message {
+	for _, name := range verdict.seen {
+		message.RulesSeen = withoutName(message.RulesSeen, name)
+	}
+	for _, name := range verdict.matched {
+		message.RulesMatched = withoutName(message.RulesMatched, name)
+	}
+	return message
 }
 
 func (s *gmailSync) relabelRules(verdicts []ruleVerdict, edit change) error {

@@ -134,7 +134,7 @@ func draftFilesDir(identifier string) string {
 }
 
 func draftStore(root string) *library {
-	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
+	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, files: osFiles()}
 }
 
 func (l *library) draftIDs() ([]string, error) {

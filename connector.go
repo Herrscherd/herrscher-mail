@@ -58,10 +58,14 @@ func Connector() *contracts.Connector {
 }
 
 func newConnector(client, forge *http.Client, api string, backoff time.Duration) *contracts.Connector {
+	return newConnectorWith(osFiles(), client, forge, api, backoff)
+}
+
+func newConnectorWith(files fileOps, client, forge *http.Client, api string, backoff time.Duration) *contracts.Connector {
 	guards := newGuardTable()
 	probe := forgeProbe{client: forge}
 	return contracts.NewConnector(
-		Family, kinds(), buildFactory(client, api, backoff, guards),
+		Family, kinds(), buildFactory(client, api, backoff, guards, files),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
@@ -201,7 +205,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    forget,
-		Sync:      syncMailbox(client, api, backoff, guards),
+		Sync:      syncMailbox(client, api, backoff, guards, files),
 		SyncEvery: SyncEvery,
 		Peer:      newMetadataSearch(api, client, backoff).peer,
 	})
@@ -241,9 +245,9 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable) contracts.ConnectorFactory[*account] {
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps) contracts.ConnectorFactory[*account] {
 	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
-		return newAccount(config, api, client, backoff, secrets, guards)
+		return newAccount(config, api, client, backoff, secrets, guards, files)
 	}
 }
 
@@ -353,9 +357,9 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		mailbox, err := newAccount(config, api, client, backoff, secrets, guards)
+		mailbox, err := newAccount(config, api, client, backoff, secrets, guards, files)
 		if err != nil {
 			return err
 		}

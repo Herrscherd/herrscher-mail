@@ -22,9 +22,10 @@ type account struct {
 	backoff    time.Duration
 	secrets    contracts.ConnectorSecrets
 	guards     *guardTable
+	files      fileOps
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -41,6 +42,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		backoff:    backoff,
 		secrets:    secrets,
 		guards:     guards,
+		files:      files,
 	}, nil
 }
 
@@ -60,7 +62,7 @@ func defaultClient() *http.Client {
 }
 
 func (a *account) visible() ([]Message, error) {
-	lib, err := openLibrary(a.root)
+	lib, err := openLibraryWith(a.root, a.files)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,7 @@ func (a *account) visible() ([]Message, error) {
 }
 
 func (a *account) message(identifier string) (Message, error) {
-	lib, err := openLibrary(a.root)
+	lib, err := openLibraryWith(a.root, a.files)
 	if err != nil {
 		return Message{}, err
 	}
@@ -83,7 +85,7 @@ func (a *account) message(identifier string) (Message, error) {
 }
 
 func (a *account) labelList() ([]Label, error) {
-	lib, err := openLibrary(a.root)
+	lib, err := openLibraryWith(a.root, a.files)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +98,7 @@ func (a *account) sync(ctx context.Context) error {
 	} else if err != nil {
 		return err
 	}
-	lib, err := openLibrary(a.root)
+	lib, err := openLibraryWith(a.root, a.files)
 	if err != nil {
 		return err
 	}
@@ -127,7 +129,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 		changedByOperator := guard.sequence != started
 		current := lib
 		if changedByOperator {
-			fresh, err := openLibrary(a.root)
+			fresh, err := openLibraryWith(a.root, a.files)
 			if err != nil {
 				return err
 			}

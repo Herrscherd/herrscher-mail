@@ -395,7 +395,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mailbox := &account{root: instanceRoot(config), guards: newGuardTable()}
+	mailbox := &account{root: instanceRoot(config), guards: newGuardTable(), files: osFiles()}
 	listed, _, err := mailbox.visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
@@ -635,7 +635,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(), files: osFiles()}
 	failing := func(*library, Draft) error { return errors.New("disk full") }
 	if _, err := mailbox.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
@@ -771,7 +771,7 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 		}
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(), files: osFiles()}
 	_, err := discard(stuck)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the draft file could not be removed")
@@ -796,7 +796,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		store.removeTree = func(string) error { return errors.New("attachments are locked") }
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable()}
+	mailbox := &account{root: root, guards: newGuardTable(), files: osFiles()}
 	_, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")

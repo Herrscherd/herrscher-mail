@@ -25,10 +25,24 @@ type library struct {
 	entries    map[string]Message
 	broken     map[string]bool
 	removeTree func(string) error
+	files      fileOps
+}
+
+type fileOps struct {
+	rename func(oldpath, newpath string) error
+	remove func(path string) error
+}
+
+func osFiles() fileOps {
+	return fileOps{rename: os.Rename, remove: os.Remove}
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
+	return openLibraryWith(root, osFiles())
+}
+
+func openLibraryWith(root string, files fileOps) (*library, error) {
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, files: files}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
@@ -240,7 +254,7 @@ func (l *library) discard(identifier string) error {
 }
 
 func (l *library) removeFile(name string) error {
-	err := os.Remove(filepath.Join(l.root, name))
+	err := l.files.remove(filepath.Join(l.root, name))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -358,8 +372,8 @@ func (l *library) writeJSON(name string, value any) error {
 	if err := temporary.Close(); err != nil {
 		return errors.Join(err, os.Remove(temporary.Name()))
 	}
-	if err := os.Rename(temporary.Name(), target); err != nil {
-		return errors.Join(err, os.Remove(temporary.Name()))
+	if err := l.files.rename(temporary.Name(), target); err != nil {
+		return errors.Join(err, l.files.remove(temporary.Name()))
 	}
 	return nil
 }
