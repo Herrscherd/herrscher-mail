@@ -252,7 +252,7 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   (queued, sending, sent, uncertain, blocked, unreadable or returning to the
   draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
   the list is cut. A blocked message, whose draft names an excluded domain,
-  shows its identifier, state and instant only.
+  shows its identifier and state only.
 - A message that returns to the drafts (cancelled, refused, late, or resolved as
   `draft`) goes through a `returning` state: its draft is written back first,
   then its operator notice is raised, then its record is removed. A failure in
