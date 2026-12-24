@@ -404,22 +404,22 @@ func gmailMessage(id, from, subject, body string, labels []string, when time.Tim
 	}
 }
 
-func mailboxConfig(t *testing.T, fake *fakeGmail) (*contracts.Connector, contracts.ConnectorConfig) {
-	t.Helper()
-	return mailboxConfigExcluding(t, fake, "bank.example")
+func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contracts.ConnectorConfig) {
+	tb.Helper()
+	return mailboxConfigExcluding(tb, fake, "bank.example")
 }
 
-func mailboxConfigExcluding(t *testing.T, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
-	t.Helper()
+func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
+	tb.Helper()
 	server := httptest.NewServer(fake)
-	t.Cleanup(server.Close)
+	tb.Cleanup(server.Close)
 	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
 	config := contracts.ConnectorConfig{
-		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
+		Instance: mustName(tb, "work"), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return connector, config
 }

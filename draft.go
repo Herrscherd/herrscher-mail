@@ -33,7 +33,6 @@ const (
 	operationCheck      = "check"
 	paramReply          = "reply"
 	paramAll            = "all"
-	paramFrom           = "from"
 	paramCc             = "cc"
 	paramBcc            = "bcc"
 	paramSubject        = "subject"

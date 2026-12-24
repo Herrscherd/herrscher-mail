@@ -69,6 +69,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 			},
 			MaxDataBytes: listDataBytes,
 		}, list).WithText(listText),
+		searchOperation(),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},

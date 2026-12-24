@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -165,6 +166,6 @@ func clip(text string, limit int) (string, bool) {
 
 func newestFirst(messages []Message) {
 	slices.SortFunc(messages, func(a, b Message) int {
-		return b.Date.Compare(a.Date)
+		return cmp.Or(b.Date.Compare(a.Date), strings.Compare(a.ID, b.ID))
 	})
 }

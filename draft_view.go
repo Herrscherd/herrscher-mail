@@ -31,7 +31,7 @@ func draftsText(view contracts.TextView) (string, error) {
 		lines = append(lines, view.Text("mail.drafts.unreadable", map[string]any{paramIDs: strings.Join(listed.Unreadable, ", ")}))
 	}
 	if listed.Truncated {
-		lines = append(lines, view.Text("mail.ls.truncated", map[string]any{"Limit": ListMessages}))
+		lines = append(lines, view.Text(keyLsTruncated, map[string]any{textLimit: ListMessages}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -59,7 +59,7 @@ func draftText(view contracts.TextView) (string, error) {
 	}
 	head = append(head, view.Text("mail.read.date", map[string]any{textValue: draft.Updated.UTC().Format(time.RFC3339)}))
 	for _, item := range draft.Attachments {
-		head = append(head, view.Text("mail.draft.attachment", map[string]any{"Name": item.Name, "Size": item.Size}))
+		head = append(head, view.Text("mail.draft.attachment", map[string]any{textName: item.Name, "Size": item.Size}))
 	}
 	return strings.Join(head, "\n") + "\n\n" + draft.Body, nil
 }

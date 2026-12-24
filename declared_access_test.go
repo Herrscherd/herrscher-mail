@@ -9,6 +9,7 @@ import (
 func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 	want := map[string]contracts.Access{
 		operationLs:        {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationSearch:    {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationRead:      {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationLabels:    {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationFolders:   {Resource: resourceMailbox, Level: contracts.LevelRead},

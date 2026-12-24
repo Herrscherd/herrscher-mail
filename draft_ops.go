@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -312,7 +313,9 @@ func (a *account) visibleDrafts() ([]Draft, []string, error) {
 			kept = append(kept, draft)
 		}
 	}
-	slices.SortFunc(kept, func(x, y Draft) int { return y.Updated.Compare(x.Updated) })
+	slices.SortFunc(kept, func(x, y Draft) int {
+		return cmp.Or(y.Updated.Compare(x.Updated), strings.Compare(x.ID, y.ID))
+	})
 	return kept, unreadable, nil
 }
 

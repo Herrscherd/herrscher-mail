@@ -38,8 +38,11 @@ type listing struct {
 }
 
 const (
-	textValue   = "Value"
-	textMailbox = "Mailbox"
+	textValue      = "Value"
+	textMailbox    = "Mailbox"
+	textLimit      = "Limit"
+	textName       = "Name"
+	keyLsTruncated = "mail.ls.truncated"
 )
 
 func summarize(message Message, layout placement) summary {
@@ -107,7 +110,7 @@ func listText(view contracts.TextView) (string, error) {
 		lines = append(lines, summaryLine(&items[index]))
 	}
 	if cut.Truncated {
-		lines = append(lines, view.Text("mail.ls.truncated", map[string]any{"Limit": ListMessages}))
+		lines = append(lines, view.Text(keyLsTruncated, map[string]any{textLimit: ListMessages}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -149,7 +152,7 @@ func readText(view contracts.TextView) (string, error) {
 	}
 	for _, attachment := range message.Attachments {
 		head = append(head, view.Text("mail.read.attachment", map[string]any{
-			"Part": attachment.Part, "Name": attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
+			"Part": attachment.Part, textName: attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
 		}))
 	}
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
