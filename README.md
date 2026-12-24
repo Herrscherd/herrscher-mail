@@ -297,8 +297,8 @@ instance excludes any domain.
 A rule has a name, conditions and actions. When a newly arrived message matches
 the conditions, the daemon applies the actions. The conditions use the same
 local search as `search` (`query`, `from`, `to`, `unread`, `attachment`,
-`folder`, `since`, `until`): they match the messages stored on this machine,
-not a Gmail query. A rule without conditions is refused with `ErrEmptySearch`.
+`since`, `until`, but not `folder`): they match the messages stored on this
+machine, not a Gmail query. A rule without conditions is refused with `ErrEmptySearch`.
 
 The operations are `rule-set`, `rules`, `rule-test` and `rule-remove`, and
 `ls` takes a `group` option that lists the messages a rule touched. This call
