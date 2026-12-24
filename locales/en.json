@@ -782,7 +782,7 @@
   {
     "id": "mail.param.rule_name",
     "description": "Help of mail.param.rule_name",
-    "other": "name of the rule: lowercase letters, digits, hyphens or underscores"
+    "other": "name of the rule: lowercase letters, digits, hyphens or underscores, starting with a letter or a digit"
   },
   {
     "id": "mail.param.rule_actions",
@@ -832,7 +832,7 @@
   {
     "id": "mail.error.bad_rule_name",
     "description": "Text of mail.error.bad_rule_name",
-    "other": "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores"
+    "other": "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores, starting with a letter or a digit"
   },
   {
     "id": "mail.rules.empty",

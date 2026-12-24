@@ -12,7 +12,8 @@ queued messages that are due (see Sending below), then runs a Gmail pass only
 when the last one is at least 5 minutes old, so a departure never waits for
 the mailbox and the mailbox is not read more often than before. A pass of the
 Gmail connector runs five phases in order, each with its own
-position saved on disk, all within one budget of 500 Gmail requests:
+position saved on disk, all within one budget of 500 Gmail requests, retries
+included:
 
 1. **History.** `users.history.list` is followed from the saved history
    identifier. A label change or a `messagesDeleted` event is applied, and the
@@ -41,10 +42,10 @@ next pass resumes from the saved positions.
 Failures come in two kinds. A general failure (HTTP 401, 403 or 429, a lost
 connection, a spent budget) stops the pass, after the retries that a 429 and a
 403 for a quota are given. It changes no position and puts no message on the
-retry list. The rules step has its own limits, described under Rules. A server error (HTTP 5xx) that persists after the
-retries belongs to one message: the message is put on the retry list, the
-position moves past it, and the pass stops with the error. Its stored copy, if
-it has one, stays in place.
+retry list. The rules step has its own limits, described under Rules. A server
+error (HTTP 5xx) that persists after the retries belongs to one message: the
+message is put on the retry list, the position moves past it, and the pass stops
+with the error. Its stored copy, if it has one, stays in place.
 
 The retry list is saved with the sync state. Its messages are tried again in the
 last phase of each pass, after the history, the listing and the verification,
@@ -112,8 +113,8 @@ Snooze:
 |---|---|---|
 | 1. The dates of the batch are written in one file write | Dates set and the message is listed as snoozed. The next pass finds INBOX still there and drops the date | Unchanged |
 | 2. batchModify removes INBOX | Dates set. The next pass keeps the date if INBOX left, and drops it otherwise | INBOX removed, if the request was applied |
-| 3a. Gmail refuses (4xx) | Prior dates restored | Unchanged |
-| 3b. No clear answer (5xx, lost connection) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
+| 3a. Gmail refuses (4xx), or no connection is made | Prior dates restored | Unchanged |
+| 3b. No clear answer (3xx, 5xx, connection lost once made) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
 | 4. Success | Local labels applied and dates confirmed | INBOX removed |
 
 Release:
@@ -243,8 +244,8 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   unchanged.
 - `mail schedule --id <draft> --until <instant>` queues the draft for an RFC
   3339 instant in the future. It leaves 10 seconds after that instant and can be
-  cancelled until then. A message whose instant passed while the daemon was stopped leaves if it is less than
-  one hour late; otherwise it returns to the drafts and an operator notice says
+  cancelled until then. A message whose instant passed while the daemon was
+  stopped leaves if it is less than one hour late; otherwise it returns to the drafts and an operator notice says
   so, and nothing is sent.
 - `mail cancel` after the message has started to leave is refused with an
   error. `mail outbox` lists at most 200 messages with their identifiers, states
@@ -268,7 +269,8 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   as `sent`. It is an administration operation, reserved to the operator.
 - A queued draft is no longer a draft: `mail discard` is refused until the
   message is cancelled, and a second `mail send` is refused because the draft
-  no longer exists. Attachments stay in the draft's files until the message has left.
+  no longer exists. Attachments stay in the draft's files until the message has
+  left.
 
 The message carries From, To, Cc, Subject (RFC 2047 when it is not
 ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
@@ -463,11 +465,13 @@ applied to that batch. This is deliberate: a rule may then miss a message, but
 it never applies twice. If the marks of a refused batch cannot be removed, they
 stay and the rule is not applied to those messages.
 
-The outcome is unknown when the retries end on a server error (5xx) or a lost
-connection, because Gmail may have applied the batch. It is not sent again: a
-later pass could otherwise undo what you changed in Gmail in the meantime. An
-operator notice names the rules, the number of messages and the first ten
-message identifiers, so you can check them by hand.
+The outcome is unknown when an attempt gets a 3xx or 5xx answer, or loses its
+connection once it was made, and the retries do not end in a success: Gmail may
+have applied the batch. That batch is not sent again: a later pass could
+otherwise undo what you changed in Gmail in the meantime. An operator notice
+names the rules, the number of messages and the first ten message identifiers,
+so you can check them by hand. A connection that was never made counts as a
+refusal.
 
 A refused batch does not stop the others: its errors are joined into the result
 of the pass. Four answers stop the whole pass right after the rules, and the
@@ -478,8 +482,8 @@ of the pass still run. Except after an unknown outcome, the affected messages
 stay pending for the next pass. A rule removed while a pass is running may still
 be applied by that pass.
 Rules follow the Gmail passes, at most one every 5 minutes, with no extra
-spacing. Due messages leave before and after the rules, never between two batches
-of the same rules step.
+spacing. Due messages leave before the rules, never between two batches of the
+same rules step, and again after them when the pass goes on.
 
 Local storage is bounded by the capacity of the mailbox. When messages are
 evicted, the latest date of the evicted messages is kept in

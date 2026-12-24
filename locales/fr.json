@@ -782,7 +782,7 @@
   {
     "id": "mail.param.rule_name",
     "description": "Help of mail.param.rule_name",
-    "other": "nom de la règle : lettres minuscules, chiffres, tirets ou tirets bas"
+    "other": "nom de la règle : lettres minuscules, chiffres, tirets ou tirets bas, et commence par une lettre ou un chiffre"
   },
   {
     "id": "mail.param.rule_actions",
@@ -832,7 +832,7 @@
   {
     "id": "mail.error.bad_rule_name",
     "description": "Text of mail.error.bad_rule_name",
-    "other": "un nom de règle fait 1 à 64 lettres minuscules, chiffres, tirets ou tirets bas"
+    "other": "un nom de règle fait 1 à 64 lettres minuscules, chiffres, tirets ou tirets bas, et commence par une lettre ou un chiffre"
   },
   {
     "id": "mail.rules.empty",

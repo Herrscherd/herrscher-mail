@@ -166,7 +166,7 @@ var (
 	// ErrRuleSystemLabel reports a rule label that is a system label: archive, trash and spam are rule actions of their own.
 	ErrRuleSystemLabel = &messageError{text: "a rule acts on your own labels only, archive and trash are the rule actions for moving a message", key: keyRuleSystemLabel}
 	// ErrBadRuleName reports a rule name that is not a lowercase word of letters, digits, hyphens or underscores.
-	ErrBadRuleName = &messageError{text: "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores", key: keyBadRuleName}
+	ErrBadRuleName = &messageError{text: "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores, starting with a letter or a digit", key: keyBadRuleName}
 	// ErrBodyTooLarge reports a draft body longer than the connector keeps.
 	ErrBodyTooLarge = &messageError{text: "the body of the draft is longer than the connector keeps", key: keyBodyTooLarge}
 	// ErrTooManyAttachments reports a draft that already holds the most attachments it may.
