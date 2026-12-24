@@ -2,8 +2,11 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -98,7 +101,7 @@ func TestAnExcludedMessageKeepsItsReminderUntilItsDate(t *testing.T) {
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	fake.relabel("0d4", []string{"Label_1", gmailUnread})
+	fake.expireCursors()
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +110,24 @@ func TestAnExcludedMessageKeepsItsReminderUntilItsDate(t *testing.T) {
 	}
 	if got, found := dateOf(t, config, "0d4"); !found || !got.Equal(until) {
 		t.Errorf("the date of the excluded message = %v (present %t), want %v", got, found, until)
+	}
+}
+
+func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
+	_, instance, _, config := writeMailbox(t)
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), snoozesFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]map[string]string{
+		operationLs:      {paramFolder: folderInbox},
+		operationRead:    {paramID: "0a1"},
+		operationFolders: {},
+	}
+	for operation, values := range reads {
+		_, err := instance.Run(context.Background(), operation, contracts.OperationCall{Target: config.Instance, Values: values})
+		if !errors.Is(err, ErrSnoozesUnreadable) {
+			t.Errorf("%s with an unreadable dates file = %v, want ErrSnoozesUnreadable", operation, err)
+		}
 	}
 }
 
