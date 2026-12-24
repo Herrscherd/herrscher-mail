@@ -439,15 +439,17 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 	return result, err
 }
 
-func discard(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := requireDraftsFolder(call); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+func discard(open func(string) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		if err := requireDraftsFolder(call); err != nil {
+			return contracts.OperationOutput{}, unsent(err)
+		}
+		identifier, _ := call.Value(paramID)
+		if err := mailbox.discardDraft(open(mailbox.root), identifier); err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 	}
-	identifier, _ := call.Value(paramID)
-	if err := mailbox.discardDraft(draftStore(mailbox.root), identifier); err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
 func (a *account) discardDraft(store *library, identifier string) error {

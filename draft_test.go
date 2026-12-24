@@ -272,6 +272,30 @@ func TestTheDraftsListingIsCappedAndSaysSo(t *testing.T) {
 	}
 }
 
+func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	store := draftStore(instanceRoot(config))
+	costly := strings.Repeat("<", maxFieldBytes)
+	const address = " <alice@partner.test>"
+	recipient := `"` + costly[:maxFieldBytes-len(address)-2] + `"` + address
+	for index := range ListMessages {
+		draft := Draft{ID: fmt.Sprintf("d%03d", index), To: recipient, Cc: recipient, Bcc: recipient, Subject: costly}
+		if err := draft.validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.saveDraft(draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed, err := runDraftOp(t, instance, config, operationDrafts, nil)
+	if err != nil {
+		t.Fatalf("listing of the largest drafts = %v, want it to fit", err)
+	}
+	if items := decoded[[]draftSummary](t, listed.Data); len(items) != ListMessages {
+		t.Errorf("listed %d drafts, want %d", len(items), ListMessages)
+	}
+}
+
 func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramSubject: "keep"})
@@ -739,10 +763,13 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	failing := draftStore(root)
-	failing.removeTree = func(string) error { return errors.New("attachments are locked") }
+	locked := func(path string) *library {
+		store := draftStore(path)
+		store.removeTree = func(string) error { return errors.New("attachments are locked") }
+		return store
+	}
 	mailbox := &account{root: root, guards: newGuardTable()}
-	err := mailbox.discardDraft(failing, draft.ID)
+	_, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
 	}
@@ -751,6 +778,9 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	}
 	if _, err := draftStore(root).loadDraft(draft.ID); err != nil {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
+	}
+	if _, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: "absent"})); !errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Errorf("discard refused before the removal = %v, want it marked ErrConnectorUnsent", err)
 	}
 	if err := draftStore(root).discardDraft(draft.ID); err != nil {
 		t.Fatal(err)

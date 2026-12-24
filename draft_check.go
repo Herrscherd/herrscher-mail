@@ -211,7 +211,9 @@ func sameRepository(known, repo forgeRepo) bool {
 func forgeRepoAt(host, path string) (forgeRepo, bool) {
 	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if host == gitlabHost {
-		segments = withoutGitlabRoute(segments)
+		if cut := slices.Index(segments, "-"); cut >= 0 {
+			segments = segments[:cut]
+		}
 	} else {
 		segments = segments[:min(ownerAndName, len(segments))]
 	}
@@ -229,19 +231,6 @@ func forgeRepoAt(host, path string) (forgeRepo, bool) {
 	}
 	last := len(segments) - 1
 	return forgeRepo{Host: host, Owner: strings.Join(segments[:last], "/"), Name: segments[last]}, true
-}
-
-func gitlabRoutes() []string {
-	return []string{"-", "blame", "blob", "commits", "raw", "tree", "wikis"}
-}
-
-func withoutGitlabRoute(segments []string) []string {
-	for index := range segments {
-		if index >= ownerAndName && slices.Contains(gitlabRoutes(), segments[index]) {
-			return segments[:index]
-		}
-	}
-	return segments
 }
 
 func cleanSegment(segment string) string {

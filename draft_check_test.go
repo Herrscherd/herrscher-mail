@@ -373,12 +373,15 @@ func TestLinkSuffixesAndCaseAreCleanedBeforeProbing(t *testing.T) {
 	}
 }
 
-func TestGitlabNestedGroupsAreKeptAndTheRouteIsCut(t *testing.T) {
-	for _, route := range []string{"/-/tree/main", "/tree/main", "/blob/main/README.md", ""} {
-		repos := linkedRepositories(Draft{Body: "https://gitlab.com/group/sub/project" + route})
-		want := []forgeRepo{{Host: "gitlab.com", Owner: "group/sub", Name: "project"}}
-		if !slices.Equal(repos, want) {
-			t.Errorf("repositories in %q = %+v, want %+v", route, repos, want)
+func TestGitlabNestedGroupsAreKeptAndOnlyTheDashRouteIsCut(t *testing.T) {
+	cases := map[string][]forgeRepo{
+		"https://gitlab.com/group/sub/project/-/tree/main": {{Host: "gitlab.com", Owner: "group/sub", Name: "project"}},
+		"https://gitlab.com/group/sub/tree/tools":          {{Host: "gitlab.com", Owner: "group/sub/tree", Name: "tools"}},
+		"https://gitlab.com/group/-/settings":              nil,
+	}
+	for link, want := range cases {
+		if repos := linkedRepositories(Draft{Body: link}); !slices.Equal(repos, want) {
+			t.Errorf("repositories in %q = %+v, want %+v", link, repos, want)
 		}
 	}
 }
