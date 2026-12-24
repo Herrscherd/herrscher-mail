@@ -21,7 +21,11 @@ position saved on disk, all within one budget of 500 Gmail requests:
    stored message is checked with `format=minimal`. Its labels are updated, and
    it is removed only when Gmail answers 404. A message is also removed when
    a `messagesDeleted` event for it is applied in the history phase.
-4. **Retry.** The messages that failed on their own are tried again, as
+4. **Release.** A snoozed message whose date has passed is put back in the
+   inbox: `INBOX` and `UNREAD` are added remotely, then the local copy is
+   updated and the date is forgotten. A release that fails keeps its date and
+   is tried again by the next pass.
+5. **Retry.** The messages that failed on their own are tried again, as
    described below.
 
 A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
@@ -54,6 +58,45 @@ following passes.
   any request is sent for it.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
+
+## Folders, states and writes
+
+`mail ls --folder` lists one folder: `inbox` (the default), `starred`,
+`snoozed`, `sent`, `drafts`, `archive`, `trash`, `spam`, `all`, or the name of a
+label. Each line carries the states of the message: `unread`, `starred`,
+`snoozed`, `inbox`, `archived`, `trashed`, `spam`, `sent` or `draft`.
+`mail folders` gives the number of messages and of unread messages in each
+folder. Excluded domains are never counted.
+
+The writes change Gmail first and the local copy second. Each one names its
+folder, which must hold every listed message, and takes up to 100 message
+identifiers:
+
+- `mail mark` sets `read`, `unread`, `starred` or `unstarred`.
+- `mail label` adds or removes an existing label, by identifier or name.
+- `mail move` sends messages to `inbox`, `archive`, `trash` or `spam`.
+- `mail snooze` takes messages out of the inbox until an RFC 3339 instant in
+  the future.
+
+A call is refused before any remote write when an identifier is unknown, excluded,
+or outside the folder, or when the call names no message or more than 100.
+A remote refusal changes nothing locally. A write is sent once more only when
+Gmail gives no clear answer and the write is idempotent, which every label
+change is; a write that is not idempotent is never sent twice.
+
+Snoozed messages and their dates are kept in `snoozes.json`, outside the
+message files. The file is written as the other stored files are. A file that
+cannot be read is a visible error that names no byte of it, and it is never
+replaced by an empty one. A message put back in the inbox by hand leaves its
+snooze.
+
+Writes and remote-derived changes share a lock per mailbox, held only while the
+local files are written and never across a network call. A remote answer read
+before a local write does not overwrite that write: the message is verified
+again by the next pass.
+
+The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
+Drafts and sending are still unavailable.
 
 ## Local storage
 
