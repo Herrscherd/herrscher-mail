@@ -39,27 +39,34 @@ func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *tes
 }
 
 func TestARefusedSnoozeRestoresTheDateItReplaced(t *testing.T) {
-	fake, instance, _, config := writeMailbox(t)
-	lib, err := openLibrary(instanceRoot(config))
-	if err != nil {
-		t.Fatal(err)
+	prior := time.Now().Add(48 * time.Hour).UTC()
+	cases := []struct {
+		name   string
+		folder string
+		prior  time.Time
+	}{
+		{name: "the message had a date", folder: folderSnoozed, prior: prior},
+		{name: "the message had no date", folder: folderInbox},
 	}
-	prior := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	err = lib.withSnoozes(func(dates map[string]time.Time) { dates["0a1"] = prior })
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.modifyRefused = true
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
-	if _, err = instance.Run(context.Background(), operationSnooze, call); err == nil {
-		t.Fatal("a refused snooze returned no error")
-	}
-	dates, err := lib.snoozeDates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, found := dates["0a1"]; !found || !got.Equal(prior) {
-		t.Errorf("the date after a refused snooze is %v (present %t), want the prior %v", got, found, prior)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake, instance, _, config := writeMailbox(t)
+			if !tc.prior.IsZero() {
+				setDate(t, config, "0a1", tc.prior)
+			}
+			fake.modifyRefused = true
+			before := modifyCount(fake)
+			call := editCall(t, config, tc.folder, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+			if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
+				t.Fatal("a refused snooze returned no error")
+			}
+			if modifyCount(fake) != before+1 {
+				t.Fatal("the snooze never reached Gmail, the test proves nothing")
+			}
+			if got, _ := dateOf(t, config, "0a1"); !got.Equal(tc.prior) {
+				t.Errorf("the date after a refused snooze is %v, want %v", got, tc.prior)
+			}
+		})
 	}
 }
 

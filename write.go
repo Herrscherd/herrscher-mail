@@ -179,48 +179,51 @@ func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan e
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	folder := call.Path(paramFolder).String()
-	lib, err := openLibrary(a.root)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	layout, err := a.placementForEdit()
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	if !layout.known(folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
-	}
-	if folder == folderSnoozed && layout.unreadable != nil {
-		return contracts.OperationOutput{}, layout.unreadable
-	}
-	err = a.checkMembers(lib, layout, folder, ids)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	edit, err := plan(lib, call)
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	if edit.touchesSnoozes() {
-		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
-			return contracts.OperationOutput{}, errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
-		}
-	}
-	token, err := a.accessToken(ctx)
-	if err != nil {
-		return contracts.OperationOutput{}, errors.Join(contracts.ErrConnectorUnsent, err)
-	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	if edit.until.IsZero() {
-		err = a.writeThenApply(ctx, client, ids, edit)
-	} else {
-		err = a.snooze(ctx, client, lib, ids, edit)
-	}
+	err = a.guards.of(a.root).writeRemote(ctx, func() error { return a.editNow(ctx, call, ids, plan) })
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: len(ids)}}, nil
+}
+
+func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids []string, plan editPlan) error {
+	folder := call.Path(paramFolder).String()
+	lib, err := openLibrary(a.root)
+	if err != nil {
+		return err
+	}
+	layout, err := a.placementForEdit()
+	if err != nil {
+		return err
+	}
+	if !layout.known(folder) {
+		return ErrUnknownFolder
+	}
+	if folder == folderSnoozed && layout.unreadable != nil {
+		return layout.unreadable
+	}
+	err = a.checkMembers(lib, layout, folder, ids)
+	if err != nil {
+		return err
+	}
+	edit, err := plan(lib, call)
+	if err != nil {
+		return err
+	}
+	if edit.touchesSnoozes() {
+		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
+			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
+		}
+	}
+	token, err := a.accessToken(ctx)
+	if err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
+	if edit.until.IsZero() {
+		return a.writeThenApply(ctx, client, ids, edit)
+	}
+	return a.snooze(ctx, client, lib, ids, edit)
 }
 
 func (c change) touchesSnoozes() bool {
@@ -237,10 +240,8 @@ func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []
 
 func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit change) error {
 	guard := a.guards.of(a.root)
-	var observed uint64
 	prior := make(map[string]time.Time)
 	err := guard.mutate(ids, func() error {
-		observed = guard.sequence
 		return lib.withSnoozes(func(dates map[string]time.Time) {
 			for _, identifier := range ids {
 				if previous, waiting := dates[identifier]; waiting {
@@ -255,18 +256,16 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 	}
 	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
 	if remoteErr != nil {
-		return errors.Join(remoteErr, guard.settle(ids, observed, func(kept []string) error {
+		return errors.Join(remoteErr, guard.mutate(ids, func() error {
 			if !definitelyNotApplied(remoteErr) {
-				return settleDates(lib, kept, edit)
+				return settleDates(lib, ids, edit)
 			}
 			return lib.withSnoozes(func(dates map[string]time.Time) {
-				restorePrior(dates, kept, prior)
+				restorePrior(dates, ids, prior)
 			})
 		}))
 	}
-	return guard.settle(ids, observed, func(kept []string) error {
-		return a.applyEdit(kept, edit)
-	})
+	return guard.mutate(ids, func() error { return a.applyEdit(ids, edit) })
 }
 
 func restorePrior(dates map[string]time.Time, ids []string, prior map[string]time.Time) {

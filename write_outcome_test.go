@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,21 +116,23 @@ func TestAnAnswerToAWriteNeverNamesTheBodyOfAnUnknownOutcome(t *testing.T) {
 	}
 }
 
-func TestTheGuardSettleLeavesOutAnIdentifierTheOperatorWroteAfterTheObservation(t *testing.T) {
-	guard := newGuardTable().of("mailbox")
-	observed := guard.now()
-	if err := guard.mutate([]string{"0a1"}, func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	var applied []string
-	err := guard.settle([]string{"0a1", "0d4"}, observed, func(kept []string) error {
-		applied = slices.Clone(kept)
-		return nil
-	})
+func TestAWriteWithoutAnAccessTokenIsReportedAsUnsent(t *testing.T) {
+	fake, _, connector, config := writeMailbox(t)
+	instance, err := connector.Build(context.Background(), config, failingVault{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(applied, []string{"0d4"}) {
-		t.Fatalf("settle applied %v, want only 0d4", applied)
+	t.Cleanup(func() {
+		if closeErr := instance.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	_, err = instance.Run(context.Background(), operationMark, call)
+	if !errors.Is(err, errVault) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Errorf("a write without a token = %v, want the vault error and ErrConnectorUnsent", err)
+	}
+	if got := modifyCount(fake); got != 0 {
+		t.Errorf("%d remote writes sent without a token", got)
 	}
 }

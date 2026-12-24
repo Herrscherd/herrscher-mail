@@ -88,7 +88,7 @@ func (s *gmailSync) pass(ctx context.Context) error {
 			return err
 		}
 	}
-	return errors.Join(s.release(ctx), s.retry(ctx))
+	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx))
 }
 
 func (s *gmailSync) save() error {
@@ -184,6 +184,15 @@ func (s *gmailSync) fetchMissing(ctx context.Context, identifier string) error {
 func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 	if !s.library.has(event.id) {
 		return nil
+	}
+	if slices.Contains(event.labelIDs, gmailInbox) {
+		waiting, err := s.waits(event.id)
+		if err != nil {
+			return err
+		}
+		if waiting {
+			return s.verifyOne(ctx, event.id)
+		}
 	}
 	return s.update(ctx, event.id, event.labelIDs, event.observed)
 }

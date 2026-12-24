@@ -96,6 +96,8 @@ and it is never replaced by an empty one. While it is unreadable, `ls`, `read`
 and `folders` report that error, `snooze` and any move to or from the snoozed
 folder are refused before the first remote call, and removing or storing a
 message still works. A message put back in the inbox by hand leaves its snooze.
+The date is dropped only once Gmail says that the message is in the inbox now: a
+history event can be older than the snooze, so it never drops a date by itself.
 
 Snooze and release run in the order below, so that a stop at any step leaves a
 state that the next pass can finish.
@@ -104,10 +106,10 @@ Snooze:
 
 | Step | If the process stops here | Gmail |
 |---|---|---|
-| 1. The dates of the batch are written in one file write | Dates set: the message is listed as snoozed and comes back at its date. Gmail still shows it in its inbox | Unchanged |
-| 2. batchModify removes INBOX | Same as step 1 | INBOX removed, if the request was applied |
-| 3a. Gmail refuses (4xx) | Prior dates restored, unless the operator wrote since | Unchanged |
-| 3b. No clear answer (5xx, lost connection) | Dates confirmed, unless the operator wrote since; error returned | Unknown: INBOX may be removed |
+| 1. The dates of the batch are written in one file write | Dates set and the message is listed as snoozed. The next pass finds INBOX still there and drops the date | Unchanged |
+| 2. batchModify removes INBOX | Dates set. The next pass keeps the date if INBOX left, and drops it otherwise | INBOX removed, if the request was applied |
+| 3a. Gmail refuses (4xx) | Prior dates restored | Unchanged |
+| 3b. No clear answer (5xx, lost connection) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
 | 4. Success | Local labels applied and dates confirmed | INBOX removed |
 
 Release:
@@ -117,7 +119,12 @@ Release:
 | 1. Due dates are listed under the guard | Nothing changed | Unchanged |
 | 2. Decision under the guard: the date is dropped when the operator put the message in the trash or in spam. A message that is stale, excluded since or no longer stored is still released, so its reminder is never lost | Nothing changed | Unchanged |
 | 3. batchModify adds INBOX and UNREAD | Date and local snooze still there; a failed release keeps the date and the next pass retries it | INBOX and UNREAD added, if applied |
-| 4. The local message is updated and the date forgotten, under the guard, skipping identifiers the operator wrote since step 2 | Local message back in the inbox. A 404 at step 3 forgets the date | Same as step 3 |
+| 4. The local message is updated and the date forgotten, under the guard | Local message back in the inbox. A 404 at step 3 forgets the date | Same as step 3 |
+
+The remote writes of a mailbox run one at a time, from the check of the folder to
+the local update, releases included. A write asked while a release is in flight
+waits for it, then applies to the state it left, so the last decision wins. A
+write that gives up waiting is reported as unsent.
 
 Writes and remote-derived changes share a lock per mailbox, held only while the
 local files are written and never across a network call. A remote answer read
@@ -158,7 +165,8 @@ are kept as metadata only (part identifier, name, type and size): their content
 is never stored or downloaded.
 
 A message whose Bcc, sender or recipient is under an excluded domain is never
-stored, and no read operation renders it. Domain names are compared in their
+added to the store, and one stored before the exclusion leaves it at the end of
+the next pass. No read operation renders either. Domain names are compared in their
 ASCII form, so an internationalised domain and its punycode form match.
 
 Stored address headers are cut at 1 KiB, but the domains they name are recorded
