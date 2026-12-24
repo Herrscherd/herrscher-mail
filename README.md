@@ -152,18 +152,20 @@ unclosed quote is refused, as is a search with neither a word nor a filter.
 There is no word index: each search reads the message files, newest first, on
 at most 8 readers, and stops soon after its limit is reached.
 
-The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since`,
-`until` and `limit`. `folder` defaults to `all`, unlike `ls`, which defaults to
+The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since` and
+`until`. `folder` defaults to `all`, unlike `ls`, which defaults to
 `inbox`. `since` is included and `until` is excluded. A date is RFC 3339 or a
-day read as midnight UTC, so a plain date is taken in UTC. `limit` takes 1 to
-200 and defaults to 50. Results are newest first, each with an excerpt around
+day read as midnight UTC, so a plain date is taken in UTC. The
+`limit` option takes 1 to 200 and defaults to 50. Results are newest first, each with an excerpt around
 its first match in the body or the subject, and the output says when the results
 were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
 as if they were not stored. A stored message that is missing or malformed is
-skipped without failing the search. A disk error on any other message it reads
-fails it, because its answer would be incomplete.
+skipped without failing the search. A disk error on any other message fails the
+search unless the limit was already passed by newer results, because its answer
+would be incomplete. A message that cannot be read is judged excluded or not
+from its index entry.
 
 One case is different: when the index must be rebuilt, the store reads every
 message before it can tell which ones are excluded. A disk error on any of them,
