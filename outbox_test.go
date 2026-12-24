@@ -275,7 +275,9 @@ func TestARefusedMessageReturnsToTheDraftWithANotice(t *testing.T) {
 	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeRefuse)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	_ = syncOnce(connector, config, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
 		t.Fatalf("a refused message is not back in the drafts: %v", err)
 	}
@@ -352,7 +354,7 @@ func TestAnUnacceptedAlertRefusesWithItsCodesOnly(t *testing.T) {
 		t.Fatalf("send = %v, want alerts pending", err)
 	}
 	params := pending.MessageParams()
-	if codes, _ := params["codes"].(string); codes != alertExternalRecipient {
+	if codes, ok := params["codes"].(string); !ok || codes != alertExternalRecipient {
 		t.Errorf("codes = %v, want only %s", params["codes"], alertExternalRecipient)
 	}
 	if strings.Contains(pending.Error(), "partner.test") {
@@ -369,7 +371,7 @@ func TestSchedulingRefusesAnUnacceptedAlert(t *testing.T) {
 	if !errors.As(err, &pending) {
 		t.Fatalf("schedule = %v, want alerts pending", err)
 	}
-	if codes, _ := pending.MessageParams()["codes"].(string); codes != alertExternalRecipient {
+	if codes, ok := pending.MessageParams()["codes"].(string); !ok || codes != alertExternalRecipient {
 		t.Errorf("codes = %v, want only %s", codes, alertExternalRecipient)
 	}
 }

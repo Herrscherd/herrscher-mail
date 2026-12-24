@@ -83,13 +83,17 @@ func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, 
 	writeHeader(headerContentType, mime.FormatMediaType("multipart/mixed", map[string]string{"boundary": boundary}))
 	_, _ = header.WriteString("\r\n")
 	writeBodyPart(&header, boundary, `text/plain; charset="utf-8"`, "quoted-printable", nil, body)
+	writeAttachmentParts(&header, boundary, attachments)
+	_, _ = header.WriteString("--" + boundary + "--\r\n")
+	return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
+}
+
+func writeAttachmentParts(buffer *bytes.Buffer, boundary string, attachments []attachmentBody) {
 	for _, attachment := range attachments {
 		disposition := mime.FormatMediaType("attachment", map[string]string{"filename": attachment.Name})
 		contentType := mime.FormatMediaType("application/octet-stream", map[string]string{"name": attachment.Name})
-		writeBodyPart(&header, boundary, contentType, "base64", []string{disposition}, wrapBase64(attachment.Data))
+		writeBodyPart(buffer, boundary, contentType, "base64", []string{disposition}, wrapBase64(attachment.Data))
 	}
-	_, _ = header.WriteString("--" + boundary + "--\r\n")
-	return outgoingMessage{Envelope: envelope, Data: header.Bytes()}, nil
 }
 
 const maxHeaderLine = 998
@@ -167,8 +171,8 @@ func wrapBase64(data []byte) []byte {
 	var buffer bytes.Buffer
 	for start := 0; start < len(encoded); start += mimeBase64LineLength {
 		end := min(start+mimeBase64LineLength, len(encoded))
-		buffer.WriteString(encoded[start:end])
-		buffer.WriteString("\r\n")
+		_, _ = buffer.WriteString(encoded[start:end])
+		_, _ = buffer.WriteString("\r\n")
 	}
 	return buffer.Bytes()
 }
