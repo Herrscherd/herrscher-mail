@@ -121,6 +121,7 @@ func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connecto
 }
 
 func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
+	t.Parallel()
 	modes := []struct {
 		name string
 		mode failure
