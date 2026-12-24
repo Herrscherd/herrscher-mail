@@ -247,6 +247,14 @@ func buildFactory(client *http.Client, api string, backoff time.Duration, guards
 	}
 }
 
+func checkGroup(mailbox *account, group string, grouped bool) error {
+	if !grouped {
+		return nil
+	}
+	_, err := ruleNamed(mailbox, group)
+	return err
+}
+
 func list(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	folder, given := call.Value(paramFolder)
 	if !given {
@@ -265,10 +273,8 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	}
 	wanted, filtered := call.Value(paramLabel)
 	group, grouped := call.Value(paramGroup)
-	if grouped {
-		if _, ruleErr := ruleNamed(mailbox, group); ruleErr != nil {
-			return contracts.OperationOutput{}, ruleErr
-		}
+	if groupErr := checkGroup(mailbox, group, grouped); groupErr != nil {
+		return contracts.OperationOutput{}, groupErr
 	}
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {

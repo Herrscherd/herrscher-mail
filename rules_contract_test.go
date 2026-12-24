@@ -358,25 +358,29 @@ func refuseFirstBatch(fake *fakeGmail) http.Handler {
 }
 
 func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
 	cases := []struct {
-		name string
-		ctx  context.Context
-		err  error
-		want bool
+		name      string
+		cancelled bool
+		err       error
+		want      bool
 	}{
-		{name: "refused write goes on", ctx: context.Background(), err: &apiError{code: http.StatusBadRequest}, want: false},
-		{name: "other error goes on", ctx: context.Background(), err: errors.New("unknown"), want: false},
-		{name: "rate limit stops", ctx: context.Background(), err: &apiError{code: http.StatusTooManyRequests}, want: true},
-		{name: "forbidden stops", ctx: context.Background(), err: &apiError{code: http.StatusForbidden}, want: true},
-		{name: "server error stops", ctx: context.Background(), err: &apiError{code: http.StatusInternalServerError}, want: true},
-		{name: "spent budget stops", ctx: context.Background(), err: errBudgetSpent, want: true},
-		{name: "expired sign-in stops", ctx: context.Background(), err: ErrSignInExpired, want: true},
-		{name: "cancelled context stops", ctx: cancelled, err: &apiError{code: http.StatusBadRequest}, want: true},
+		{name: "refused write goes on", err: &apiError{code: http.StatusBadRequest}, want: false},
+		{name: "other error goes on", err: errors.New("unknown"), want: false},
+		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, want: true},
+		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, want: true},
+		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, want: true},
+		{name: "spent budget stops", err: errBudgetSpent, want: true},
+		{name: "expired sign-in stops", err: ErrSignInExpired, want: true},
+		{name: "cancelled context stops", cancelled: true, err: &apiError{code: http.StatusBadRequest}, want: true},
 	}
 	for _, tc := range cases {
-		if got := stopsRules(tc.ctx, tc.err); got != tc.want {
+		ctx, cancel := context.WithCancel(context.Background())
+		if tc.cancelled {
+			cancel()
+		}
+		got := stopsRules(ctx, tc.err)
+		cancel()
+		if got != tc.want {
 			t.Errorf("%s: stopsRules = %v, want %v", tc.name, got, tc.want)
 		}
 	}
