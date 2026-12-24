@@ -32,6 +32,15 @@ const (
 	keyUnreachable       = "mail.error.unreachable"
 	keyUnreadableAnswer  = "mail.error.unreadable_answer"
 	keyUnreadableMessage = "mail.error.unreadable_message"
+	keyUnknownFolder     = "mail.error.unknown_folder"
+	keyNotInFolder       = "mail.error.not_in_folder"
+	keyNoIDs             = "mail.error.no_ids"
+	keyTooManyIDs        = "mail.error.too_many_ids"
+	keyUnknownLabel      = "mail.error.unknown_label"
+	keyBadChoice         = "mail.error.bad_choice"
+	keyBadSnoozeDate     = "mail.error.bad_snooze_date"
+	keySnoozeNotFuture   = "mail.error.snooze_not_future"
+	keySnoozesUnreadable = "mail.error.snoozes_unreadable"
 )
 
 var (
@@ -50,6 +59,24 @@ var (
 	// ErrUnreachable reports a Gmail call that got no answer. It never carries the address, the query or the subject.
 	ErrUnreachable      = &messageError{text: "Gmail could not be reached: try again later", key: keyUnreachable}
 	errUnreadableAnswer = &messageError{text: "the answer of Gmail is not readable", key: keyUnreadableAnswer}
+	// ErrUnknownFolder reports a folder that is neither a system folder nor a label of the mailbox.
+	ErrUnknownFolder = &messageError{text: "no such folder in this mailbox", key: keyUnknownFolder}
+	// ErrNotInFolder reports a message that is not in the folder the call names.
+	ErrNotInFolder = &messageError{text: "the message is not in the folder of the call", key: keyNotInFolder}
+	// ErrNoIDs reports a write that names no message.
+	ErrNoIDs = &messageError{text: "name at least one message identifier", key: keyNoIDs}
+	// ErrTooManyIDs reports a write naming more messages than one call may change.
+	ErrTooManyIDs = &messageError{text: "one call changes at most 100 messages", key: keyTooManyIDs}
+	// ErrUnknownLabel reports a label the mailbox does not hold.
+	ErrUnknownLabel = &messageError{text: "no such label in this mailbox", key: keyUnknownLabel}
+	// ErrBadChoice reports a value outside the choices of its parameter.
+	ErrBadChoice = &messageError{text: "the value is not one of the choices of the parameter", key: keyBadChoice}
+	// ErrBadSnoozeDate reports a snooze date that is not an RFC 3339 instant.
+	ErrBadSnoozeDate = &messageError{text: "the snooze date is an RFC 3339 instant, such as 2027-01-15T09:00:00Z", key: keyBadSnoozeDate}
+	// ErrSnoozeNotFuture reports a snooze date that is not after now.
+	ErrSnoozeNotFuture = &messageError{text: "the snooze date is not in the future", key: keySnoozeNotFuture}
+	// ErrSnoozesUnreadable reports a file of waiting messages that cannot be read: it is never replaced by an empty one.
+	ErrSnoozesUnreadable = &messageError{text: "the file of snoozed messages cannot be read: it is kept as it is", key: keySnoozesUnreadable}
 )
 
 type unreadableStoredMessageError struct {

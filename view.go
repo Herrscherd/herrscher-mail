@@ -2,6 +2,7 @@ package mail
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +17,10 @@ type summary struct {
 	Date    time.Time `json:"date"`
 	Labels  []string  `json:"labels"`
 	Unread  bool      `json:"unread"`
+	States  []string  `json:"states"`
 	Snippet string    `json:"snippet"`
+
+	SnoozedUntil *time.Time `json:"snoozed_until,omitempty"`
 }
 
 type fullMessage struct {
@@ -35,22 +39,32 @@ type listing struct {
 
 const textValue = "Value"
 
-func summarize(message Message, names map[string]string) summary {
+func summarize(message Message, layout placement) summary {
 	return summary{
-		ID:      message.ID,
-		Thread:  message.Thread,
-		From:    message.From,
-		Subject: message.Subject,
-		Date:    message.Date,
-		Labels:  namesOf(message, names),
-		Unread:  message.Unread,
-		Snippet: message.Snippet,
+		ID:           message.ID,
+		Thread:       message.Thread,
+		From:         message.From,
+		Subject:      message.Subject,
+		Date:         message.Date,
+		Labels:       namesOf(message, layout.names),
+		Unread:       message.Unread,
+		States:       layout.states(message),
+		Snippet:      message.Snippet,
+		SnoozedUntil: snoozedUntil(message, layout),
 	}
 }
 
-func full(message Message, names map[string]string) fullMessage {
+func snoozedUntil(message Message, layout placement) *time.Time {
+	until, waiting := layout.snoozed[message.ID]
+	if !waiting {
+		return nil
+	}
+	return &until
+}
+
+func full(message Message, layout placement) fullMessage {
 	return fullMessage{
-		summary:     summarize(message, names),
+		summary:     summarize(message, layout),
 		To:          message.To,
 		Cc:          message.Cc,
 		Body:        message.Body,
@@ -100,7 +114,23 @@ func summaryLine(item *summary) string {
 	if item.Unread {
 		marker = "*"
 	}
-	return marker + " " + item.ID + "  " + item.Date.UTC().Format(time.RFC3339) + "  " + item.From + "  " + item.Subject
+	line := marker + " " + item.ID + "  " + item.Date.UTC().Format(time.RFC3339) + "  " + item.From + "  " + item.Subject
+	if len(item.States) > 0 {
+		line += "  [" + strings.Join(item.States, ",") + "]"
+	}
+	return line
+}
+
+func foldersText(view contracts.TextView) (string, error) {
+	var counts []folderCount
+	if err := json.Unmarshal(view.Data, &counts); err != nil {
+		return "", err
+	}
+	lines := make([]string, 0, len(counts))
+	for _, count := range counts {
+		lines = append(lines, count.Name+"  "+strconv.Itoa(count.Messages)+"  "+strconv.Itoa(count.Unread))
+	}
+	return strings.Join(lines, "\n"), nil
 }
 
 func readText(view contracts.TextView) (string, error) {

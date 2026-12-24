@@ -7,7 +7,7 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs four phases in order, each with its own
+A pass of the Gmail connector runs five phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -21,7 +21,11 @@ position saved on disk, all within one budget of 500 Gmail requests:
    stored message is checked with `format=minimal`. Its labels are updated, and
    it is removed only when Gmail answers 404. A message is also removed when
    a `messagesDeleted` event for it is applied in the history phase.
-4. **Retry.** The messages that failed on their own are tried again, as
+4. **Release.** A snoozed message whose date has passed is put back in the
+   inbox: `INBOX` and `UNREAD` are added remotely, then the local copy is
+   updated and the date is forgotten. A release that fails keeps its date and
+   is tried again by the next pass.
+5. **Retry.** The messages that failed on their own are tried again, as
    described below.
 
 A history cursor that Gmail no longer accepts (HTTP 404), or a history answer
@@ -30,8 +34,9 @@ verification are started again. The failure of a pass never deletes a message:
 only a deletion confirmed by Gmail, an exclusion or the storage cap does. The
 next pass resumes from the saved positions.
 
-Failures come in two kinds. A general failure (HTTP 401, 403 or 429 after its
-retries, a lost connection, a spent budget) changes no position and puts no
+Failures come in two kinds. A general failure (HTTP 401, 403 or 429, a lost
+connection, a spent budget) stops the pass, after the retries that a 429 and a
+403 for a quota are given. It changes no position and puts no
 message on the retry list. A server error (HTTP 5xx) that persists after the
 retries belongs to one message: the message is put on the retry list, the
 position moves past it, and the pass stops with the error. Its stored copy, if
@@ -54,6 +59,85 @@ following passes.
   any request is sent for it.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
+
+## Folders, states and writes
+
+`mail ls --folder` lists one folder: `inbox` (the default), `starred`,
+`snoozed`, `sent`, `drafts`, `archive`, `trash`, `spam`, `all`, or the name of a
+label. Each line carries the states of the message: `unread`, `starred`,
+`snoozed`, `inbox`, `archived`, `trashed`, `spam`, `sent` or `draft`.
+`mail folders` gives the number of messages and of unread messages in each
+folder. Excluded domains are never counted.
+
+The writes change Gmail first and the local copy second. Each one names its
+folder, which must hold every listed message, and takes up to 100 message
+identifiers:
+
+- `mail mark` sets `read`, `unread`, `starred` or `unstarred`.
+- `mail label` adds or removes an existing label, by identifier or name.
+- `mail move` sends messages to `inbox`, `archive`, `trash` or `spam`.
+- `mail snooze` takes messages out of the inbox until an RFC 3339 instant in
+  the future.
+
+A call is refused before any remote write when an identifier is unknown, excluded,
+or outside the folder, or when the call names no message or more than 100.
+A refusal by Gmail (4xx) changes nothing locally and never reports the write as
+unsent, because the request reached the service: a 401 is an expired sign-in, a
+403 for a missing permission is a forbidden connector, and a 403 for a quota is
+throttled like a 429. The response body never appears in the error. A write is
+sent once more only when Gmail gives no clear answer and the write is
+idempotent, which every label change is; a write that is not idempotent is
+never sent twice.
+
+Snoozed messages and their dates are kept only in `snoozes.json`, outside the
+message files, and every read and write of that file happens under the mailbox
+guard. A file that cannot be read is a visible error that names no byte of it,
+and it is never replaced by an empty one. While it is unreadable, `ls`, `read`
+and `folders` report that error, `snooze` and any move to or from the snoozed
+folder are refused before the first remote call, and removing or storing a
+message still works. A message put back in the inbox by hand leaves its snooze.
+The date is dropped only once Gmail says that the message is in the inbox now: a
+history event can be older than the snooze, so it never drops a date by itself.
+
+Snooze and release run in the order below, so that a stop at any step leaves a
+state that the next pass can finish.
+
+Snooze:
+
+| Step | If the process stops here | Gmail |
+|---|---|---|
+| 1. The dates of the batch are written in one file write | Dates set and the message is listed as snoozed. The next pass finds INBOX still there and drops the date | Unchanged |
+| 2. batchModify removes INBOX | Dates set. The next pass keeps the date if INBOX left, and drops it otherwise | INBOX removed, if the request was applied |
+| 3a. Gmail refuses (4xx) | Prior dates restored | Unchanged |
+| 3b. No clear answer (5xx, lost connection) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
+| 4. Success | Local labels applied and dates confirmed | INBOX removed |
+
+Release:
+
+| Step | If the process stops here | Gmail |
+|---|---|---|
+| 1. Due dates are listed under the guard | Nothing changed | Unchanged |
+| 2. Decision under the guard: the date is dropped when the operator put the message in the trash or in spam. A message that is stale, excluded since or no longer stored is still released, so its reminder is never lost | Nothing changed | Unchanged |
+| 3. batchModify adds INBOX and UNREAD | Date and local snooze still there; a failed release keeps the date and the next pass retries it | INBOX and UNREAD added, if applied |
+| 4. The local message is updated and the date forgotten, under the guard | Local message back in the inbox. A 404 at step 3 forgets the date | Same as step 3 |
+
+The remote writes of a mailbox run one at a time, from the check of the folder to
+the local update, releases included. A write asked while a release is in flight
+waits for it, then applies to the state it left, so the last decision wins. A
+write that gives up waiting is reported as unsent.
+
+One loss remains possible: Gmail applied the snooze, the local write that
+confirms it fails (a full disk), and a check that read Gmail after the date was
+set, while the message was still in the inbox, had already dropped the date. The
+call then answers an error, and the message stays archived without a date.
+
+Writes and remote-derived changes share a lock per mailbox, held only while the
+local files are written and never across a network call. A remote answer read
+before a local write does not overwrite that write: the message is verified
+again by the next pass.
+
+The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
+Drafts and sending are still unavailable.
 
 ## Local storage
 
@@ -86,7 +170,8 @@ are kept as metadata only (part identifier, name, type and size): their content
 is never stored or downloaded.
 
 A message whose Bcc, sender or recipient is under an excluded domain is never
-stored, and no read operation renders it. Domain names are compared in their
+added to the store, and one stored before the exclusion leaves it at the end of
+the next pass. No read operation renders either. Domain names are compared in their
 ASCII form, so an internationalised domain and its punycode form match.
 
 Stored address headers are cut at 1 KiB, but the domains they name are recorded

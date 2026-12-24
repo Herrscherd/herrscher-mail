@@ -22,7 +22,6 @@ const (
 
 	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	googleExchangeURL = "https://oauth2.googleapis.com/token"
-	gmailReadScope    = "https://www.googleapis.com/auth/gmail.readonly"
 
 	listDataBytes    = 4 << 20
 	messageDataBytes = 1 << 20
@@ -30,9 +29,18 @@ const (
 	paramFolder      = "folder"
 	paramLabel       = "label"
 	paramID          = "id"
+	paramIDs         = "ids"
+	paramTo          = "to"
+	paramAction      = "action"
+	paramUntil       = "until"
 	operationLs      = "ls"
 	operationRead    = "read"
 	operationLabels  = "labels"
+	operationMark    = "mark"
+	operationLabel   = "label"
+	operationMove    = "move"
+	operationSnooze  = "snooze"
+	operationFolders = "folders"
 	operationDraft   = "draft"
 	operationSend    = "send"
 	kindGmail        = "gmail"
@@ -48,11 +56,16 @@ func Connector() *contracts.Connector {
 }
 
 func newConnector(client *http.Client, api string, backoff time.Duration) *contracts.Connector {
+	guards := newGuardTable()
 	return contracts.NewConnector(
-		Family, kinds(), buildFactory(client, api, backoff),
+		Family, kinds(), buildFactory(client, api, backoff, guards),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue}},
+			Params: []contracts.OperationParam{
+				mailboxParam(),
+				{Name: paramFolder, Help: "mail.param.list_folder", Role: contracts.ParamValue},
+				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue},
+			},
 			MaxDataBytes: listDataBytes,
 		}, list).WithText(listText),
 		contracts.NewOperation(contracts.OperationSpec{
@@ -66,6 +79,38 @@ func newConnector(client *http.Client, api string, backoff time.Duration) *contr
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, folders).WithText(foldersText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationMark, Help: "mail.op.mark", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			MaxDataBytes: messageDataBytes,
+		}, mark),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLabel, Help: "mail.op.label", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(), idsParam(),
+				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue, Required: true},
+				choiceParam(paramAction, "mail.param.action", true),
+			},
+			MaxDataBytes: messageDataBytes,
+		}, labelEditOp),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationMove, Help: "mail.op.move", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			MaxDataBytes: messageDataBytes,
+		}, move),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSnooze, Help: "mail.op.snooze", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(), idsParam(),
+				{Name: paramUntil, Help: "mail.param.until", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: messageDataBytes,
+		}, snooze),
+		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationDraft, Help: "mail.op.draft", Resource: resourceMailbox, Effect: contracts.EffectWrite,
 			Params:       []contracts.OperationParam{mailboxParam(), folderParam()},
 			MaxDataBytes: messageDataBytes,
@@ -78,7 +123,7 @@ func newConnector(client *http.Client, api string, backoff time.Duration) *contr
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    forget,
-		Sync:      syncMailbox(client, api, backoff),
+		Sync:      syncMailbox(client, api, backoff, guards),
 		SyncEvery: SyncEvery,
 		Peer:      newMetadataSearch(api, client, backoff).peer,
 	})
@@ -92,6 +137,14 @@ func folderParam() contracts.OperationParam {
 	return contracts.OperationParam{Name: paramFolder, Help: "mail.param.folder", Role: contracts.ParamScopedPath, Required: true}
 }
 
+func idsParam() contracts.OperationParam {
+	return contracts.OperationParam{Name: paramIDs, Help: "mail.param.ids", Role: contracts.ParamValue, Required: true}
+}
+
+func choiceParam(name, help string, required bool) contracts.OperationParam {
+	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+}
+
 func kinds() []contracts.ConnectorKind {
 	return []contracts.ConnectorKind{
 		{
@@ -100,7 +153,7 @@ func kinds() []contracts.ConnectorKind {
 				AuthURL:         googleAuthURL,
 				TokenURL:        googleExchangeURL,
 				ClientIDSetting: settingClientID,
-				Scopes:          []string{gmailReadScope},
+				Scopes:          []string{gmailModifyScope},
 			},
 			Settings: []contracts.ConnectorSetting{
 				{Key: settingClientID, Help: "mail.setting.client_id", Required: true},
@@ -110,28 +163,38 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration) contracts.ConnectorFactory[*account] {
-	return func(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets) (*account, error) {
-		return newAccount(config, api, client, backoff)
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable) contracts.ConnectorFactory[*account] {
+	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
+		return newAccount(config, api, client, backoff, secrets, guards)
 	}
 }
 
 func list(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	messages, err := mailbox.visible()
+	folder, given := call.Value(paramFolder)
+	if !given {
+		folder = defaultFolder
+	}
+	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	names, err := mailbox.labelNames()
+	if !layout.known(folder) {
+		return contracts.OperationOutput{}, ErrUnknownFolder
+	}
+	messages, err := mailbox.visible()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	wanted, filtered := call.Value(paramLabel)
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
-		if filtered && !messages[index].hasLabel(names, wanted) {
+		if !layout.in(messages[index], folder) {
 			continue
 		}
-		summaries = append(summaries, summarize(messages[index], names))
+		if filtered && !messages[index].hasLabel(layout.names, wanted) {
+			continue
+		}
+		summaries = append(summaries, summarize(messages[index], layout))
 	}
 	truncated := len(summaries) > ListMessages
 	if truncated {
@@ -146,11 +209,11 @@ func read(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	names, err := mailbox.labelNames()
+	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: full(message, names)}, nil
+	return contracts.OperationOutput{Data: full(message, layout)}, nil
 }
 
 func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -197,16 +260,12 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		mailbox, err := newAccount(config, api, client, backoff)
+		mailbox, err := newAccount(config, api, client, backoff, secrets, guards)
 		if err != nil {
 			return err
 		}
-		secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
-		if err != nil {
-			return err
-		}
-		return mailbox.sync(ctx, secret.Reveal())
+		return mailbox.sync(ctx)
 	}
 }

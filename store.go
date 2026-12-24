@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 )
 
 const (
@@ -212,19 +213,36 @@ func (l *library) put(message Message) error {
 	}
 	l.entries[message.ID] = message.indexed()
 	delete(l.broken, message.ID)
+	if slices.Contains(message.LabelIDs, gmailInbox) {
+		return l.forgetWaiting(message.ID)
+	}
 	return nil
 }
 
 func (l *library) remove(identifier string) error {
+	if err := l.discard(identifier); err != nil {
+		return err
+	}
+	return l.forgetWaiting(identifier)
+}
+
+func (l *library) discard(identifier string) error {
 	if !validMessageID(identifier) {
 		return nil
 	}
-	err := os.Remove(filepath.Join(l.root, messagesDir, identifier+".json"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := l.removeFile(filepath.Join(messagesDir, identifier+".json")); err != nil {
 		return err
 	}
 	delete(l.entries, identifier)
 	delete(l.broken, identifier)
+	return nil
+}
+
+func (l *library) removeFile(name string) error {
+	err := os.Remove(filepath.Join(l.root, name))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	return nil
 }
 
@@ -241,7 +259,7 @@ func (l *library) dropWhere(drop func(Message) bool) error {
 	messages := l.list()
 	for index := range messages {
 		if drop(messages[index]) {
-			if err := l.remove(messages[index].ID); err != nil {
+			if err := l.discard(messages[index].ID); err != nil {
 				return err
 			}
 		}
@@ -249,7 +267,7 @@ func (l *library) dropWhere(drop func(Message) bool) error {
 	return nil
 }
 
-func (l *library) evict(limit int) error {
+func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	if len(l.entries) <= limit {
 		return nil
 	}
@@ -259,7 +277,7 @@ func (l *library) evict(limit int) error {
 		if len(l.entries) <= limit {
 			return nil
 		}
-		if oldest[index].Starred {
+		if oldest[index].Starred || hasWaiting(waiting, oldest[index].ID) {
 			continue
 		}
 		if err := l.remove(oldest[index].ID); err != nil {
@@ -267,6 +285,11 @@ func (l *library) evict(limit int) error {
 		}
 	}
 	return nil
+}
+
+func hasWaiting(waiting map[string]time.Time, identifier string) bool {
+	_, found := waiting[identifier]
+	return found
 }
 
 func (l *library) flush() error {

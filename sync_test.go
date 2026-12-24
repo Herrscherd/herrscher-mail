@@ -51,6 +51,8 @@ type fakeGmail struct {
 	poisoned      map[string]string
 	paths         []string
 	failMode      failure
+	modifyRefused bool
+	modifyFailing int
 }
 
 type failure struct {
@@ -174,11 +176,55 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.writeList(w, r)
 	case path == "/history":
 		f.writeHistory(w, r)
+	case path == "/messages/batchModify" && r.Method == http.MethodPost:
+		f.batchModify(w, r)
 	case strings.HasPrefix(path, "/messages/"):
 		f.writeMessage(w, r, strings.TrimPrefix(path, "/messages/"))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+func (f *fakeGmail) batchModify(w http.ResponseWriter, r *http.Request) {
+	if f.modifyRefused {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if f.modifyFailing > 0 {
+		f.modifyFailing--
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	var request modifyRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	for _, id := range request.IDs {
+		if _, found := f.messages[id]; !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+	}
+	for _, id := range request.IDs {
+		raw := f.messages[id]
+		raw.LabelIDs = relabeled(raw.LabelIDs, request)
+		f.messages[id] = raw
+		f.record("labelAdded", id, raw.LabelIDs)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func relabeled(labelIDs []string, request modifyRequest) []string {
+	kept := slices.DeleteFunc(slices.Clone(labelIDs), func(labelID string) bool {
+		return slices.Contains(request.RemoveLabelIDs, labelID)
+	})
+	for _, labelID := range request.AddLabelIDs {
+		if !slices.Contains(kept, labelID) {
+			kept = append(kept, labelID)
+		}
+	}
+	return kept
 }
 
 func (f *fakeGmail) refuse(w http.ResponseWriter) {

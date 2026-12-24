@@ -15,13 +15,16 @@ const httpTimeout = 60 * time.Second
 
 type account struct {
 	root       string
+	capacity   int
 	exclusions exclusions
 	api        string
 	http       *http.Client
 	backoff    time.Duration
+	secrets    contracts.ConnectorSecrets
+	guards     *guardTable
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -31,11 +34,25 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	}
 	return &account{
 		root:       filepath.Join(config.Dir, config.Instance.String()),
+		capacity:   maxStoredMessages,
 		exclusions: excluded,
 		api:        api,
 		http:       client,
 		backoff:    backoff,
+		secrets:    secrets,
+		guards:     guards,
 	}, nil
+}
+
+func (a *account) accessToken(ctx context.Context) (string, error) {
+	if a.secrets == nil {
+		return "", ErrSignInExpired
+	}
+	secret, err := a.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	if err != nil {
+		return "", err
+	}
+	return secret.Reveal(), nil
 }
 
 func defaultClient() *http.Client {
@@ -80,23 +97,7 @@ func (a *account) labelList() ([]Label, error) {
 	return lib.labels()
 }
 
-func (a *account) labelNames() (map[string]string, error) {
-	lib, err := openLibrary(a.root)
-	if err != nil {
-		return nil, err
-	}
-	labels, err := lib.labels()
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[string]string, len(labels))
-	for _, item := range labels {
-		names[item.ID] = item.Name
-	}
-	return names, nil
-}
-
-func (a *account) sync(ctx context.Context, token string) error {
+func (a *account) sync(ctx context.Context) error {
 	if _, err := os.Stat(a.root); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -106,16 +107,58 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	err = lib.prepare()
+	if err := lib.prepare(); err != nil {
+		return err
+	}
+	guard := a.guards.of(a.root)
+	started := guard.now()
+	passErr := a.pass(ctx, lib)
+	return errors.Join(passErr, a.tidy(guard, lib, started))
+}
+
+func (a *account) pass(ctx context.Context, lib *library) error {
+	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	pass, err := newGmailSync(lib, a.exclusions, client)
+	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
 	if err != nil {
-		return errors.Join(err, lib.flush())
+		return err
 	}
-	passErr := pass.run(ctx)
-	localErr := errors.Join(lib.dropWhere(a.exclusions.excludesMessage), lib.evict(maxStoredMessages))
-	return errors.Join(passErr, localErr, lib.flush())
+	return gmailPass.run(ctx)
+}
+
+func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {
+	return guard.hold(func() error {
+		changedByOperator := guard.sequence != started
+		current := lib
+		if changedByOperator {
+			fresh, err := openLibrary(a.root)
+			if err != nil {
+				return err
+			}
+			current = fresh
+		}
+		localErr := errors.Join(current.dropWhere(a.exclusions.excludesMessage), a.evict(current))
+		return errors.Join(localErr, a.closePass(current, changedByOperator))
+	})
+}
+
+func (a *account) evict(lib *library) error {
+	dates, err := lib.snoozeDates()
+	if errors.Is(err, ErrSnoozesUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return lib.evict(a.capacity, dates)
+}
+
+func (a *account) closePass(lib *library, changedByOperator bool) error {
+	if changedByOperator {
+		return lib.dropIndex()
+	}
+	return lib.flush()
 }
