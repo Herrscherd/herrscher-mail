@@ -39,32 +39,32 @@ type listing struct {
 
 const textValue = "Value"
 
-func summarize(message Message, pl placement) summary {
+func summarize(message Message, layout placement) summary {
 	return summary{
 		ID:           message.ID,
 		Thread:       message.Thread,
 		From:         message.From,
 		Subject:      message.Subject,
 		Date:         message.Date,
-		Labels:       namesOf(message, pl.names),
+		Labels:       namesOf(message, layout.names),
 		Unread:       message.Unread,
-		States:       pl.states(message),
+		States:       layout.states(message),
 		Snippet:      message.Snippet,
-		SnoozedUntil: snoozedUntil(message, pl),
+		SnoozedUntil: snoozedUntil(message, layout),
 	}
 }
 
-func snoozedUntil(message Message, pl placement) *time.Time {
-	until, waiting := pl.snoozed[message.ID]
+func snoozedUntil(message Message, layout placement) *time.Time {
+	until, waiting := layout.snoozed[message.ID]
 	if !waiting {
 		return nil
 	}
 	return &until
 }
 
-func full(message Message, pl placement) fullMessage {
+func full(message Message, layout placement) fullMessage {
 	return fullMessage{
-		summary:     summarize(message, pl),
+		summary:     summarize(message, layout),
 		To:          message.To,
 		Cc:          message.Cc,
 		Body:        message.Body,

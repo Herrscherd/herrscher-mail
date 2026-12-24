@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -63,8 +64,9 @@ func listedIDs(t *testing.T, instance *contracts.ConnectorInstance, config contr
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, item := range decoded[[]summary](t, output.Data) {
-		ids = append(ids, item.ID)
+	items := decoded[[]summary](t, output.Data)
+	for index := range items {
+		ids = append(ids, items[index].ID)
 	}
 	return ids
 }
@@ -255,7 +257,7 @@ func TestACorruptSnoozesFileIsAVisibleErrorAndIsNeverReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != string(garbage) {
+	if !bytes.Equal(got, garbage) {
 		t.Errorf("the corrupt snoozes file was replaced by %q", got)
 	}
 }
@@ -269,9 +271,10 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 	if err := lib.put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
 		t.Fatal(err)
 	}
-	pass := &gmailSync{library: lib}
-	observed := guardOf(root).now()
-	if err := guardOf(root).mutate([]string{"a1"}, func() error { return nil }); err != nil {
+	guard := newGuardTable().of(root)
+	pass := &gmailSync{library: lib, guard: guard}
+	observed := guard.now()
+	if err := guard.mutate([]string{"a1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	applied := false

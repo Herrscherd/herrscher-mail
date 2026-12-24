@@ -20,9 +20,10 @@ type account struct {
 	http       *http.Client
 	backoff    time.Duration
 	secrets    contracts.ConnectorSecrets
+	guards     *guardTable
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -37,6 +38,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		http:       client,
 		backoff:    backoff,
 		secrets:    secrets,
+		guards:     guards,
 	}, nil
 }
 
@@ -106,7 +108,7 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.prepare(); err != nil {
 		return err
 	}
-	guard := guardOf(a.root)
+	guard := a.guards.of(a.root)
 	started := guard.now()
 	passErr := a.pass(ctx, lib)
 	return errors.Join(passErr, a.tidy(lib, guard.now() != started))
@@ -118,7 +120,7 @@ func (a *account) pass(ctx context.Context, lib *library) error {
 		return err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	gmailPass, err := newGmailSync(lib, a.exclusions, client)
+	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
 	if err != nil {
 		return err
 	}

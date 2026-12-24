@@ -21,7 +21,7 @@ func (s *gmailSync) release(ctx context.Context) error {
 func (s *gmailSync) releaseOne(ctx context.Context, identifier string) error {
 	request := modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{gmailInbox, gmailUnread}}
 	err := s.client.batchModify(ctx, request)
-	guard := guardOf(s.library.root)
+	guard := s.guard
 	switch {
 	case isNotFound(err):
 		return guard.mutate([]string{identifier}, func() error { return s.library.forgetSnooze(identifier) })

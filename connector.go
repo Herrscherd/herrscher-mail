@@ -56,8 +56,9 @@ func Connector() *contracts.Connector {
 }
 
 func newConnector(client *http.Client, api string, backoff time.Duration) *contracts.Connector {
+	guards := newGuardTable()
 	return contracts.NewConnector(
-		Family, kinds(), buildFactory(client, api, backoff),
+		Family, kinds(), buildFactory(client, api, backoff, guards),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params: []contracts.OperationParam{
@@ -122,7 +123,7 @@ func newConnector(client *http.Client, api string, backoff time.Duration) *contr
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:     holds,
 		Forget:    forget,
-		Sync:      syncMailbox(client, api, backoff),
+		Sync:      syncMailbox(client, api, backoff, guards),
 		SyncEvery: SyncEvery,
 		Peer:      newMetadataSearch(api, client, backoff).peer,
 	})
@@ -162,9 +163,9 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration) contracts.ConnectorFactory[*account] {
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable) contracts.ConnectorFactory[*account] {
 	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
-		return newAccount(config, api, client, backoff, secrets)
+		return newAccount(config, api, client, backoff, secrets, guards)
 	}
 }
 
@@ -173,11 +174,11 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	if !given {
 		folder = defaultFolder
 	}
-	pl, err := mailbox.placement()
+	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if !pl.known(folder) {
+	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
 	messages, err := mailbox.visible()
@@ -187,13 +188,13 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	wanted, filtered := call.Value(paramLabel)
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
-		if !pl.in(messages[index], folder) {
+		if !layout.in(messages[index], folder) {
 			continue
 		}
-		if filtered && !messages[index].hasLabel(pl.names, wanted) {
+		if filtered && !messages[index].hasLabel(layout.names, wanted) {
 			continue
 		}
-		summaries = append(summaries, summarize(messages[index], pl))
+		summaries = append(summaries, summarize(messages[index], layout))
 	}
 	truncated := len(summaries) > ListMessages
 	if truncated {
@@ -208,11 +209,11 @@ func read(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	pl, err := mailbox.placement()
+	layout, err := mailbox.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: full(message, pl)}, nil
+	return contracts.OperationOutput{Data: full(message, layout)}, nil
 }
 
 func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -259,9 +260,9 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		mailbox, err := newAccount(config, api, client, backoff, secrets)
+		mailbox, err := newAccount(config, api, client, backoff, secrets, guards)
 		if err != nil {
 			return err
 		}
