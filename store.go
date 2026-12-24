@@ -21,21 +21,18 @@ const (
 var errCorrupt = errors.New("a stored file is not readable JSON")
 
 type library struct {
-	root      string
-	entries   map[string]Message
-	broken    map[string]bool
-	snoozes   map[string]time.Time
-	snoozeErr error
+	root    string
+	entries map[string]Message
+	broken  map[string]bool
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), snoozes: make(map[string]time.Time)}
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool)}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {
 		return nil, err
 	}
-	lib.loadSnoozes()
 	names, err := lib.storedIDs()
 	if err != nil {
 		return nil, err
@@ -208,9 +205,6 @@ func (l *library) put(message Message) error {
 	if !validMessageID(message.ID) {
 		return ErrNoMessage
 	}
-	if slices.Contains(message.LabelIDs, gmailInbox) && l.snoozeErr != nil {
-		return l.snoozeErr
-	}
 	if err := os.MkdirAll(filepath.Join(l.root, messagesDir), storeDirMode); err != nil {
 		return err
 	}
@@ -220,24 +214,28 @@ func (l *library) put(message Message) error {
 	l.entries[message.ID] = message.indexed()
 	delete(l.broken, message.ID)
 	if slices.Contains(message.LabelIDs, gmailInbox) {
-		return l.forgetSnooze(message.ID)
+		return l.forgetWaiting(message.ID)
 	}
 	return nil
 }
 
 func (l *library) remove(identifier string) error {
+	if err := l.discard(identifier); err != nil {
+		return err
+	}
+	return l.forgetWaiting(identifier)
+}
+
+func (l *library) discard(identifier string) error {
 	if !validMessageID(identifier) {
 		return nil
-	}
-	if l.snoozeErr != nil {
-		return l.snoozeErr
 	}
 	if err := l.removeFile(filepath.Join(messagesDir, identifier+".json")); err != nil {
 		return err
 	}
 	delete(l.entries, identifier)
 	delete(l.broken, identifier)
-	return l.forgetSnooze(identifier)
+	return nil
 }
 
 func (l *library) removeFile(name string) error {
@@ -261,7 +259,7 @@ func (l *library) dropWhere(drop func(Message) bool) error {
 	messages := l.list()
 	for index := range messages {
 		if drop(messages[index]) {
-			if err := l.remove(messages[index].ID); err != nil {
+			if err := l.discard(messages[index].ID); err != nil {
 				return err
 			}
 		}
@@ -269,7 +267,7 @@ func (l *library) dropWhere(drop func(Message) bool) error {
 	return nil
 }
 
-func (l *library) evict(limit int) error {
+func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	if len(l.entries) <= limit {
 		return nil
 	}
@@ -279,7 +277,7 @@ func (l *library) evict(limit int) error {
 		if len(l.entries) <= limit {
 			return nil
 		}
-		if oldest[index].Starred || l.waitingOn(oldest[index].ID) {
+		if oldest[index].Starred || hasWaiting(waiting, oldest[index].ID) {
 			continue
 		}
 		if err := l.remove(oldest[index].ID); err != nil {
@@ -289,9 +287,9 @@ func (l *library) evict(limit int) error {
 	return nil
 }
 
-func (l *library) waitingOn(identifier string) bool {
-	_, waiting := l.snoozes[identifier]
-	return waiting
+func hasWaiting(waiting map[string]time.Time, identifier string) bool {
+	_, found := waiting[identifier]
+	return found
 }
 
 func (l *library) flush() error {

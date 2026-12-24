@@ -1,10 +1,16 @@
 package mail
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,5 +250,40 @@ func TestAnUnreadableLabelsFileIsTreatedAsAbsent(t *testing.T) {
 	}
 	if len(labels) != 0 {
 		t.Fatalf("labels of a damaged file = %v, want none", labels)
+	}
+}
+
+func TestAReadRefusedForAQuotaIsRetriedAndAPermissionIsNot(t *testing.T) {
+	cases := []struct {
+		reason   string
+		attempts int32
+	}{
+		{reason: "userRateLimitExceeded", attempts: maxAttempts},
+		{reason: "insufficientPermissions", attempts: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.reason, func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				w.WriteHeader(http.StatusForbidden)
+				if _, err := fmt.Fprintf(w, `{"error":{"errors":[{"reason":%q}]}}`, tc.reason); err != nil {
+					t.Error(err)
+				}
+			}))
+			t.Cleanup(server.Close)
+			client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
+			_, err := client.metadata(context.Background(), "0a1")
+			status, found := errors.AsType[*apiError](err)
+			if !found || status.code != http.StatusForbidden {
+				t.Fatalf("a refused read = %v, want an apiError with status 403", err)
+			}
+			if strings.Contains(err.Error(), tc.reason) {
+				t.Errorf("the error carries the response body: %q", err)
+			}
+			if hits.Load() != tc.attempts {
+				t.Errorf("the read was sent %d times, want %d", hits.Load(), tc.attempts)
+			}
+		})
 	}
 }

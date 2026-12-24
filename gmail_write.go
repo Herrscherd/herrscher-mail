@@ -41,19 +41,51 @@ func (c gmailClient) write(ctx context.Context, path string, body any, idempoten
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
+	unknown := false
 	for attempt := 1; ; attempt++ {
 		retryAfter, outcome, err := c.sendOnce(ctx, c.base+path, raw)
 		if outcome == outcomeDone {
 			return nil
 		}
+		unknown = unknown || outcome == outcomeAmbiguous
 		retryable := outcome == outcomeThrottled || (outcome == outcomeAmbiguous && idempotent)
 		if !retryable || attempt == maxAttempts {
-			return err
+			return withOutcome(unknown, err)
 		}
-		if err := pause(ctx, c.delay(attempt, retryAfter)); err != nil {
-			return err
+		if pauseErr := pause(ctx, c.delay(attempt, retryAfter)); pauseErr != nil {
+			return withOutcome(unknown, pauseErr)
 		}
 	}
+}
+
+type unknownOutcomeError struct {
+	err error
+}
+
+func (e *unknownOutcomeError) Error() string {
+	return e.err.Error()
+}
+
+func (e *unknownOutcomeError) Unwrap() error {
+	return e.err
+}
+
+func withOutcome(unknown bool, err error) error {
+	if unknown {
+		return &unknownOutcomeError{err: err}
+	}
+	return err
+}
+
+func definitelyNotApplied(err error) bool {
+	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
+		return false
+	}
+	if errors.Is(err, contracts.ErrConnectorUnsent) {
+		return true
+	}
+	refusal, refused := errors.AsType[*apiError](err)
+	return refused && refusal.code >= http.StatusBadRequest && refusal.code < http.StatusInternalServerError
 }
 
 func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (time.Duration, attemptOutcome, error) {
@@ -74,19 +106,50 @@ func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (t
 }
 
 func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error) {
-	_, drainErr := io.Copy(io.Discard, io.LimitReader(response.Body, maxResponseBytes))
-	closeErr := errors.Join(drainErr, response.Body.Close())
+	raw, readErr := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	closeErr := errors.Join(readErr, response.Body.Close())
 	status := response.StatusCode
 	switch {
 	case status >= http.StatusOK && status < http.StatusMultipleChoices:
 		return 0, outcomeDone, closeErr
 	case status == http.StatusUnauthorized:
-		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorUnsent, ErrSignInExpired, closeErr)
-	case status == http.StatusTooManyRequests:
-		return retryAfterOf(response), outcomeThrottled, errors.Join(contracts.ErrConnectorUnsent, &apiError{code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(ErrSignInExpired, &apiError{code: status}, closeErr)
+	case status == http.StatusTooManyRequests || (status == http.StatusForbidden && quotaExceeded(raw)):
+		return retryAfterOf(response), outcomeThrottled, errors.Join(&apiError{code: status}, closeErr)
+	case status == http.StatusForbidden:
+		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorForbidden, &apiError{code: status}, closeErr)
 	case status >= http.StatusInternalServerError:
 		return 0, outcomeAmbiguous, errors.Join(&apiError{code: status}, closeErr)
 	default:
-		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorUnsent, &apiError{code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(&apiError{code: status}, closeErr)
 	}
+}
+
+type gmailFailure struct {
+	Error struct {
+		Errors []struct {
+			Reason string `json:"reason"`
+		} `json:"errors"`
+	} `json:"error"`
+}
+
+func quotaExceeded(raw []byte) bool {
+	var failure gmailFailure
+	if json.Unmarshal(raw, &failure) != nil {
+		return false
+	}
+	for _, item := range failure.Error.Errors {
+		if isQuotaReason(item.Reason) {
+			return true
+		}
+	}
+	return false
+}
+
+func isQuotaReason(reason string) bool {
+	switch reason {
+	case "rateLimitExceeded", "userRateLimitExceeded":
+		return true
+	}
+	return false
 }

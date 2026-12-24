@@ -1,8 +1,15 @@
 package mail
 
-import "sync"
+import (
+	"context"
+	"errors"
+	"sync"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
 
 type mailboxGuard struct {
+	writer    chan struct{}
 	mu        sync.Mutex
 	sequence  uint64
 	lastWrite map[string]uint64
@@ -22,7 +29,7 @@ func (t *guardTable) of(root string) *mailboxGuard {
 	defer t.mu.Unlock()
 	guard, found := t.guards[root]
 	if !found {
-		guard = &mailboxGuard{lastWrite: make(map[string]uint64)}
+		guard = &mailboxGuard{writer: make(chan struct{}, 1), lastWrite: make(map[string]uint64)}
 		t.guards[root] = guard
 	}
 	return guard
@@ -34,14 +41,27 @@ func (g *mailboxGuard) now() uint64 {
 	return g.sequence
 }
 
+func (g *mailboxGuard) hold(read func() error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return read()
+}
+
 func (g *mailboxGuard) mutate(identifiers []string, apply func() error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.sequence++
-	for _, identifier := range identifiers {
-		g.lastWrite[identifier] = g.sequence
-	}
+	g.record(identifiers)
 	return apply()
+}
+
+func (g *mailboxGuard) writeRemote(ctx context.Context, write func() error) error {
+	select {
+	case g.writer <- struct{}{}:
+	case <-ctx.Done():
+		return errors.Join(contracts.ErrConnectorUnsent, ctx.Err())
+	}
+	defer func() { <-g.writer }()
+	return write()
 }
 
 func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() error) (bool, error) {
@@ -51,4 +71,11 @@ func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() e
 		return false, nil
 	}
 	return true, apply()
+}
+
+func (g *mailboxGuard) record(identifiers []string) {
+	g.sequence++
+	for _, identifier := range identifiers {
+		g.lastWrite[identifier] = g.sequence
+	}
 }

@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"maps"
 	"slices"
 	"time"
 )
@@ -40,9 +39,10 @@ func systemFolders() []string {
 }
 
 type placement struct {
-	names   map[string]string
-	users   []string
-	snoozed map[string]time.Time
+	names      map[string]string
+	users      []string
+	snoozed    map[string]time.Time
+	unreadable error
 }
 
 func (m Message) hasID(labelID string) bool {
@@ -76,7 +76,7 @@ func (p placement) in(message Message, folder string) bool {
 	case folderAll:
 		return true
 	case folderInbox:
-		return message.hasID(gmailInbox) && !p.trashedOrSpam(message)
+		return message.hasID(gmailInbox) && !p.trashedOrSpam(message) && !p.waiting(message)
 	case folderStarred:
 		return message.Starred
 	case folderSnoozed:
@@ -126,12 +126,17 @@ type folderCount struct {
 }
 
 func (a *account) placement() (placement, error) {
-	lib, err := openLibrary(a.root)
+	layout, err := a.placementForEdit()
 	if err != nil {
 		return placement{}, err
 	}
-	if lib.snoozeErr != nil {
-		return placement{}, lib.snoozeErr
+	return layout, layout.unreadable
+}
+
+func (a *account) placementForEdit() (placement, error) {
+	lib, err := openLibrary(a.root)
+	if err != nil {
+		return placement{}, err
 	}
 	labels, err := lib.labels()
 	if err != nil {
@@ -145,7 +150,8 @@ func (a *account) placement() (placement, error) {
 			users = append(users, item.Name)
 		}
 	}
-	return placement{names: names, users: users, snoozed: maps.Clone(lib.snoozes)}, nil
+	dates, snoozesErr := lib.snoozeDates()
+	return placement{names: names, users: users, snoozed: dates, unreadable: snoozesErr}, nil
 }
 
 func folderCounts(messages []Message, layout placement) []folderCount {

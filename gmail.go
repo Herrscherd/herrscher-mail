@@ -225,6 +225,8 @@ func answer(response *http.Response, into any) (time.Duration, bool, error) {
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return 0, false, ErrSignInExpired
+	case response.StatusCode == http.StatusForbidden:
+		return forbidden(response)
 	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError:
 		return retryAfterOf(response), true, &apiError{code: response.StatusCode}
 	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
@@ -241,6 +243,15 @@ func answer(response *http.Response, into any) (time.Duration, bool, error) {
 		return 0, false, errUnreadableAnswer
 	}
 	return 0, false, nil
+}
+
+func forbidden(response *http.Response) (time.Duration, bool, error) {
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	refusal := &apiError{code: response.StatusCode}
+	if err == nil && quotaExceeded(raw) {
+		return retryAfterOf(response), true, refusal
+	}
+	return 0, false, refusal
 }
 
 func retryAfterOf(response *http.Response) time.Duration {

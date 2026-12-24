@@ -88,7 +88,7 @@ func (s *gmailSync) pass(ctx context.Context) error {
 			return err
 		}
 	}
-	return errors.Join(s.release(ctx), s.retry(ctx))
+	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx))
 }
 
 func (s *gmailSync) save() error {
@@ -184,6 +184,15 @@ func (s *gmailSync) fetchMissing(ctx context.Context, identifier string) error {
 func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 	if !s.library.has(event.id) {
 		return nil
+	}
+	if slices.Contains(event.labelIDs, gmailInbox) {
+		waiting, err := s.waits(event.id)
+		if err != nil {
+			return err
+		}
+		if waiting {
+			return s.verifyOne(ctx, event.id)
+		}
 	}
 	return s.update(ctx, event.id, event.labelIDs, event.observed)
 }
@@ -339,6 +348,9 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	remove := func() error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
 	}
+	discard := func() error {
+		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
+	}
 	metadata, err := s.client.metadata(ctx, identifier)
 	if isNotFound(err) {
 		return remove()
@@ -347,7 +359,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		return err
 	}
 	if s.exclusions.excludes(metadata.addresses()...) {
-		return remove()
+		return discard()
 	}
 	message, err := s.fullMessage(ctx, metadata)
 	if isNotFound(err) {
@@ -357,7 +369,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		return err
 	}
 	if s.exclusions.excludesMessage(message) {
-		return remove()
+		return discard()
 	}
 	return s.settleRemote(identifier, observed, func() error { return s.library.put(message) })
 }

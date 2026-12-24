@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -13,60 +14,122 @@ type snoozeEntry struct {
 	Until time.Time `json:"until"`
 }
 
-func (l *library) loadSnoozes() {
+type releaseDecision int
+
+const (
+	releaseWait releaseDecision = iota
+	releaseNow
+	releaseDrop
+)
+
+func (l *library) snoozeDates() (map[string]time.Time, error) {
 	var entries []snoozeEntry
 	found, err := l.readJSON(snoozesFile, &entries)
 	if err != nil {
-		l.snoozeErr = ErrSnoozesUnreadable
-		return
+		return nil, errors.Join(ErrSnoozesUnreadable, err)
 	}
+	dates := make(map[string]time.Time, len(entries))
 	if !found {
-		return
+		return dates, nil
 	}
 	for _, entry := range entries {
-		l.snoozes[entry.ID] = entry.Until
+		dates[entry.ID] = entry.Until
 	}
+	return dates, nil
 }
 
-func (l *library) persistSnoozes() error {
-	entries := make([]snoozeEntry, 0, len(l.snoozes))
-	for _, identifier := range slices.Sorted(maps.Keys(l.snoozes)) {
-		entries = append(entries, snoozeEntry{ID: identifier, Until: l.snoozes[identifier]})
+func (l *library) saveSnoozes(dates map[string]time.Time) error {
+	if len(dates) == 0 {
+		return l.removeFile(snoozesFile)
+	}
+	entries := make([]snoozeEntry, 0, len(dates))
+	for _, identifier := range slices.Sorted(maps.Keys(dates)) {
+		entries = append(entries, snoozeEntry{ID: identifier, Until: dates[identifier]})
 	}
 	return l.writeJSON(snoozesFile, entries)
 }
 
-func (l *library) setSnooze(identifier string, until time.Time) error {
-	if l.snoozeErr != nil {
-		return l.snoozeErr
+func (l *library) withSnoozes(apply func(dates map[string]time.Time)) error {
+	dates, err := l.snoozeDates()
+	if err != nil {
+		return err
 	}
-	l.snoozes[identifier] = until
-	return l.persistSnoozes()
+	apply(dates)
+	return l.saveSnoozes(dates)
 }
 
-func (l *library) forgetSnooze(identifier string) error {
-	if l.snoozeErr != nil {
-		return l.snoozeErr
+func (l *library) forgetSnoozes(identifiers ...string) error {
+	dates, err := l.snoozeDates()
+	if err != nil {
+		return err
 	}
-	if _, waiting := l.snoozes[identifier]; !waiting {
+	changed := false
+	for _, identifier := range identifiers {
+		if _, waiting := dates[identifier]; waiting {
+			delete(dates, identifier)
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
-	delete(l.snoozes, identifier)
-	return l.persistSnoozes()
+	return l.saveSnoozes(dates)
+}
+
+func (l *library) forgetWaiting(identifiers ...string) error {
+	err := l.forgetSnoozes(identifiers...)
+	if errors.Is(err, ErrSnoozesUnreadable) {
+		return nil
+	}
+	return err
 }
 
 func (l *library) dueSnoozes(now time.Time) ([]snoozeEntry, error) {
-	if l.snoozeErr != nil {
-		return nil, l.snoozeErr
+	dates, err := l.snoozeDates()
+	if err != nil {
+		return nil, err
 	}
 	var due []snoozeEntry
-	for identifier, until := range l.snoozes {
+	for identifier, until := range dates {
 		if !until.After(now) {
 			due = append(due, snoozeEntry{ID: identifier, Until: until})
 		}
 	}
 	slices.SortFunc(due, func(a, b snoozeEntry) int { return a.Until.Compare(b.Until) })
 	return due, nil
+}
+
+func (l *library) releaseDecisionFor(identifier string, now time.Time) (releaseDecision, error) {
+	dates, err := l.snoozeDates()
+	if err != nil {
+		return releaseWait, err
+	}
+	until, waiting := dates[identifier]
+	if !waiting || until.After(now) {
+		return releaseWait, nil
+	}
+	message, err := l.get(identifier)
+	switch {
+	case errors.Is(err, ErrNoMessage):
+		return releaseNow, nil
+	case isUnreadableStored(err):
+		return releaseWait, nil
+	case err != nil:
+		return releaseWait, err
+	}
+	if hasAnyLabel(message, gmailTrash, gmailSpam) {
+		return releaseDrop, nil
+	}
+	return releaseNow, nil
+}
+
+func hasAnyLabel(message Message, labelIDs ...string) bool {
+	for _, labelID := range labelIDs {
+		if slices.Contains(message.LabelIDs, labelID) {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *library) dropIndex() error {

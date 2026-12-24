@@ -38,7 +38,7 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := lib.evict(2); err != nil {
+	if err := lib.evict(2, nil); err != nil {
 		t.Fatal(err)
 	}
 	var kept []string
