@@ -61,6 +61,7 @@ const (
 	keyNoRuleAction      = "mail.error.no_rule_action"
 	keyTooManyRuleActs   = "mail.error.too_many_rule_actions"
 	keyBadRuleAction     = "mail.error.bad_rule_action"
+	keyRuleSystemLabel   = "mail.error.rule_system_label"
 	keyBadRuleName       = "mail.error.bad_rule_name"
 )
 
@@ -128,6 +129,8 @@ var (
 	ErrTooManyRuleActions = &messageError{text: "a rule holds at most 5 actions", key: keyTooManyRuleActs}
 	// ErrBadRuleAction reports an action that is not one of the actions of a rule.
 	ErrBadRuleAction = &messageError{text: "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME", key: keyBadRuleAction}
+	// ErrRuleSystemLabel reports a rule label that is a system label: archive, trash and spam are rule actions of their own.
+	ErrRuleSystemLabel = &messageError{text: "a rule acts on your own labels only, archive and trash are the rule actions for moving a message", key: keyRuleSystemLabel}
 	// ErrBadRuleName reports a rule name that is not a lowercase word of letters, digits, hyphens or underscores.
 	ErrBadRuleName = &messageError{text: "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores", key: keyBadRuleName}
 	// ErrBodyTooLarge reports a draft body longer than the connector keeps.

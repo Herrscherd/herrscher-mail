@@ -79,17 +79,18 @@ func (s *gmailSync) pass(ctx context.Context) error {
 	if err := s.history(ctx); err != nil {
 		return err
 	}
+	rulesErr := s.applyRules(ctx)
 	if s.state.Listing {
 		if err := s.list(ctx); err != nil {
-			return err
+			return errors.Join(rulesErr, err)
 		}
 	}
 	if s.state.Verify {
 		if err := s.verify(ctx); err != nil {
-			return err
+			return errors.Join(rulesErr, err)
 		}
 	}
-	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx), s.applyRules(ctx))
+	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx), rulesErr)
 }
 
 func (s *gmailSync) save() error {
@@ -372,7 +373,13 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	if s.exclusions.excludesMessage(message) {
 		return discard()
 	}
-	return s.settleRemote(identifier, observed, func() error { return s.library.put(carryRules(message, s.library)) })
+	return s.settleRemote(identifier, observed, func() error {
+		carried, carryErr := carryRules(message, s.library)
+		if carryErr != nil {
+			return carryErr
+		}
+		return s.library.put(carried)
+	})
 }
 
 func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Message, error) {

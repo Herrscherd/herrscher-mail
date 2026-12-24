@@ -660,6 +660,11 @@
     "other": "une action de règle est star, unstar, read, unread, archive, trash, label:NOM ou unlabel:NOM"
   },
   {
+    "id": "mail.error.rule_system_label",
+    "description": "Text of mail.error.rule_system_label",
+    "other": "une règle n'agit que sur vos libellés : archive et trash sont les actions qui déplacent un message"
+  },
+  {
     "id": "mail.error.bad_rule_name",
     "description": "Text of mail.error.bad_rule_name",
     "other": "un nom de règle fait 1 à 64 lettres minuscules, chiffres, tirets ou tirets bas"

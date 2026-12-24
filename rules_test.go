@@ -248,7 +248,10 @@ func TestRuleCarriedAcrossARefetch(t *testing.T) {
 	if err = lib.put(Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
 		t.Fatal(err)
 	}
-	refetched := carryRules(Message{ID: "n1", Subject: "Colis"}, lib)
+	refetched, carryErr := carryRules(Message{ID: "n1", Subject: "Colis"}, lib)
+	if carryErr != nil {
+		t.Fatal(carryErr)
+	}
 	if !slices.Equal(refetched.RulesSeen, []string{"shop"}) || !slices.Equal(refetched.RulesMatched, []string{"shop"}) {
 		t.Errorf("refetched message seen %v matched %v, want the rules it already took", refetched.RulesSeen, refetched.RulesMatched)
 	}

@@ -292,6 +292,24 @@ a long list. A message that names more than 500 domains, or a domain longer than
 253 bytes, has an incomplete record: it is treated as excluded as soon as the
 instance excludes any domain.
 
+## Règles
+
+Une règle se lit ainsi : si un message reçu correspond à la recherche, alors le daemon applique ses actions. Une règle se crée avec `rule-set`, se liste avec `rules`, se teste avec `rule-test` et se supprime avec `rule-remove`. Une condition est une recherche Gmail (même syntaxe que `search`) ; une règle sans condition est refusée avec `ErrEmptySearch`.
+
+Les actions sont séparées par des virgules : `star`, `unstar`, `read`, `unread`, `archive`, `trash`, `label:<nom>`, `unlabel:<nom>`. Une règle n'agit que sur vos libellés utilisateur. Les libellés système (`INBOX`, `SPAM`, `TRASH`, `STARRED`, etc.) sont refusés à la création et à l'application, avec `ErrRuleSystemLabel` ; `archive` et `trash` sont les actions qui déplacent un message. Un nom de libellé qui contient une virgule est refusé, car la virgule sépare les actions.
+
+Les règles s'appliquent dans l'ordre de leur création, et une règle reste à sa place quand on la modifie. Une règle s'applique une seule fois par message : le message porte la liste des règles déjà vues, et une règle ajoutée plus tard ne rejoue pas sur les messages déjà traités. Un message dont la copie locale devient illisible est considéré comme déjà vu par les règles existantes : il n'est pas rejoué.
+
+Seuls les messages reçus sont évalués. Un brouillon, un message envoyé qui n'est pas dans la boîte de réception, un spam et une corbeille ne déclenchent aucune règle. Un message envoyé à soi-même et présent dans `INBOX` est reçu. La date retenue pour la règle est la date d'arrivée Gmail (`internalDate`), pas la date d'en-tête.
+
+Quand deux règles demandent un déplacement différent (`archive` et `trash`), le premier déplacement dans l'ordre gagne ; l'autre déplacement est ignoré, mais les autres actions de la seconde règle sont conservées. Le même message reçoit donc un seul destinataire de déplacement.
+
+Une règle dont un libellé a été supprimé ne fait rien pour les messages concernés, et cette action n'est pas rejouée. Les exclusions s'appliquent avant les règles : un message exclu n'est ni évalué, ni montré par `rule-test`. `ls --group <règle>` d'une règle inconnue renvoie `ErrRuleNotFound`. Supprimer une règle retire sa marque des messages, de sorte qu'une règle nouvelle du même nom ne hérite de rien.
+
+Les échecs sont isolés : un message ou un lot refusé par Gmail n'arrête pas les autres, et ses erreurs sont jointes au résultat du passage. Le passage s'arrête seulement sur un limite de débit (429), une interdiction (403), une erreur serveur, un budget d'API épuisé, une connexion expirée ou un contexte annulé ; le message reste alors en attente pour le passage suivant. Les règles s'appliquent juste après l'historique, avant la liste et la vérification. Le rythme est celui de la synchronisation (`SyncEvery`, 5 minutes) : aucun espacement supplémentaire n'est ajouté.
+
+Pour borner le stockage local, un message évincé fait avancer un horizon persistant (`rules_horizon.json`) : un message plus ancien que l'horizon qui revient après éviction est considéré comme déjà vu par toutes les règles. Une règle appliquée à un message importé plus ancien que l'horizon est donc perdue. Un fichier d'horizon illisible fait échouer la récupération du message concerné.
+
 ## Errors
 
 Every error an operator can see has a catalogue key in `locales/en.json` and

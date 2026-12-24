@@ -3,10 +3,14 @@ package mail
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
+
+const horizonFile = "rules_horizon.json"
 
 type ruleVerdict struct {
 	message Message
@@ -30,15 +34,16 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 		return err
 	}
 	observed := s.guard.now()
-	verdicts, err := s.planRules(stored, labels)
-	if err != nil || len(verdicts) == 0 {
-		return err
+	verdicts, planErr := s.planRules(stored, labels)
+	if len(verdicts) == 0 {
+		return planErr
 	}
-	return s.guard.writeRemote(ctx, func() error { return s.commitRules(ctx, verdicts, observed) })
+	return errors.Join(planErr, s.guard.writeRemote(ctx, func() error { return s.commitRules(ctx, verdicts, observed) }))
 }
 
 func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdict, error) {
 	var verdicts []ruleVerdict
+	var failures []error
 	entries := s.library.list()
 	for index := range entries {
 		entry := entries[index]
@@ -48,21 +53,26 @@ func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdic
 		}
 		message, err := s.library.get(entry.ID)
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
+			continue
 		}
 		if s.exclusions.excludesMessage(message) {
 			continue
 		}
 		verdict, err := evaluateRules(message, pending, labels)
 		if err != nil {
-			return nil, err
+			failures = append(failures, err)
+			continue
 		}
 		verdicts = append(verdicts, verdict)
 	}
-	return verdicts, nil
+	return verdicts, errors.Join(failures...)
 }
 
 func unseenRules(stored []storedRule, entry Message) []storedRule {
+	if !arrived(entry) {
+		return nil
+	}
 	var pending []storedRule
 	for _, rule := range stored {
 		if !entry.Date.Before(rule.Created) && !slices.Contains(entry.RulesSeen, rule.Name) {
@@ -72,9 +82,20 @@ func unseenRules(stored []storedRule, entry Message) []storedRule {
 	return pending
 }
 
+func arrived(entry Message) bool {
+	for _, labelID := range entry.LabelIDs {
+		switch labelID {
+		case gmailDraft, gmailSpam, gmailTrash:
+			return false
+		}
+	}
+	return !slices.Contains(entry.LabelIDs, gmailSent) || slices.Contains(entry.LabelIDs, gmailInbox)
+}
+
 func evaluateRules(message Message, pending []storedRule, labels []Label) (ruleVerdict, error) {
 	verdict := ruleVerdict{message: message}
 	var claimed []string
+	claimedDestination := ""
 	for _, rule := range pending {
 		request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
 		if err != nil {
@@ -85,7 +106,12 @@ func evaluateRules(message Message, pending []storedRule, labels []Label) (ruleV
 			continue
 		}
 		verdict.matched = append(verdict.matched, rule.Name)
-		full := rule.edit(labels)
+		destination := rule.destination()
+		moves := destination == "" || claimedDestination == "" || claimedDestination == destination
+		if moves && destination != "" {
+			claimedDestination = destination
+		}
+		full := rule.edit(labels, moves)
 		verdict.edit = verdict.edit.with(full.excluding(claimed))
 		claimed = unionIDs(claimed, full.ids())
 	}
@@ -105,22 +131,30 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 			active = append(active, verdict)
 		}
 	}
-	if err := errors.Join(s.settleRules(changed, false, change{}), s.settleRules(idle, true, change{})); err != nil {
-		return err
-	}
+	failures := []error{s.settleRules(changed, false, change{}), s.settleRules(idle, true, change{})}
 	for _, batch := range groupRules(active) {
 		for start := 0; start < len(batch.verdicts); start += maxBatchIDs {
 			chunk := batch.verdicts[start:min(start+maxBatchIDs, len(batch.verdicts))]
 			request := modifyRequest{IDs: verdictIDs(chunk), AddLabelIDs: batch.edit.add, RemoveLabelIDs: batch.edit.remove}
 			if err := s.client.batchModify(ctx, request); err != nil {
-				return err
+				failures = append(failures, err)
+				if stopsRules(ctx, err) {
+					return errors.Join(failures...)
+				}
+				continue
 			}
-			if err := s.settleRules(chunk, true, batch.edit); err != nil {
-				return err
-			}
+			failures = append(failures, s.settleRules(chunk, true, batch.edit))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
+}
+
+func stopsRules(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, errBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
+		return true
+	}
+	status, found := errors.AsType[*apiError](err)
+	return found && (status.code == http.StatusTooManyRequests || status.code == http.StatusForbidden)
 }
 
 func groupRules(verdicts []ruleVerdict) []ruleBatch {
@@ -175,12 +209,12 @@ func (s *gmailSync) writeVerdicts(verdicts []ruleVerdict, owned bool, edit chang
 			continue
 		}
 		message.RulesSeen = unionIDs(message.RulesSeen, verdict.seen)
+		message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
 		if owned {
-			message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
 			message = withLabels(message, edit.apply(message.LabelIDs))
 		}
-		if err := s.library.put(message); err != nil {
-			failures = append(failures, err)
+		if putErr := s.library.put(message); putErr != nil {
+			failures = append(failures, putErr)
 			continue
 		}
 		touched = append(touched, message.ID)
@@ -188,12 +222,85 @@ func (s *gmailSync) writeVerdicts(verdicts []ruleVerdict, owned bool, edit chang
 	return errors.Join(errors.Join(failures...), settleDates(s.library, touched, edit), s.library.dropIndex())
 }
 
-func carryRules(message Message, lib *library) Message {
+func (l *library) forgetRule(name string) error {
+	var failures []error
+	entries := l.list()
+	for index := range entries {
+		entry := entries[index]
+		if !slices.Contains(entry.RulesSeen, name) && !slices.Contains(entry.RulesMatched, name) {
+			continue
+		}
+		message, err := l.get(entry.ID)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		message.RulesSeen = withoutName(message.RulesSeen, name)
+		message.RulesMatched = withoutName(message.RulesMatched, name)
+		if putErr := l.put(message); putErr != nil {
+			failures = append(failures, putErr)
+		}
+	}
+	return errors.Join(errors.Join(failures...), l.dropIndex())
+}
+
+func withoutName(names []string, name string) []string {
+	return slices.DeleteFunc(slices.Clone(names), func(other string) bool { return other == name })
+}
+
+func carryRules(message Message, lib *library) (Message, error) {
 	previous, err := lib.get(message.ID)
+	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
+		return settledRules(message, lib)
+	}
+	if errors.Is(err, ErrNoMessage) {
+		return settledBeforeHorizon(message, lib)
+	}
 	if err != nil {
-		return message
+		return Message{}, err
 	}
 	message.RulesSeen = previous.RulesSeen
 	message.RulesMatched = previous.RulesMatched
-	return message
+	return message, nil
+}
+
+func settledBeforeHorizon(message Message, lib *library) (Message, error) {
+	horizon, err := lib.horizon()
+	if err != nil {
+		return Message{}, err
+	}
+	if horizon.IsZero() || message.Date.After(horizon) {
+		return message, nil
+	}
+	return settledRules(message, lib)
+}
+
+func settledRules(message Message, lib *library) (Message, error) {
+	stored, err := lib.rules()
+	if err != nil {
+		return Message{}, err
+	}
+	names := make([]string, 0, len(stored))
+	for index := range stored {
+		names = append(names, stored[index].Name)
+	}
+	message.RulesSeen = names
+	return message, nil
+}
+
+func (l *library) horizon() (time.Time, error) {
+	var stamp time.Time
+	_, err := l.readJSON(horizonFile, &stamp)
+	return stamp, err
+}
+
+func (l *library) raiseHorizon(date time.Time) error {
+	current, err := l.horizon()
+	if err != nil {
+		return err
+	}
+	if !date.After(current) {
+		return nil
+	}
+	return l.writeJSON(horizonFile, date)
 }

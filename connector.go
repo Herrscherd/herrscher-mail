@@ -265,6 +265,11 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	}
 	wanted, filtered := call.Value(paramLabel)
 	group, grouped := call.Value(paramGroup)
+	if grouped {
+		if _, ruleErr := ruleNamed(mailbox, group); ruleErr != nil {
+			return contracts.OperationOutput{}, ruleErr
+		}
+	}
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
 		if !layout.in(messages[index], folder) {

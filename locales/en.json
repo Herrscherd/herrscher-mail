@@ -660,6 +660,11 @@
     "other": "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME"
   },
   {
+    "id": "mail.error.rule_system_label",
+    "description": "Text of mail.error.rule_system_label",
+    "other": "a rule acts on your own labels only, archive and trash are the rule actions for moving a message"
+  },
+  {
     "id": "mail.error.bad_rule_name",
     "description": "Text of mail.error.bad_rule_name",
     "other": "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores"

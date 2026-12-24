@@ -126,8 +126,8 @@ func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) 
 		return contracts.OperationOutput{}, err
 	}
 	for _, token := range actions {
-		if missing := missingLabel(token, labels); missing != "" {
-			return contracts.OperationOutput{}, ErrUnknownLabel
+		if refusal := checkRuleAction(token, labels); refusal != nil {
+			return contracts.OperationOutput{}, refusal
 		}
 	}
 	rule := storedRule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
@@ -179,7 +179,7 @@ func ruleRemove(_ context.Context, mailbox *account, call contracts.OperationCal
 		if index < 0 {
 			return ErrRuleNotFound
 		}
-		return lib.saveRules(slices.Delete(stored, index, index+1))
+		return errors.Join(lib.saveRules(slices.Delete(stored, index, index+1)), lib.forgetRule(name))
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -208,6 +208,10 @@ func namedRule(mailbox *account, call contracts.OperationCall) (storedRule, erro
 	if err != nil {
 		return storedRule{}, err
 	}
+	return ruleNamed(mailbox, name)
+}
+
+func ruleNamed(mailbox *account, name string) (storedRule, error) {
 	lib, err := openLibrary(mailbox.root)
 	if err != nil {
 		return storedRule{}, err
@@ -269,8 +273,24 @@ func ruleActionsOf(call contracts.OperationCall) ([]string, error) {
 		return nil, ErrNoRuleAction
 	case len(actions) > maxRuleActions:
 		return nil, ErrTooManyRuleActions
+	case destinationCount(actions) > 1:
+		return nil, ErrBadRuleAction
 	}
 	return actions, nil
+}
+
+func destinationCount(actions []string) int {
+	count := 0
+	for _, token := range actions {
+		if moveAction(token) {
+			count++
+		}
+	}
+	return count
+}
+
+func moveAction(token string) bool {
+	return token == folderArchive || token == folderTrash
 }
 
 func ruleConditionsOf(call contracts.OperationCall) (map[string]string, error) {
@@ -312,19 +332,42 @@ func fixedAction(token string) (change, bool) {
 	return change{}, false
 }
 
+func checkRuleAction(token string, labels []Label) error {
+	if _, fixed := fixedAction(token); fixed {
+		return nil
+	}
+	_, name, _ := strings.Cut(token, ruleSeparator)
+	label, found := ruleLabelOf(labels, name)
+	switch {
+	case !found:
+		return ErrUnknownLabel
+	case label.Type != labelTypeUser:
+		return ErrRuleSystemLabel
+	}
+	return nil
+}
+
 func actionChange(token string, labels []Label) change {
 	if action, fixed := fixedAction(token); fixed {
 		return action
 	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
-	labelID, found := labelIDOf(labels, name)
-	if !found {
+	label, found := ruleLabelOf(labels, name)
+	if !found || label.Type != labelTypeUser {
 		return change{}
 	}
 	if kind == ruleUnlabel {
-		return change{remove: []string{labelID}}
+		return change{remove: []string{label.ID}}
 	}
-	return change{add: []string{labelID}}
+	return change{add: []string{label.ID}}
+}
+
+func ruleLabelOf(labels []Label, wanted string) (Label, bool) {
+	index := slices.IndexFunc(labels, func(label Label) bool { return label.ID == wanted || label.Name == wanted })
+	if index < 0 {
+		return Label{}, false
+	}
+	return labels[index], true
 }
 
 func missingLabel(token string, labels []Label) string {
@@ -332,15 +375,26 @@ func missingLabel(token string, labels []Label) string {
 		return ""
 	}
 	_, name, _ := strings.Cut(token, ruleSeparator)
-	if _, found := labelIDOf(labels, name); found {
+	if _, found := ruleLabelOf(labels, name); found {
 		return ""
 	}
 	return name
 }
 
-func (r storedRule) edit(labels []Label) change {
+func (r storedRule) destination() string {
+	index := slices.IndexFunc(r.Actions, moveAction)
+	if index < 0 {
+		return ""
+	}
+	return r.Actions[index]
+}
+
+func (r storedRule) edit(labels []Label, moves bool) change {
 	var total change
 	for _, token := range r.Actions {
+		if !moves && moveAction(token) {
+			continue
+		}
 		total = total.with(actionChange(token, labels))
 	}
 	return total

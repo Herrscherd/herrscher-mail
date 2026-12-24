@@ -274,18 +274,22 @@ func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	}
 	oldest := l.list()
 	slices.Reverse(oldest)
+	var latestEvicted time.Time
 	for index := range oldest {
 		if len(l.entries) <= limit {
-			return nil
+			break
 		}
 		if oldest[index].Starred || hasWaiting(waiting, oldest[index].ID) {
 			continue
 		}
 		if err := l.remove(oldest[index].ID); err != nil {
-			return err
+			return errors.Join(err, l.raiseHorizon(latestEvicted))
+		}
+		if oldest[index].Date.After(latestEvicted) {
+			latestEvicted = oldest[index].Date
 		}
 	}
-	return nil
+	return l.raiseHorizon(latestEvicted)
 }
 
 func hasWaiting(waiting map[string]time.Time, identifier string) bool {
