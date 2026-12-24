@@ -126,7 +126,7 @@ func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) 
 		return contracts.OperationOutput{}, err
 	}
 	for _, token := range actions {
-		if _, missing := actionChange(token, labels); missing != "" {
+		if missing := missingLabel(token, labels); missing != "" {
 			return contracts.OperationOutput{}, ErrUnknownLabel
 		}
 	}
@@ -312,26 +312,36 @@ func fixedAction(token string) (change, bool) {
 	return change{}, false
 }
 
-func actionChange(token string, labels []Label) (edit change, missingName string) {
+func actionChange(token string, labels []Label) change {
 	if action, fixed := fixedAction(token); fixed {
-		return action, ""
+		return action
 	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
 	labelID, found := labelIDOf(labels, name)
 	if !found {
-		return change{}, name
+		return change{}
 	}
 	if kind == ruleUnlabel {
-		return change{remove: []string{labelID}}, ""
+		return change{remove: []string{labelID}}
 	}
-	return change{add: []string{labelID}}, ""
+	return change{add: []string{labelID}}
+}
+
+func missingLabel(token string, labels []Label) string {
+	if _, fixed := fixedAction(token); fixed {
+		return ""
+	}
+	_, name, _ := strings.Cut(token, ruleSeparator)
+	if _, found := labelIDOf(labels, name); found {
+		return ""
+	}
+	return name
 }
 
 func (r storedRule) edit(labels []Label) change {
 	var total change
 	for _, token := range r.Actions {
-		next, _ := actionChange(token, labels)
-		total = total.with(next)
+		total = total.with(actionChange(token, labels))
 	}
 	return total
 }
@@ -339,7 +349,7 @@ func (r storedRule) edit(labels []Label) change {
 func (r storedRule) view(labels []Label) ruleView {
 	var missing []string
 	for _, token := range r.Actions {
-		if _, name := actionChange(token, labels); name != "" {
+		if name := missingLabel(token, labels); name != "" {
 			missing = append(missing, name)
 		}
 	}
