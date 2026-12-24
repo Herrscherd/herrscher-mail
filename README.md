@@ -7,7 +7,11 @@ the approval of each write, the journal and the local files.
 
 ## Synchronisation
 
-A pass of the Gmail connector runs five phases in order, each with its own
+The host calls the connector's sync every 5 seconds. Each call first sends the
+queued messages that are due (see Sending below), then runs a Gmail pass only
+when the last one is at least 5 minutes old, so a departure never waits for
+the mailbox and the mailbox is not read more often than before. A pass of the
+Gmail connector runs five phases in order, each with its own
 position saved on disk, all within one budget of 500 Gmail requests:
 
 1. **History.** `users.history.list` is followed from the saved history
@@ -142,8 +146,9 @@ are described in the next section.
 
 ## Drafts
 
-Drafts are local. They are written to the store, never sent and never synced
-with Gmail. A draft lives in `drafts/<id>.json` and its attachments in
+Drafts are local. They are written to the store and are never synced with
+Gmail; a draft leaves the store only through `mail send` or `mail schedule`
+(see Sending below). A draft lives in `drafts/<id>.json` and its attachments in
 `drafts/<id>.files/`, outside the messages, so sync, eviction and the index
 rebuild never read or remove them. Forget removes them with the instance.
 
@@ -214,6 +219,67 @@ read and check and cannot be written, but it can still be discarded. A draft
 that cannot be read is never replaced or downloaded again: the operations on it
 return an error and its file stays as it is, except `mail discard`, which
 removes it.
+
+## Sending
+
+`mail send` and `mail schedule` are the only operations that send mail. Both
+queue a draft, and the departure is made through the Gmail API
+(`users.messages.send`, with the message as base64url RFC 822 in `raw`). A
+departure needs an access token: without one, the message stays queued and the
+sync reports the error. The API documentation is at
+https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
+and the message format at https://www.rfc-editor.org/rfc/rfc5322.
+
+- `mail send --id <draft> [--accept <codes>]` queues the draft. Before queuing,
+  the draft's check alerts are read; every alert must be listed in `--accept`,
+  as comma-separated codes such as `external_recipient,empty_subject`. Otherwise
+  the send is refused and the error names the codes only, never the addresses,
+  the subject or the body. An unknown code is refused.
+- The queued message leaves 10 seconds later. `mail cancel --id <draft>` brings
+  it back to the drafts during those 10 seconds, and the draft is then
+  unchanged.
+- `mail schedule --id <draft> --until <instant>` queues the draft for an RFC
+  3339 instant in the future. It can be cancelled until that instant. A message
+  whose instant passed while the daemon was stopped leaves if it is less than
+  one hour late; otherwise it returns to the drafts and an operator notice says
+  so, and nothing is sent.
+- `mail cancel` after the message has started to leave is refused with an
+  error. `mail outbox` lists the queued, sending and uncertain messages with their
+  identifiers, states and instants. A message whose draft names an excluded
+  domain shows its identifier and state only.
+- A queued draft is no longer a draft: `mail discard` is refused until the
+  message is cancelled, and a second `mail send` is refused as already queued.
+  Attachments stay in the draft's files until the message has left.
+
+The message carries From, To, Cc, Reply-To, Subject (RFC 2047 when it is not
+ASCII), Date, a Message-ID and the reply headers. Its body is UTF-8 text in
+quoted-printable, or a `multipart/mixed` with base64 attachments. Cc is written
+as a header. Bcc is written as a header only in the copy sent to Gmail, because
+the send method takes its recipients from the To, Cc and Bcc headers of the
+message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
+The sending guide (https://developers.google.com/workspace/gmail/api/guides/sending)
+requires RFC 2822 MIME in base64url. Google does not document whether the
+delivered copy keeps its Bcc header; this is not verified here. Header values are checked for CR
+and LF before the message is built.
+
+A message is sent once. The request is made a single time and never retried.
+A refusal (HTTP 400, 401, 403 or 429) returns the message to the drafts with an
+operator notice. A failure before the request is written (the connection was
+never made) puts the message back in the queue. Any other failure, such as a
+5xx answer, a lost connection after the request was written, or an answer that
+cannot be read, leaves the message `uncertain`: it is never sent again, the
+operator is warned through the host notice until the notice is acknowledged,
+and the sent folder must be checked by hand. The access token and the message
+content never appear in an error, a notice or a log.
+
+A message whose draft names a domain excluded by the `exclude` setting is
+blocked when it is about to leave, even if the exclusion was added after it was
+queued; a blocked message stays in the outbox until it is cancelled.
+
+The connector sends through the JSON request only and refuses a raw message
+above 5 MiB before any request is sent, a limit taken from third-party guides:
+Google's pages do not state it. The media upload endpoint, which the reference
+lists for larger messages, is not implemented.
 
 ## Local search
 
