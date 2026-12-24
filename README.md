@@ -153,12 +153,12 @@ There is no word index: each search reads the message files, newest first, on
 at most 8 readers, and stops soon after its limit is reached.
 
 The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since` and
-`until`. `folder` defaults to `all`, unlike `ls`, which defaults to
-`inbox`. `since` is included and `until` is excluded. A date is RFC 3339 or a
-day read as midnight UTC, so a plain date is taken in UTC. The
-`limit` option takes 1 to 200 and defaults to 50. Results are newest first, each with an excerpt around
-its first match in the body or the subject, and the output says when the results
-were cut.
+`until`. `folder` defaults to `all`, unlike `ls`, which defaults to `inbox`.
+`since` is included and `until` is excluded. A date is RFC 3339 or a day read
+as midnight UTC, so a plain date is taken in UTC. The `limit` option takes 1 to
+200 and defaults to 50. Results are newest first, each with an excerpt around
+its first match in the body or the subject, and the output says when the
+results were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
 as if they were not stored. A stored message that is missing or malformed is
