@@ -126,6 +126,11 @@ the local update, releases included. A write asked while a release is in flight
 waits for it, then applies to the state it left, so the last decision wins. A
 write that gives up waiting is reported as unsent.
 
+One loss remains possible: Gmail applied the snooze, the local write that
+confirms it fails (a full disk), and a check read before the snooze had already
+dropped the date. The call then answers an error, and the message stays archived
+without a date.
+
 Writes and remote-derived changes share a lock per mailbox, held only while the
 local files are written and never across a network call. A remote answer read
 before a local write does not overwrite that write: the message is verified

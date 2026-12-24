@@ -61,6 +61,9 @@ func (g *mailboxGuard) writeRemote(ctx context.Context, write func() error) erro
 		return errors.Join(contracts.ErrConnectorUnsent, ctx.Err())
 	}
 	defer func() { <-g.writer }()
+	if err := ctx.Err(); err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
 	return write()
 }
 
