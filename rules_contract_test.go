@@ -230,8 +230,8 @@ func TestRuleCarriedWhenTheStoredCopyIsIllegibleKeepsNoReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(refetched.RulesSeen, []string{"shop"}) {
-		t.Errorf("refetched message seen %v, want the existing rule marked seen", refetched.RulesSeen)
+	if !refetched.RulesClosed {
+		t.Error("an illegible copy refetched is not closed: a rule would replay on a message the operator changed")
 	}
 }
 
@@ -260,15 +260,15 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(refetched.RulesSeen, []string{"shop"}) {
-		t.Errorf("an evicted message refetched seen %v, want the rule marked seen: it must not replay", refetched.RulesSeen)
+	if !refetched.RulesClosed {
+		t.Error("an evicted message refetched is not closed: it must not replay")
 	}
 	fresh, err := carryRules(Message{ID: "later", Subject: "Colis", Date: ruleFuture()}, lib)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fresh.RulesSeen) != 0 {
-		t.Errorf("a message dated after the eviction seen %v, want no mark", fresh.RulesSeen)
+	if fresh.RulesClosed {
+		t.Error("a message dated after the eviction is closed, the rules must apply to it")
 	}
 }
 

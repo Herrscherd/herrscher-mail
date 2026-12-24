@@ -60,11 +60,28 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *
 
 func (s *gmailSync) run(ctx context.Context) error {
 	s.client.budget = &requestBudget{left: requestsPerPass}
-	err := s.pass(ctx)
-	if errors.Is(err, errBudgetSpent) {
-		err = nil
-	}
+	err := withoutBudgetSpent(s.pass(ctx))
 	return errors.Join(err, s.save())
+}
+
+func withoutBudgetSpent(err error) error {
+	if err == nil {
+		return nil
+	}
+	joined, isJoined := err.(interface{ Unwrap() []error })
+	if !isJoined {
+		if errors.Is(err, errBudgetSpent) {
+			return nil
+		}
+		return err
+	}
+	var kept []error
+	for _, child := range joined.Unwrap() {
+		if remaining := withoutBudgetSpent(child); remaining != nil {
+			kept = append(kept, remaining)
+		}
+	}
+	return errors.Join(kept...)
 }
 
 func (s *gmailSync) pass(ctx context.Context) error {

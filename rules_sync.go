@@ -29,6 +29,9 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 	if err != nil || len(stored) == 0 {
 		return err
 	}
+	if _, err := s.library.horizon(); err != nil {
+		return err
+	}
 	labels, err := s.library.labels()
 	if err != nil {
 		return err
@@ -70,7 +73,7 @@ func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdic
 }
 
 func unseenRules(stored []storedRule, entry Message) []storedRule {
-	if !arrived(entry) {
+	if entry.RulesClosed || !arrived(entry) {
 		return nil
 	}
 	var pending []storedRule
@@ -251,41 +254,28 @@ func withoutName(names []string, name string) []string {
 func carryRules(message Message, lib *library) (Message, error) {
 	previous, err := lib.get(message.ID)
 	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
-		return settledRules(message, lib)
+		message.RulesClosed = true
+		return message, nil
 	}
 	if errors.Is(err, ErrNoMessage) {
-		return settledBeforeHorizon(message, lib)
+		message.RulesClosed = behindHorizon(message, lib)
+		return message, nil
 	}
 	if err != nil {
 		return Message{}, err
 	}
 	message.RulesSeen = previous.RulesSeen
 	message.RulesMatched = previous.RulesMatched
+	message.RulesClosed = previous.RulesClosed
 	return message, nil
 }
 
-func settledBeforeHorizon(message Message, lib *library) (Message, error) {
+func behindHorizon(message Message, lib *library) bool {
 	horizon, err := lib.horizon()
 	if err != nil {
-		return Message{}, err
+		return true
 	}
-	if horizon.IsZero() || message.Date.After(horizon) {
-		return message, nil
-	}
-	return settledRules(message, lib)
-}
-
-func settledRules(message Message, lib *library) (Message, error) {
-	stored, err := lib.rules()
-	if err != nil {
-		return Message{}, err
-	}
-	names := make([]string, 0, len(stored))
-	for index := range stored {
-		names = append(names, stored[index].Name)
-	}
-	message.RulesSeen = names
-	return message, nil
+	return !horizon.IsZero() && !message.Date.After(horizon)
 }
 
 func (l *library) horizon() (time.Time, error) {

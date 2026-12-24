@@ -292,23 +292,61 @@ a long list. A message that names more than 500 domains, or a domain longer than
 253 bytes, has an incomplete record: it is treated as excluded as soon as the
 instance excludes any domain.
 
-## Règles
+## Rules
 
-Une règle se lit ainsi : si un message reçu correspond à la recherche, alors le daemon applique ses actions. Une règle se crée avec `rule-set`, se liste avec `rules`, se teste avec `rule-test` et se supprime avec `rule-remove`. Une condition est une recherche Gmail (même syntaxe que `search`) ; une règle sans condition est refusée avec `ErrEmptySearch`.
+A rule has a name, conditions and actions. When a newly arrived message matches
+the conditions, the daemon applies the actions. The conditions use the same
+local search as `search` (`query`, `from`, `to`, `unread`, `attachment`,
+`folder`, `since`, `until`): they match the messages stored on this machine,
+not a Gmail query. A rule without conditions is refused with `ErrEmptySearch`.
 
-Les actions sont séparées par des virgules : `star`, `unstar`, `read`, `unread`, `archive`, `trash`, `label:<nom>`, `unlabel:<nom>`. Une règle n'agit que sur vos libellés utilisateur. Les libellés système (`INBOX`, `SPAM`, `TRASH`, `STARRED`, etc.) sont refusés à la création et à l'application, avec `ErrRuleSystemLabel` ; `archive` et `trash` sont les actions qui déplacent un message. Un nom de libellé qui contient une virgule est refusé, car la virgule sépare les actions.
+The operations are `rule-set`, `rules`, `rule-test` and `rule-remove`, and
+`ls` takes a `group` option that lists the messages a rule touched. This call
+creates a rule that stars the messages about a parcel:
 
-Les règles s'appliquent dans l'ordre de leur création, et une règle reste à sa place quand on la modifie. Une règle s'applique une seule fois par message : le message porte la liste des règles déjà vues, et une règle ajoutée plus tard ne rejoue pas sur les messages déjà traités. Un message dont la copie locale devient illisible est considéré comme déjà vu par les règles existantes : il n'est pas rejoué.
+    rule-set name=shop query=Colis actions=star
 
-Seuls les messages reçus sont évalués. Un brouillon, un message envoyé qui n'est pas dans la boîte de réception, un spam et une corbeille ne déclenchent aucune règle. Un message envoyé à soi-même et présent dans `INBOX` est reçu. La date retenue pour la règle est la date d'arrivée Gmail (`internalDate`), pas la date d'en-tête.
+Actions are comma-separated: `star`, `unstar`, `read`, `unread`, `archive`,
+`trash`, `label:<name>` and `unlabel:<name>`. A rule acts only on your own
+labels. System labels such as `INBOX`, `SPAM` or `TRASH` are refused with
+`ErrRuleSystemLabel`, both when the rule is set and when it applies. `archive`
+and `trash` are the actions that move a message. A label whose name contains a
+comma is refused, because the comma separates the actions.
 
-Quand deux règles demandent un déplacement différent (`archive` et `trash`), le premier déplacement dans l'ordre gagne ; l'autre déplacement est ignoré, mais les autres actions de la seconde règle sont conservées. Le même message reçoit donc un seul destinataire de déplacement.
+Rules apply in the order they were created, and editing a rule keeps its place.
+A rule applies once to each message. A message only triggers rules when it has
+arrived: drafts, sent mail outside the inbox, spam and trash are never matched.
+The date compared with a rule's creation is the arrival date (`internalDate`),
+not the header date, so a rule never applies to mail that arrived before it.
 
-Une règle dont un libellé a été supprimé ne fait rien pour les messages concernés, et cette action n'est pas rejouée. Les exclusions s'appliquent avant les règles : un message exclu n'est ni évalué, ni montré par `rule-test`. `ls --group <règle>` d'une règle inconnue renvoie `ErrRuleNotFound`. Supprimer une règle retire sa marque des messages, de sorte qu'une règle nouvelle du même nom ne hérite de rien.
+When two rules ask for different moves, the first move in order wins and the
+other move is dropped; the other actions of both rules are kept. A message
+therefore gets one destination at most.
 
-Les échecs sont isolés : un message ou un lot refusé par Gmail n'arrête pas les autres, et ses erreurs sont jointes au résultat du passage. Le passage s'arrête seulement sur un limite de débit (429), une interdiction (403), une erreur serveur, un budget d'API épuisé, une connexion expirée ou un contexte annulé ; le message reste alors en attente pour le passage suivant. Les règles s'appliquent juste après l'historique, avant la liste et la vérification. Le rythme est celui de la synchronisation (`SyncEvery`, 5 minutes) : aucun espacement supplémentaire n'est ajouté.
+If a label is deleted, the actions that use it are skipped for the messages
+concerned and are not replayed later. Excluded messages are neither matched
+nor shown by `rule-test`. Removing a rule removes its marks from the messages,
+so a new rule with the same name inherits nothing.
 
-Pour borner le stockage local, un message évincé fait avancer un horizon persistant (`rules_horizon.json`) : un message plus ancien que l'horizon qui revient après éviction est considéré comme déjà vu par toutes les règles. Une règle appliquée à un message importé plus ancien que l'horizon est donc perdue. Un fichier d'horizon illisible fait échouer la récupération du message concerné.
+Rules run right after the history step of each sync pass, before the listing
+and verification steps. A message or a batch that Gmail refuses does not stop
+the others; the errors are joined into the result of the pass. The pass stops
+early only on a rate limit (429), a forbidden answer (403), a server error, an
+exhausted request budget, an expired sign-in or a cancelled context. The
+affected messages stay pending for the next pass. There is no extra spacing:
+rules follow the sync cadence (`SyncEvery`, 5 minutes).
+
+Local storage is bounded. When messages are evicted, a horizon is kept in
+`rules_horizon.json`, the latest date of the evicted messages. A message dated
+at or before the horizon that comes back later is treated as already handled:
+no rule applies to it. The trade-off is that a rule would not apply to an old
+message imported after the horizon has moved past it.
+
+Two local files are never allowed to stop mail. A corrupt `rules.json` is
+reported by the sync and no rule applies, but messages still arrive. A corrupt
+horizon closes the arriving messages (no rule applies to them) and is reported
+while the mailbox has rules. A message whose stored copy is unreadable is
+fetched again and treated as handled, so no rule replays on it.
 
 ## Errors
 
