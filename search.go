@@ -37,6 +37,7 @@ type optionalValue[T any] struct {
 }
 
 type searchRequest struct {
+	folds      *foldTable
 	folder     string
 	terms      []string
 	from       string
@@ -127,7 +128,7 @@ func valueOf(call contracts.OperationCall, name string) string {
 }
 
 func parseSearch(call contracts.OperationCall) (searchRequest, error) {
-	request := searchRequest{folder: valueOf(call, paramFolder)}
+	request := searchRequest{folder: valueOf(call, paramFolder), folds: newFoldTable()}
 	if request.folder == "" {
 		request.folder = folderAll
 	}
@@ -152,7 +153,7 @@ func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 }
 
 func (r *searchRequest) parseQuery(call contracts.OperationCall) error {
-	terms, err := queryTerms(valueOf(call, paramQuery))
+	terms, err := r.queryTerms(valueOf(call, paramQuery))
 	if err != nil {
 		return err
 	}
@@ -162,10 +163,10 @@ func (r *searchRequest) parseQuery(call contracts.OperationCall) error {
 
 func (r *searchRequest) parseFilters(call contracts.OperationCall) error {
 	var err error
-	if r.from, err = addressFilter(call, paramFrom); err != nil {
+	if r.from, err = r.addressFilter(call, paramFrom); err != nil {
 		return err
 	}
-	if r.to, err = addressFilter(call, paramTo); err != nil {
+	if r.to, err = r.addressFilter(call, paramTo); err != nil {
 		return err
 	}
 	if r.unread, err = optionalFlag(call, paramUnread); err != nil {
@@ -193,7 +194,7 @@ func (r *searchRequest) narrowed() bool {
 	return len(r.terms) > 0 || r.from != "" || r.to != "" || r.unread.set || r.attachment.set || r.since.set || r.until.set
 }
 
-func queryTerms(raw string) ([]string, error) {
+func (r *searchRequest) queryTerms(raw string) ([]string, error) {
 	if len(raw) > maxQueryBytes {
 		return nil, badParamError{name: paramQuery}
 	}
@@ -203,7 +204,7 @@ func queryTerms(raw string) ([]string, error) {
 	}
 	var terms []string
 	for _, word := range words {
-		if folded := foldText(word); folded != "" {
+		if folded := r.folds.text(word); folded != "" {
 			terms = append(terms, folded)
 		}
 	}
@@ -238,12 +239,12 @@ func splitQuery(raw string) ([]string, bool) {
 	return words, !quoted
 }
 
-func addressFilter(call contracts.OperationCall, name string) (string, error) {
+func (r *searchRequest) addressFilter(call contracts.OperationCall, name string) (string, error) {
 	raw := strings.TrimSpace(valueOf(call, name))
 	if len(raw) > maxQueryBytes {
 		return "", badParamError{name: name}
 	}
-	return foldText(raw), nil
+	return r.folds.text(raw), nil
 }
 
 func optionalFlag(call contracts.OperationCall, name string) (optionalValue[bool], error) {
@@ -343,17 +344,17 @@ func (r *searchRequest) flagged(message Message) bool {
 }
 
 func (r *searchRequest) correspondents(message Message) bool {
-	if r.from != "" && !strings.Contains(foldText(message.From+" "+message.Sender), r.from) {
+	if r.from != "" && !strings.Contains(r.folds.text(message.From+" "+message.Sender), r.from) {
 		return false
 	}
-	return r.to == "" || strings.Contains(foldText(message.To+" "+message.Cc+" "+message.Bcc), r.to)
+	return r.to == "" || strings.Contains(r.folds.text(message.To+" "+message.Cc+" "+message.Bcc), r.to)
 }
 
 func (r *searchRequest) wordsIn(message Message) bool {
 	if len(r.terms) == 0 {
 		return true
 	}
-	corpus := corpusOf(message)
+	corpus := r.corpusOf(message)
 	for _, term := range r.terms {
 		if !strings.Contains(corpus, term) {
 			return false
@@ -362,18 +363,18 @@ func (r *searchRequest) wordsIn(message Message) bool {
 	return true
 }
 
-func corpusOf(message Message) string {
+func (r *searchRequest) corpusOf(message Message) string {
 	parts := append([]string{message.Subject}, message.addresses()...)
 	parts = append(parts, message.Body)
 	for _, attachment := range message.Attachments {
 		parts = append(parts, attachment.Name)
 	}
-	return foldText(strings.Join(parts, corpusSeparator))
+	return r.folds.text(strings.Join(parts, corpusSeparator))
 }
 
 func (r *searchRequest) excerpt(message Message) string {
 	for _, field := range []string{message.Body, message.Subject} {
-		if start, found := firstMatch(field, r.terms); found {
+		if start, found := r.folds.firstMatch(field, r.terms); found {
 			return excerptAround(field, start)
 		}
 	}

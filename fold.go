@@ -18,10 +18,10 @@ const (
 	excerptElision = "..."
 )
 
-var latinFolds = latinTable()
+type foldTable [latinLimit]string
 
-func latinTable() *[latinLimit]string {
-	table := new([latinLimit]string)
+func newFoldTable() *foldTable {
+	table := new(foldTable)
 	for index := range latinLimit {
 		table[index] = foldRuneSlow(rune(index))
 	}
@@ -40,17 +40,17 @@ func foldRuneSlow(character rune) string {
 	return folded
 }
 
-func foldRune(character rune) string {
+func (t *foldTable) runeFold(character rune) string {
 	if character < latinLimit {
-		return latinFolds[character]
+		return t[character]
 	}
 	return foldRuneSlow(character)
 }
 
-func foldText(text string) string {
-	folded := make([]byte, 0, len(text))
+func (t *foldTable) text(raw string) string {
+	folded := make([]byte, 0, len(raw))
 	inSpace := false
-	for _, character := range text {
+	for _, character := range raw {
 		if unicode.IsSpace(character) {
 			if !inSpace {
 				folded = append(folded, ' ')
@@ -59,12 +59,12 @@ func foldText(text string) string {
 			continue
 		}
 		inSpace = false
-		folded = append(folded, foldRune(character)...)
+		folded = append(folded, t.runeFold(character)...)
 	}
 	return string(folded)
 }
 
-func foldedPrefix(text, term string) bool {
+func (t *foldTable) prefixAt(text, term string) bool {
 	rest := term
 	inSpace := false
 	for _, character := range text {
@@ -79,7 +79,7 @@ func foldedPrefix(text, term string) bool {
 			inSpace = true
 		} else {
 			inSpace = false
-			folded = foldRune(character)
+			folded = t.runeFold(character)
 		}
 		if !strings.HasPrefix(rest, folded) {
 			return false
@@ -89,10 +89,10 @@ func foldedPrefix(text, term string) bool {
 	return rest == ""
 }
 
-func firstMatch(text string, terms []string) (int, bool) {
+func (t *foldTable) firstMatch(text string, terms []string) (int, bool) {
 	for start := range text {
 		for _, term := range terms {
-			if foldedPrefix(text[start:], term) {
+			if t.prefixAt(text[start:], term) {
 				return start, true
 			}
 		}
