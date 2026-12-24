@@ -40,28 +40,22 @@ func dateOf(t *testing.T, config contracts.ConnectorConfig, id string) (time.Tim
 
 func TestADueReminderComesBackWhateverTheLocalCopySays(t *testing.T) {
 	cases := []struct {
-		name   string
-		id     string
-		change func(t *testing.T, config *contracts.ConnectorConfig)
+		name     string
+		id       string
+		excluded string
+		unstored bool
 	}{
-		{name: "the local copy still says inbox", id: "0a1", change: func(*testing.T, *contracts.ConnectorConfig) {}},
-		{name: "the domain was excluded since", id: "0d4", change: func(_ *testing.T, config *contracts.ConnectorConfig) {
-			config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "mail.example"}}
-		}},
-		{name: "the message is no longer stored", id: "0d4", change: func(t *testing.T, config *contracts.ConnectorConfig) {
-			lib, err := openLibrary(instanceRoot(*config))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := lib.discard("0d4"); err != nil {
-				t.Fatal(err)
-			}
-		}},
+		{name: "the local copy still says inbox", id: "0a1", excluded: "bank.example"},
+		{name: "the domain was excluded since", id: "0d4", excluded: "mail.example"},
+		{name: "the message is no longer stored", id: "0d4", excluded: "bank.example", unstored: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, _, connector, config := writeMailbox(t)
-			tc.change(t, &config)
+			config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: tc.excluded}}
+			if tc.unstored {
+				discardStored(t, config, tc.id)
+			}
 			setDate(t, config, tc.id, time.Now().Add(-time.Minute))
 			before := modifyCount(fake)
 			if err := syncOnce(connector, config, fake); err != nil {
@@ -70,13 +64,29 @@ func TestADueReminderComesBackWhateverTheLocalCopySays(t *testing.T) {
 			if got := modifyCount(fake) - before; got != 1 {
 				t.Errorf("%d releases sent, want 1", got)
 			}
-			if !slices.Contains(fake.labelsOf(tc.id), gmailInbox) {
-				t.Errorf("labels of %s = %v, want INBOX", tc.id, fake.labelsOf(tc.id))
-			}
-			if _, found := dateOf(t, config, tc.id); found {
-				t.Error("the date is kept after the release")
-			}
+			assertReleased(t, fake, config, tc.id)
 		})
+	}
+}
+
+func discardStored(t *testing.T, config contracts.ConnectorConfig, id string) {
+	t.Helper()
+	lib, err := openLibrary(instanceRoot(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.discard(id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertReleased(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, id string) {
+	t.Helper()
+	if !slices.Contains(fake.labelsOf(id), gmailInbox) {
+		t.Errorf("labels of %s = %v, want INBOX", id, fake.labelsOf(id))
+	}
+	if _, found := dateOf(t, config, id); found {
+		t.Error("the date is kept after the release")
 	}
 }
 
@@ -119,7 +129,6 @@ func TestAReminderOfATrashedMessageIsDropped(t *testing.T) {
 type heldAnswer struct {
 	inner   http.Handler
 	suffix  string
-	before  func()
 	reached chan struct{}
 	resume  chan struct{}
 	once    sync.Once
