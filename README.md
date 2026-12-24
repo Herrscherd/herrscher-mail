@@ -185,8 +185,8 @@ rebuild never read or remove them. Forget removes them with the instance.
   - a linked repository on github.com, gitlab.com or codeberg.org that is
     private, missing or could not be checked.
 
-Repository links are read from the subject and the unquoted body when they use
-`https`; a plain `http` link is never requested. A trailing `.`, `.git` or
+Repository links are read from the subject and the unquoted body, over `https`
+or plain `http`; both are probed over `https` only, on the bare host. A trailing `.`, `.git` or
 `/tree/...` is removed. On GitLab, nested groups are kept
 and the `/-/` route is cut. On GitHub and Codeberg the first two path segments
 are the repository; reserved GitHub pages such as `settings` or `orgs` are not

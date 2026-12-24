@@ -131,6 +131,9 @@ func TestAnAnnouncedAttachmentWithoutOneIsWarnedOutsideQuotes(t *testing.T) {
 		{"announcement after the signature", "Merci.\n--\nVoir la pièce jointe", nil, false},
 		{"signature with trailing blank", "Merci.\n-- \nVoir la pièce jointe", nil, false},
 		{"word inside another word", "Nous agissons conjointement.", nil, false},
+		{"feminine announcement attachée", "Je vous envoie la facture attachée.", nil, true},
+		{"plural announcement attachés", "Les documents attachés sont à relire.", nil, true},
+		{"plural announcement attachées", "Voir les fichiers attachées.", nil, true},
 		{"announcement with a file", "Ci-joint le devis.", []draftAttachment{{Name: "devis.pdf", Size: 3}}, false},
 		{"no announcement", "Bonjour, à demain.", nil, false},
 	}
@@ -264,16 +267,71 @@ func TestTheRepositoryProbesRunInParallelUnderOneDeadline(t *testing.T) {
 	}
 }
 
-func TestAnUnknownHostOrPlainHttpLinkIsNeverProbed(t *testing.T) {
+func TestAnUnknownHostIsNeverProbed(t *testing.T) {
 	probe := forgeProbe{client: &http.Client{Transport: failingTransport{t: t}}}
 	draft := Draft{
 		To:      "alice@example.test",
-		Subject: "https://example.test/owner/repo http://github.com/owner/repo",
+		Subject: "https://example.test/owner/repo",
 		Body:    "> https://github.com/owner/quoted",
 	}
 	if alerts := draftAlerts(t.Context(), probe, draft, testOwn); len(alerts) != 0 {
 		t.Errorf("alerts = %+v, want none", alerts)
 	}
+}
+
+func TestAPlainHttpLinkIsProbedOnlyOverHttps(t *testing.T) {
+	fake := fakeForge(t, map[string]forgeRoute{"/owner/repo": {status: http.StatusOK}})
+	logged := &requestLog{base: fake.client.Transport}
+	draft := Draft{
+		To:      "alice@example.test",
+		Subject: "voir http://github.com/owner/repo",
+	}
+	if alerts := draftAlerts(t.Context(), forgeProbe{client: &http.Client{Transport: logged}}, draft, testOwn); len(alerts) != 0 {
+		t.Errorf("alerts = %+v, want none for a public repository", alerts)
+	}
+	if !slices.Equal(logged.urls, []string{"https://github.com/owner/repo"}) {
+		t.Errorf("requested urls = %q, want one https request to the bare host", logged.urls)
+	}
+}
+
+func TestAReservedGithubOwnerIsNotProbedWhateverItsCase(t *testing.T) {
+	probe := forgeProbe{client: &http.Client{Transport: failingTransport{t: t}}}
+	draft := Draft{
+		To:      "alice@example.test",
+		Subject: "https://github.com/Settings/x https://github.com/SETTINGS/y",
+	}
+	if alerts := draftAlerts(t.Context(), probe, draft, testOwn); len(alerts) != 0 {
+		t.Errorf("alerts = %+v, want none", alerts)
+	}
+}
+
+func TestRepositoryLinksDifferingOnlyByCaseAreProbedOnce(t *testing.T) {
+	fake := fakeForge(t, make(map[string]forgeRoute))
+	draft := Draft{
+		To:      "alice@example.test",
+		Subject: "https://github.com/Owner/Repo",
+		Body:    "et https://github.com/owner/repo",
+	}
+	alerts := draftAlerts(t.Context(), forgeProbe{client: fake.client}, draft, testOwn)
+	if len(alerts) != 1 {
+		t.Errorf("alerts = %+v, want one private repository alert", alerts)
+	}
+	if got := fake.requests(); len(got) != 1 {
+		t.Errorf("requests = %q, want one probe", got)
+	}
+}
+
+type requestLog struct {
+	base http.RoundTripper
+	mu   sync.Mutex
+	urls []string
+}
+
+func (r *requestLog) RoundTrip(request *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.urls = append(r.urls, request.URL.Scheme+"://"+request.URL.Host+request.URL.Path)
+	r.mu.Unlock()
+	return r.base.RoundTrip(request)
 }
 
 func TestRepositoryLinksAreCappedAtFive(t *testing.T) {

@@ -34,13 +34,13 @@ const (
 func attachmentAnnouncements() []string {
 	return []string{
 		"pièce jointe", "pièces jointes", "ci-joint", "ci-jointe", "joint", "jointe", "joints", "jointes",
-		"en pj", "attaché", "attached", "attachment", "attachments", "enclosed",
+		"en pj", "attaché", "attachée", "attachés", "attachées", "attached", "attachment", "attachments", "enclosed",
 	}
 }
 
 const ownerAndName = 2
 
-var repositoryLink = regexp.MustCompile(`(?i)https://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)((?:/[A-Za-z0-9_.-]+)+)`)
+var repositoryLink = regexp.MustCompile(`(?i)https?://(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)((?:/[A-Za-z0-9_.-]+)+)`)
 
 func reservedOwners() []string {
 	return []string{"settings", "orgs", "features", "marketplace", "topics", "sponsors", "notifications", "login", "explore", "-"}
@@ -196,12 +196,16 @@ func linkedRepositories(draft Draft) []forgeRepo {
 	for _, text := range []string{draft.Subject, unquotedLines(draft.Body)} {
 		for _, match := range repositoryLink.FindAllStringSubmatch(text, -1) {
 			repo, ok := forgeRepoAt(strings.ToLower(match[1]), match[2])
-			if ok && !slices.Contains(found, repo) {
+			if ok && !slices.ContainsFunc(found, func(known forgeRepo) bool { return sameRepository(known, repo) }) {
 				found = append(found, repo)
 			}
 		}
 	}
 	return found
+}
+
+func sameRepository(known, repo forgeRepo) bool {
+	return known.Host == repo.Host && strings.EqualFold(known.Owner, repo.Owner) && strings.EqualFold(known.Name, repo.Name)
 }
 
 func forgeRepoAt(host, path string) (forgeRepo, bool) {
@@ -222,7 +226,7 @@ func forgeRepoAt(host, path string) (forgeRepo, bool) {
 			return forgeRepo{}, false
 		}
 	}
-	if slices.Contains(reservedOwners(), segments[0]) {
+	if slices.ContainsFunc(reservedOwners(), func(owner string) bool { return strings.EqualFold(owner, segments[0]) }) {
 		return forgeRepo{}, false
 	}
 	last := len(segments) - 1

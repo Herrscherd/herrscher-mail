@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/mail"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,6 +113,11 @@ func seededMailbox(t *testing.T, excluded ...string) (*contracts.ConnectorInstan
 	t.Helper()
 	fake := newFakeGmail()
 	fake.add(gmailMessage("m1", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen()))
+	return mailboxWith(t, fake, excluded...)
+}
+
+func mailboxWith(t *testing.T, fake *fakeGmail, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+	t.Helper()
 	var connector *contracts.Connector
 	var config contracts.ConnectorConfig
 	if len(excluded) > 0 {
@@ -363,6 +369,24 @@ func TestAReplyFillsTheRecipientsSubjectAndThread(t *testing.T) {
 	}
 	if edited.To != "bob@partner.test" || edited.ReplyTo != "m1" {
 		t.Errorf("edited reply = To %q, reply to %q", edited.To, edited.ReplyTo)
+	}
+}
+
+func TestAReplyKeepsOnlyValidReferenceIdentifiers(t *testing.T) {
+	fake := newFakeGmail()
+	message := gmailMessage("m2", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen())
+	message.Payload.Headers = append(message.Payload.Headers,
+		header{Name: headerMessageID, Value: "bad id"},
+		header{Name: headerReferences, Value: "<a@x><b@x> broken <c@x"},
+	)
+	fake.add(message)
+	instance, _, config, _ := mailboxWith(t, fake)
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m2"})
+	if reply.InReplyTo != "" {
+		t.Errorf("in reply to = %q, want none for a message id that is not an identifier", reply.InReplyTo)
+	}
+	if reply.References != "<a@x> <b@x>" {
+		t.Errorf("references = %q, want only the valid identifiers", reply.References)
 	}
 }
 
@@ -660,5 +684,136 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("an attachment over the cap left files behind: %v", entries)
+	}
+}
+
+func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	draft := createDraft(t, instance, config, map[string]string{paramReply: "m1"})
+	if _, err := attachTo(t, instance, config, draft.ID, "notes.txt", strings.NewReader("notes")); err != nil {
+		t.Fatal(err)
+	}
+	root := instanceRoot(config)
+	failing := draftStore(root)
+	failing.removeTree = func(string) error { return errors.New("attachments are locked") }
+	if err := failing.discardDraft(draft.ID); err == nil {
+		t.Fatal("discard succeeded although the attachments could not be removed")
+	}
+	if _, err := draftStore(root).loadDraft(draft.ID); err != nil {
+		t.Fatalf("draft after a failed discard = %v, want it kept", err)
+	}
+	if err := draftStore(root).discardDraft(draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draftStore(root).loadDraft(draft.ID); !errors.Is(err, ErrNoDraft) {
+		t.Errorf("draft after the retry = %v, want ErrNoDraft", err)
+	}
+}
+
+func TestAttachingToAnUnknownDraftCreatesNoFilesDirectory(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	unknown, err := newDraftID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := attachTo(t, instance, config, unknown, "notes.txt", strings.NewReader("notes")); !errors.Is(err, ErrNoDraft) {
+		t.Fatalf("attach = %v, want ErrNoDraft", err)
+	}
+	if _, err := os.Stat(filepath.Join(instanceRoot(config), draftFilesDir(unknown))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("files directory for an unknown draft: stat = %v, want it absent", err)
+	}
+}
+
+func TestADraftDiscardedDuringTheCopyLeavesNoFilesDirectory(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	root := instanceRoot(config)
+	reader := &gatedReader{started: make(chan struct{}), release: make(chan struct{}), data: strings.NewReader("notes")}
+	result := make(chan error, 1)
+	go func() {
+		_, err := attachTo(t, instance, config, id, "notes.txt", reader)
+		result <- err
+	}()
+	<-reader.started
+	if err := os.Remove(filepath.Join(root, draftFile(id))); err != nil {
+		t.Fatal(err)
+	}
+	close(reader.release)
+	if err := <-result; !errors.Is(err, ErrNoDraft) {
+		t.Fatalf("attach = %v, want ErrNoDraft", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, draftFilesDir(id))); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("files directory after the draft vanished: stat = %v, want it absent", err)
+	}
+}
+
+func TestAStaleCopyIsSweptAndAFreshOneKept(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	dir := filepath.Join(instanceRoot(config), draftFilesDir(id))
+	if err := os.MkdirAll(dir, storeDirMode); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, draftCopyPrefix+"stale")
+	fresh := filepath.Join(dir, draftCopyPrefix+"fresh")
+	for _, path := range []string{stale, fresh} {
+		if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * staleCopyAge)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDraft(t, instance, config, map[string]string{paramID: id, paramRecipients: "bob@partner.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stale copy: stat = %v, want it swept", err)
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Errorf("fresh copy: stat = %v, want it kept", err)
+	}
+}
+
+func TestAnOrphanDirectoryDoesNotBlockWritesAndGoesOnceEmptied(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	id := createDraft(t, instance, config, nil).ID
+	orphan := filepath.Join(instanceRoot(config), draftFilesDir(id), "orphan")
+	if err := os.MkdirAll(orphan, storeDirMode); err != nil {
+		t.Fatal(err)
+	}
+	content := filepath.Join(orphan, "left.bin")
+	if err := os.WriteFile(content, []byte("left"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDraft(t, instance, config, map[string]string{paramID: id, paramRecipients: "bob@partner.test"}); err != nil {
+		t.Fatalf("write with an orphan directory = %v, want it to succeed", err)
+	}
+	if err := os.Remove(content); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeDraft(t, instance, config, map[string]string{paramID: id, paramRecipients: "carol@partner.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("orphan directory after the next write: stat = %v, want it removed", err)
+	}
+}
+
+func TestAnEncodedDisplayNameReplyKeepsOneValidRecipient(t *testing.T) {
+	fake := newFakeGmail()
+	fake.add(gmailMessage("m3", "=?utf-8?q?Dupont=2C_Jean?= <a@b.example>", "Hi", "body", []string{"INBOX"}, syncWhen()))
+	instance, _, config, _ := mailboxWith(t, fake)
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m3"})
+	addresses, err := mail.ParseAddressList(reply.To)
+	if err != nil {
+		t.Fatalf("to = %q: %v", reply.To, err)
+	}
+	if len(addresses) != 1 || addresses[0].Address != "a@b.example" {
+		t.Errorf("to = %q, want the single address a@b.example", reply.To)
+	}
+	if err := reply.validate(); err != nil {
+		t.Errorf("validate = %v", err)
 	}
 }

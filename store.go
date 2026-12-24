@@ -21,13 +21,14 @@ const (
 var errCorrupt = errors.New("a stored file is not readable JSON")
 
 type library struct {
-	root    string
-	entries map[string]Message
-	broken  map[string]bool
+	root       string
+	entries    map[string]Message
+	broken     map[string]bool
+	removeTree func(string) error
 }
 
 func openLibrary(root string) (*library, error) {
-	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool)}
+	lib := &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
 	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
 		return lib, nil
 	} else if err != nil {

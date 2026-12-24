@@ -76,9 +76,7 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 		if err != nil {
 			return err
 		}
-		if sweepErr := store.sweepAttachments(identifier, draft); sweepErr != nil {
-			return sweepErr
-		}
+		store.sweepAttachments(identifier, draft)
 		draft, err = a.applyDraftFields(draft, call)
 		if err != nil {
 			return err
@@ -177,6 +175,22 @@ func (a *account) ownAddress() (string, error) {
 	return state.Address, nil
 }
 
+func replyInReplyTo(message Message) string {
+	inReplyTo := strings.TrimSpace(message.MessageID)
+	if !messageReference.MatchString(inReplyTo) {
+		return ""
+	}
+	return inReplyTo
+}
+
+func replyReferences(message Message) string {
+	chain := identifiersIn(message.References)
+	if inReplyTo := replyInReplyTo(message); inReplyTo != "" {
+		chain = append(chain, inReplyTo)
+	}
+	return strings.Join(chain, " ")
+}
+
 func (a *account) answer(draft *Draft, identifier string, everyone bool, call contracts.OperationCall) error {
 	message, err := a.message(identifier)
 	if err != nil {
@@ -190,8 +204,8 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 		return ErrCopyRecipients
 	}
 	draft.ReplyTo = message.ID
-	draft.InReplyTo = message.MessageID
-	draft.References = strings.TrimSpace(message.References + " " + message.MessageID)
+	draft.InReplyTo = replyInReplyTo(message)
+	draft.References = replyReferences(message)
 	if !toGiven {
 		draft.To = replyRecipient(message)
 	}
@@ -341,6 +355,9 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 		return Draft{}, ErrNoDraft
 	}
 	store := draftStore(a.root)
+	if _, visibleErr := a.visibleDraft(store, identifier); visibleErr != nil {
+		return Draft{}, visibleErr
+	}
 	staged, err := store.stageAttachment(identifier, source)
 	if err != nil {
 		return Draft{}, err
@@ -352,7 +369,7 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 		return placeErr
 	})
 	if err != nil {
-		return Draft{}, errors.Join(err, removeIfPresent(staged.path))
+		return Draft{}, errors.Join(err, removeIfPresent(staged.path), store.removeFilesDirIfEmpty(identifier))
 	}
 	return result, nil
 }
@@ -366,9 +383,7 @@ func (a *account) placeAttachment(store *library, identifier, name, staged strin
 	if !replacing && len(draft.Attachments) >= maxDraftAttachments {
 		return Draft{}, ErrTooManyAttachments
 	}
-	if sweepErr := store.sweepAttachments(identifier, draft); sweepErr != nil {
-		return Draft{}, sweepErr
-	}
+	store.sweepAttachments(identifier, draft)
 	file, err := newDraftID()
 	if err != nil {
 		return Draft{}, err
@@ -405,9 +420,7 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 		if err != nil {
 			return err
 		}
-		if err := store.sweepAttachments(identifier, draft); err != nil {
-			return err
-		}
+		store.sweepAttachments(identifier, draft)
 		if !draft.dropAttachment(name) {
 			return ErrNoAttachment
 		}

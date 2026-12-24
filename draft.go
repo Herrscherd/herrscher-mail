@@ -46,7 +46,18 @@ const (
 	replySubjectPrefix  = "re:"
 )
 
-var messageReference = regexp.MustCompile(`^<[^<>\s\p{Cc}]+>$`)
+const staleCopyAge = time.Hour
+
+const identifierPattern = `<[^<>\s\p{Cc}]+>`
+
+var (
+	messageReference = regexp.MustCompile("^" + identifierPattern + "$")
+	identifierInText = regexp.MustCompile(identifierPattern)
+)
+
+func identifiersIn(text string) []string {
+	return identifierInText.FindAllString(text, -1)
+}
 
 // Draft is a local message being composed, kept until it is discarded.
 type Draft struct {
@@ -124,7 +135,7 @@ func draftFilesDir(identifier string) string {
 }
 
 func draftStore(root string) *library {
-	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool)}
+	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll}
 }
 
 func (l *library) draftIDs() ([]string, error) {
@@ -168,10 +179,10 @@ func (l *library) saveDraft(draft Draft) error {
 }
 
 func (l *library) discardDraft(identifier string) error {
-	if err := l.removeFile(draftFile(identifier)); err != nil {
+	if err := l.removeTree(filepath.Join(l.root, draftFilesDir(identifier))); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(l.root, draftFilesDir(identifier)))
+	return l.removeFile(draftFile(identifier))
 }
 
 type stagedAttachment struct {
@@ -212,23 +223,40 @@ func (l *library) removeAttachment(identifier, file string) error {
 	return l.removeFile(filepath.Join(draftFilesDir(identifier), file))
 }
 
-func (l *library) sweepAttachments(identifier string, draft Draft) error {
+func (l *library) sweepAttachments(identifier string, draft Draft) {
+	dir := filepath.Join(l.root, draftFilesDir(identifier))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if draft.holdsFile(entry.Name()) || isLiveCopy(entry) {
+			continue
+		}
+		if err := removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
+			continue
+		}
+	}
+}
+
+func isLiveCopy(entry os.DirEntry) bool {
+	if !strings.HasPrefix(entry.Name(), draftCopyPrefix) {
+		return false
+	}
+	info, err := entry.Info()
+	return err == nil && time.Since(info.ModTime()) < staleCopyAge
+}
+
+func (l *library) removeFilesDirIfEmpty(identifier string) error {
 	dir := filepath.Join(l.root, draftFilesDir(identifier))
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || len(entries) > 0 {
 		return err
 	}
-	var failures []error
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), draftCopyPrefix) || draft.holdsFile(entry.Name()) {
-			continue
-		}
-		failures = append(failures, removeIfPresent(filepath.Join(dir, entry.Name())))
-	}
-	return errors.Join(failures...)
+	return removeIfPresent(dir)
 }
 
 func removeIfPresent(path string) error {
