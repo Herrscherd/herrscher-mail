@@ -372,8 +372,8 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 		return Draft{}, ErrNoDraft
 	}
 	store := a.draftStore()
-	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
-		return Draft{}, err
+	if returnErr := a.completeReturn(store, a.guards.of(a.root), identifier); returnErr != nil {
+		return Draft{}, returnErr
 	}
 	if _, visibleErr := a.editableDraft(store, identifier); visibleErr != nil {
 		return Draft{}, visibleErr
