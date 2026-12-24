@@ -322,7 +322,7 @@
   {
     "id": "mail.param.search_to",
     "description": "Help of the to parameter of search",
-    "other": "une partie d'une adresse A, Cc ou Cci"
+    "other": "une partie d'une adresse À, Cc ou Cci"
   },
   {
     "id": "mail.param.unread",
@@ -368,5 +368,10 @@
     "id": "mail.error.bad_param",
     "description": "Refusal of a search parameter that is not valid",
     "other": "le paramètre de recherche {{.Name}} n'est pas valide"
+  },
+  {
+    "id": "mail.error.empty_search",
+    "description": "Refusal of a search with neither a word nor a filter",
+    "other": "une recherche a besoin d'un mot ou d'un filtre"
   }
 ]

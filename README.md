@@ -138,16 +138,22 @@ Drafts and sending are still unavailable.
 
 The `search` operation looks through the synced messages on this machine and
 makes no network call. Its words must all appear in the subject, the addresses,
-the body or an attachment name, ignoring case and accents. A quoted expression
-must appear as written. A query holds at most 256 bytes and 8 words, and an
-unclosed quote is refused.
+the body or an attachment name. A word matches anywhere, even inside a longer
+one: `port` finds `rapport`. Case, accents and the combining marks of every
+script are ignored, in quoted expressions too: the quotes keep the words
+together and in order. A query holds at most 256 bytes and 8 words, and an
+unclosed quote is refused, as is a search with neither a word nor a filter.
+
+There is no word index: each search reads the message files, newest first, on
+at most 8 readers, and stops soon after its limit is reached.
 
 The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since`,
 `until` and `limit`. `folder` defaults to `all`, unlike `ls`, which defaults to
 `inbox`. `since` is included and `until` is excluded. A date is RFC 3339 or a
 day read as midnight UTC, so a plain date is taken in UTC. `limit` takes 1 to
 200 and defaults to 50. Results are newest first, each with an excerpt around
-its first match in the body or the subject, and the output says when the results were cut.
+its first match in the body or the subject, and the output says when the results
+were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
 as if they were not stored. A stored message that cannot be read is skipped

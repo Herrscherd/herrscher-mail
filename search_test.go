@@ -118,8 +118,11 @@ func metaOf(t *testing.T, instance *contracts.ConnectorInstance, config contract
 
 func TestSearchRefusesACallWithNoWordAndNoFilter(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	expectBadParam(t, instance, config, make(map[string]string), paramQuery)
-	expectBadParam(t, instance, config, map[string]string{paramQuery: `   ""  `}, paramQuery)
+	for _, values := range []map[string]string{nil, {paramQuery: `   ""  `}, {paramFolder: folderInbox}} {
+		if _, err := runSearch(t, instance, config, values); !errors.Is(err, ErrEmptySearch) {
+			t.Fatalf("search %v: error %v, want ErrEmptySearch", values, err)
+		}
+	}
 }
 
 func TestSearchAndsTheWords(t *testing.T) {
@@ -245,7 +248,7 @@ func TestSearchNeverCountsAnExcludedMessage(t *testing.T) {
 	expectIDs(t, instance, config, map[string]string{paramQuery: "reunion"})
 }
 
-func TestSearchFindsAnExcludedRecipientBeyondTheHeaderCut(t *testing.T) {
+func TestSearchHidesAMessageWhoseExcludedRecipientIsBeyondTheHeaderCut(t *testing.T) {
 	fake := newFakeGmail()
 	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	message := gmailMessage("r1", "Dana <dana@work.example>", "Rapport trimestriel", "Chiffres attendus", []string{"INBOX"}, syncWhen())
@@ -317,17 +320,62 @@ func TestSearchMakesNoNetworkCall(t *testing.T) {
 func TestSearchIgnoresAMessageFileThatCannotBeRead(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
 	path := filepath.Join(config.Dir, config.Instance.String(), messagesDir, "s3.json")
-	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+	intact, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, make([]byte, intact.Size()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	expectIDs(t, instance, config, map[string]string{paramQuery: "budget"}, "s2", "s5")
+	if err = os.Chtimes(path, intact.ModTime(), intact.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	expectIDs(t, instance, config, map[string]string{paramQuery: "budget"}, "s2", "s5")
+}
+
+func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
+	fake := newFakeGmail()
+	connector, config := mailboxConfigExcluding(t, fake, "")
+	root := filepath.Join(config.Dir, config.Instance.String())
+	lib, err := openLibrary(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const stored = 3 * searchWindow
+	for index := range stored {
+		if err = lib.put(Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = lib.flush(); err != nil {
+		t.Fatal(err)
+	}
+	for index := searchWindow; index < stored; index++ {
+		if err = os.Chmod(filepath.Join(root, messagesDir, fmt.Sprintf("m%04d.json", index)), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if closeErr := instance.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	expectIDs(t, instance, config, map[string]string{paramQuery: "budget", paramLimit: "3"}, "m0000", "m0001", "m0002")
+	if _, err = runSearch(t, instance, config, map[string]string{paramQuery: "absent"}); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("a search reading every message: error %v, want the refused read", err)
+	}
 }
 
 func TestSearchCatalogHasEveryVisibleText(t *testing.T) {
 	keys := []string{
 		"mail.op.search", "mail.param.query", "mail.param.search_from", "mail.param.search_to", "mail.param.unread",
 		"mail.param.attachment", "mail.param.search_folder", "mail.param.since", "mail.param.search_until", "mail.param.limit",
-		keyBadParam, keySearchEmpty, keySearchTruncated,
+		keyBadParam, keyEmptySearch, keySearchEmpty, keySearchTruncated,
 	}
 	for _, catalog := range []string{"en", "fr"} {
 		ids := catalogIDs(t, filepath.Join("locales", catalog+".json"))

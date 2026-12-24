@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -26,6 +28,8 @@ const (
 	maxQueryTerms      = 8
 	corpusSeparator    = "\x1f"
 	dateLayout         = "2006-01-02"
+	searchWindow       = 128
+	maxSearchReaders   = 8
 	keyBadParam        = "mail.error.bad_param"
 	keySearchEmpty     = "mail.search.empty"
 	keySearchTruncated = "mail.search.truncated"
@@ -101,14 +105,21 @@ func searchMessages(ctx context.Context, mailbox *account, call contracts.Operat
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	places, err := mailbox.placement()
+	lib, err := openLibrary(mailbox.root)
 	if err != nil {
 		return contracts.OperationOutput{}, err
+	}
+	places, err := lib.layout()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	if places.unreadable != nil {
+		return contracts.OperationOutput{}, places.unreadable
 	}
 	if !places.known(request.folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	matched, err := mailbox.search(ctx, request, places)
+	matched, err := mailbox.search(ctx, lib, request, places)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -148,7 +159,7 @@ func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 	}
 	request.limit = limit
 	if !request.narrowed() {
-		return searchRequest{}, badParamError{name: paramQuery}
+		return searchRequest{}, ErrEmptySearch
 	}
 	return request, nil
 }
@@ -287,34 +298,73 @@ func limitOf(call contracts.OperationCall) (int, error) {
 	return limit, nil
 }
 
-func (a *account) search(ctx context.Context, request searchRequest, places placement) ([]Message, error) {
-	lib, err := openLibrary(a.root)
-	if err != nil {
-		return nil, err
-	}
+type examined struct {
+	message Message
+	matches bool
+	err     error
+}
+
+func (a *account) search(ctx context.Context, lib *library, request searchRequest, places placement) ([]Message, error) {
 	matched := make([]Message, 0, request.limit+1)
-	entries := slices.DeleteFunc(a.exclusions.keep(lib.list()), func(entry Message) bool {
+	candidates := slices.DeleteFunc(lib.list(), func(entry Message) bool {
 		return !places.in(entry, request.folder) || !request.filters(entry)
 	})
-	for index := range entries {
-		if len(matched) > request.limit {
-			break
-		}
+	readers := request.readers()
+	for window := range slices.Chunk(candidates, searchWindow) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		message, err := lib.load(entries[index].ID)
-		if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !a.exclusions.excludesMessage(message) && request.filters(message) && request.wordsIn(message) {
-			matched = append(matched, message)
+		outcomes := a.examineAll(lib, readers, window)
+		for index := range outcomes {
+			if outcomes[index].err != nil {
+				return nil, outcomes[index].err
+			}
+			if outcomes[index].matches {
+				matched = append(matched, outcomes[index].message)
+			}
+			if len(matched) > request.limit {
+				return matched, nil
+			}
 		}
 	}
 	return matched, nil
+}
+
+func (r *searchRequest) readers() []searchRequest {
+	readers := make([]searchRequest, min(runtime.GOMAXPROCS(0), maxSearchReaders))
+	for index := range readers {
+		readers[index] = *r
+		readers[index].folds = r.folds.fork()
+	}
+	return readers
+}
+
+func (a *account) examineAll(lib *library, readers []searchRequest, window []Message) []examined {
+	outcomes := make([]examined, len(window))
+	var group sync.WaitGroup
+	for reader := range readers {
+		group.Go(func() {
+			for index := reader; index < len(window); index += len(readers) {
+				outcomes[index] = a.examine(lib, &readers[reader], window[index].ID)
+			}
+		})
+	}
+	group.Wait()
+	return outcomes
+}
+
+func (a *account) examine(lib *library, request *searchRequest, identifier string) examined {
+	message, err := lib.load(identifier)
+	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) {
+		return examined{}
+	}
+	if err != nil {
+		return examined{err: err}
+	}
+	if a.exclusions.excludesMessage(message) || !request.filters(message) || !request.wordsIn(message) {
+		return examined{}
+	}
+	return examined{message: message, matches: true}
 }
 
 func (r *searchRequest) filters(message Message) bool {
@@ -366,8 +416,8 @@ func (r *searchRequest) corpusOf(message Message) string {
 
 func (r *searchRequest) excerpt(message Message) string {
 	for _, field := range []string{message.Body, message.Subject} {
-		if start, found := r.folds.firstMatch(field, r.terms); found {
-			return excerptAround(field, start)
+		if excerpt := r.folds.excerpt(field, r.terms); excerpt != "" {
+			return excerpt
 		}
 	}
 	return ""

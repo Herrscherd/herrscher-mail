@@ -38,6 +38,7 @@ const (
 	keyTooManyIDs        = "mail.error.too_many_ids"
 	keyUnknownLabel      = "mail.error.unknown_label"
 	keyBadChoice         = "mail.error.bad_choice"
+	keyEmptySearch       = "mail.error.empty_search"
 	keyBadSnoozeDate     = "mail.error.bad_snooze_date"
 	keySnoozeNotFuture   = "mail.error.snooze_not_future"
 	keySnoozesUnreadable = "mail.error.snoozes_unreadable"
@@ -71,6 +72,8 @@ var (
 	ErrUnknownLabel = &messageError{text: "no such label in this mailbox", key: keyUnknownLabel}
 	// ErrBadChoice reports a value outside the choices of its parameter.
 	ErrBadChoice = &messageError{text: "the value is not one of the choices of the parameter", key: keyBadChoice}
+	// ErrEmptySearch reports a search with neither a word nor a filter.
+	ErrEmptySearch = &messageError{text: "a search needs a word or a filter", key: keyEmptySearch}
 	// ErrBadSnoozeDate reports a snooze date that is not an RFC 3339 instant.
 	ErrBadSnoozeDate = &messageError{text: "the snooze date is an RFC 3339 instant, such as 2027-01-15T09:00:00Z", key: keyBadSnoozeDate}
 	// ErrSnoozeNotFuture reports a snooze date that is not after now.

@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"maps"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,16 +20,20 @@ const (
 )
 
 type foldTable struct {
-	latin  [latinLimit]string
+	latin  *[latinLimit]string
 	others map[rune]string
 }
 
 func newFoldTable() *foldTable {
-	table := &foldTable{others: make(map[rune]string)}
+	var latin [latinLimit]string
 	for index := range latinLimit {
-		table.latin[index] = foldRuneSlow(rune(index))
+		latin[index] = foldRuneSlow(rune(index))
 	}
-	return table
+	return &foldTable{latin: &latin, others: make(map[rune]string)}
+}
+
+func (t *foldTable) fork() *foldTable {
+	return &foldTable{latin: t.latin, others: maps.Clone(t.others)}
 }
 
 func newFold() transform.Transformer {
@@ -56,30 +61,20 @@ func (t *foldTable) runeFold(character rune) string {
 }
 
 func (t *foldTable) text(raw string) string {
-	folded := make([]byte, 0, len(raw))
-	inSpace := false
-	for _, character := range raw {
-		if unicode.IsSpace(character) {
-			if !inSpace {
-				folded = append(folded, ' ')
-			}
-			inSpace = true
-			continue
-		}
-		inSpace = false
-		folded = append(folded, t.runeFold(character)...)
-	}
-	return string(folded)
+	return t.fold(norm.NFC.String(raw), false).text
 }
 
-func (t *foldTable) prefixAt(text, term string) bool {
-	rest := term
+type foldedText struct {
+	text    string
+	origins []int
+}
+
+func (t *foldTable) fold(composed string, traced bool) foldedText {
+	folded := make([]byte, 0, len(composed))
+	var origins []int
 	inSpace := false
-	for _, character := range text {
-		if rest == "" {
-			return true
-		}
-		folded := " "
+	for start, character := range composed {
+		piece := " "
 		if unicode.IsSpace(character) {
 			if inSpace {
 				continue
@@ -87,25 +82,31 @@ func (t *foldTable) prefixAt(text, term string) bool {
 			inSpace = true
 		} else {
 			inSpace = false
-			folded = t.runeFold(character)
+			piece = t.runeFold(character)
 		}
-		if !strings.HasPrefix(rest, folded) {
-			return false
-		}
-		rest = rest[len(folded):]
-	}
-	return rest == ""
-}
-
-func (t *foldTable) firstMatch(text string, terms []string) (int, bool) {
-	for start := range text {
-		for _, term := range terms {
-			if t.prefixAt(text[start:], term) {
-				return start, true
+		folded = append(folded, piece...)
+		if traced {
+			for range len(piece) {
+				origins = append(origins, start)
 			}
 		}
 	}
-	return 0, false
+	return foldedText{text: string(folded), origins: origins}
+}
+
+func (t *foldTable) excerpt(raw string, terms []string) string {
+	composed := norm.NFC.String(raw)
+	folded := t.fold(composed, true)
+	first := len(folded.text)
+	for _, term := range terms {
+		if found := strings.Index(folded.text, term); found >= 0 {
+			first = min(first, found)
+		}
+	}
+	if first == len(folded.text) {
+		return ""
+	}
+	return excerptAround(composed, folded.origins[first])
 }
 
 func excerptAround(text string, start int) string {

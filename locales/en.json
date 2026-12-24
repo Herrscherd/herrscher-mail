@@ -368,5 +368,10 @@
     "id": "mail.error.bad_param",
     "description": "Refusal of a search parameter that is not valid",
     "other": "the search parameter {{.Name}} is not valid"
+  },
+  {
+    "id": "mail.error.empty_search",
+    "description": "Refusal of a search with neither a word nor a filter",
+    "other": "a search needs a word or a filter"
   }
 ]

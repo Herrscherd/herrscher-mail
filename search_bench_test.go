@@ -11,14 +11,16 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
+const benchmarkBodyWords = 1450
+
 func benchmarkWords() []string {
 	return strings.Fields("votre facture de mars est prête montant dû euros réunion budget trimestre équipe projet validé avec relecture contrat signé photos voici livraison colis adresse client compte service commande remboursement dossier rapport annuel chiffres attendus")
 }
 
 func benchmarkBody(index int) string {
 	words := benchmarkWords()
-	body := make([]string, 0, 360)
-	for word := range 360 {
+	body := make([]string, 0, benchmarkBodyWords)
+	for word := range benchmarkBodyWords {
 		body = append(body, words[(index*7+word*13)%len(words)])
 	}
 	return strings.Join(body, " ")
@@ -95,5 +97,14 @@ func BenchmarkFoldOfANonLatinBody(b *testing.B) {
 	body := strings.Repeat("Счёт за март готов ", 5000)
 	for range b.N {
 		newFoldTable().text(body)
+	}
+}
+
+func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
+	body := strings.Repeat("a", maxStoredBytes)
+	terms := []string{strings.Repeat("a", maxQueryBytes-1) + "b"}
+	folds := newFoldTable()
+	for range b.N {
+		folds.excerpt(body, terms)
 	}
 }
