@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,66 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 	if sent != 0 {
 		t.Errorf("%d writes reached Gmail while the release was in flight", sent)
 	}
+}
+
+func TestAWriteCancelledBeforeItStartsIsAlwaysUnsent(t *testing.T) {
+	guard := newGuardTable().of("mailbox")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 100 {
+		err := guard.writeRemote(ctx, func() error {
+			t.Fatal("a cancelled write ran")
+			return nil
+		})
+		if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("a cancelled write = %v, want ErrConnectorUnsent and the cancellation", err)
+		}
+	}
+}
+
+func TestAFailedWriteLetsTheNextOneThrough(t *testing.T) {
+	guard := newGuardTable().of("mailbox")
+	if err := guard.writeRemote(context.Background(), func() error { return ErrNoIDs }); !errors.Is(err, ErrNoIDs) {
+		t.Fatalf("the failed write = %v, want its own error", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := guard.writeRemote(ctx, func() error { return nil }); err != nil {
+		t.Fatalf("the write after a failed one = %v, want none", err)
+	}
+}
+
+func TestAConfirmedSnoozeCostsNoRequest(t *testing.T) {
+	fake, instance, connector, config := writeMailbox(t)
+	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0d4", paramUntil: snoozeUntil(time.Hour)})
+	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	before := messageReads(fake, "0d4")
+	for range 3 {
+		if err := syncOnce(connector, config, fake); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if spent := messageReads(fake, "0d4") - before; spent != 0 {
+		t.Errorf("three passes asked Gmail %d times about a confirmed snooze, want none", spent)
+	}
+	assertSnoozed(t, fake, config, "0d4")
+}
+
+func messageReads(f *fakeGmail, id string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	count := 0
+	for _, path := range f.paths {
+		if strings.HasSuffix(path, "/messages/"+id) {
+			count++
+		}
+	}
+	return count
 }
 
 func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
