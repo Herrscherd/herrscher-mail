@@ -85,6 +85,14 @@ func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector
 	fake.add(gmailMessage("a02", "Shop <a@shop.example>", "Nouveau 2", "x", []string{"INBOX"}, syncWhen().Add(2*time.Hour)))
 	fake.remove(ids[1])
 	fake.relabel(ids[3], []string{"INBOX", "STARRED"})
+	fake.relabel(ids[4], []string{"UNREAD"})
+	lib, err := openLibrary(instanceRoot(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.setSnooze(ids[4], syncWhen().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	if expire {
 		fake.vanish(ids[2])
 		fake.expireCursorsBeforeLastChange()

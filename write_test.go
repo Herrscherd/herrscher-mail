@@ -282,3 +282,39 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 		t.Errorf("retry list = %v, want a1 to be verified again", pass.state.Retry)
 	}
 }
+
+func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testing.T) {
+	fake, instance, _, config := writeMailbox(t)
+	raw := rawMessage{ID: "b1", LabelIDs: []string{"INBOX"}, Payload: messagePart{Headers: []header{
+		{Name: "From", Value: "shop@shop.example"},
+		{Name: "To", Value: recipientsEndingWith(100, "x@bank.example")},
+	}}}
+	message := newMessage(raw)
+	if strings.Contains(message.To, "bank.example") {
+		t.Fatal("the stored recipients are not cut, the test proves nothing")
+	}
+	lib, err := openLibrary(instanceRoot(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.put(message); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	calls := map[string]contracts.OperationCall{
+		operationMark:   editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramTo: choiceStarred}),
+		operationSnooze: editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramUntil: until}),
+	}
+	for name, call := range calls {
+		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, ErrNoMessage) {
+			t.Errorf("%s of a message excluded beyond the cut = %v, want ErrNoMessage", name, err)
+		}
+	}
+	if got := modifyCount(fake); got != 0 {
+		t.Errorf("%d remote writes sent for a message the mailbox excludes", got)
+	}
+	edited := withLabels(message, []string{"INBOX", gmailStarred})
+	if !(exclusions{"bank.example"}).excludesMessage(edited) {
+		t.Error("a state change dropped the recipients beyond the cut from the exclusion")
+	}
+}
