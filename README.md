@@ -160,16 +160,16 @@ as midnight UTC, so a plain date is taken in UTC. The `limit` option takes 1 to
 its first match in the body or the subject, and the output says when the
 results were cut.
 
-Excluded messages are never searched, counted or reported: the search answers
-as if they were not stored. A stored message that is missing or malformed is
-skipped without failing the search. A disk error on any other message fails the
-search unless the limit was already passed by newer results, because its answer
-would be incomplete. A message that cannot be read is judged excluded or not
-from its index entry.
+Excluded messages are never searched or counted: the search answers as if they
+were not stored. A stored message that is missing or malformed is skipped
+without failing the search. A message that cannot be read because of a disk
+error is skipped only when its index entry says it is excluded. Otherwise the
+search fails and names the message, because its answer would be incomplete,
+unless the limit was already passed by newer results.
 
-One case is different: when the index must be rebuilt, the store reads every
-message before it can tell which ones are excluded. A disk error on any of them,
-excluded ones included, then fails the operation and names the message.
+When the index must be rebuilt, the store reads every message before it can
+tell which ones are excluded. A disk error on any of them, excluded ones
+included, then fails the operation and names the message.
 
 ## Local storage
 
