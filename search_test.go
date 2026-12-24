@@ -335,39 +335,36 @@ func TestSearchIgnoresAMessageFileThatCannotBeRead(t *testing.T) {
 }
 
 func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
-	fake := newFakeGmail()
-	connector, config := mailboxConfigExcluding(t, fake, "")
-	root := filepath.Join(config.Dir, config.Instance.String())
+	root := t.TempDir()
 	lib, err := openLibrary(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const stored = 3 * searchWindow
 	for index := range stored {
-		if err = lib.put(Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}); err != nil {
+		message := Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}
+		if err = lib.put(message); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err = lib.flush(); err != nil {
-		t.Fatal(err)
 	}
 	for index := searchWindow; index < stored; index++ {
-		if err = os.Chmod(filepath.Join(root, messagesDir, fmt.Sprintf("m%04d.json", index)), 0); err != nil {
+		path := filepath.Join(root, messagesDir, fmt.Sprintf("m%04d.json", index))
+		if err = errors.Join(os.Remove(path), os.Mkdir(path, storeDirMode)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	mailbox := account{root: root}
+	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
+	matched, err := mailbox.search(context.Background(), lib, request, placement{})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a search filled by its first window read further: %v", err)
 	}
-	t.Cleanup(func() {
-		if closeErr := instance.Close(); closeErr != nil {
-			t.Error(closeErr)
-		}
-	})
-	expectIDs(t, instance, config, map[string]string{paramQuery: "budget", paramLimit: "3"}, "m0000", "m0001", "m0002")
-	if _, err = runSearch(t, instance, config, map[string]string{paramQuery: "absent"}); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("a search reading every message: error %v, want the refused read", err)
+	if len(matched) != request.limit+1 || matched[0].ID != "m0000" || matched[3].ID != "m0003" {
+		t.Fatalf("matched %d messages, want the four newest", len(matched))
+	}
+	request.terms = []string{"absent"}
+	if _, err = mailbox.search(context.Background(), lib, request, placement{}); err == nil {
+		t.Fatal("a search reading every message met no unreadable file, the test proves nothing")
 	}
 }
 
