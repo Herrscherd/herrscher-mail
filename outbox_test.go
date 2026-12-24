@@ -424,7 +424,9 @@ func TestAnUnreadableOutboxFileIsLeftIntactAndReported(t *testing.T) {
 	if err := os.WriteFile(path, damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = syncOnce(connector, config, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(raw, damaged) {
 		t.Fatalf("the unreadable record changed: %q, %v", raw, err)
