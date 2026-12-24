@@ -196,8 +196,9 @@ Repository links are read from the subject and the unquoted body, over `https`
 or plain `http`; both are probed over `https` only, on the bare host. A trailing
 `.` or `.git` is removed. On GitLab, nested groups are kept and the route is cut
 at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
-a group and may be reported as missing. On GitHub and Codeberg the first two path segments are the
-repository; reserved GitHub pages such as `settings` or `orgs` are not
+a group and may be reported as private or missing. On GitHub and Codeberg the
+first two path segments are the repository; reserved GitHub pages such as
+`settings` or `orgs` are not
 repositories. Each repository is checked with an anonymous HEAD request, all in
 parallel under one 5 second deadline, and no redirect is followed. At most five
 repositories per draft are probed; the others are reported as unverified without

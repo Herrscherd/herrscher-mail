@@ -756,6 +756,34 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	}
 }
 
+func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	draft := createDraft(t, instance, config, map[string]string{paramReply: "m1"})
+	if _, err := attachTo(t, instance, config, draft.ID, "notes.txt", strings.NewReader("notes")); err != nil {
+		t.Fatal(err)
+	}
+	root := instanceRoot(config)
+	stored := filepath.Join(root, draftFile(draft.ID))
+	stuck := func(path string) *library {
+		store := draftStore(path)
+		store.removeTree = func(files string) error {
+			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), storeDirMode))
+		}
+		return store
+	}
+	mailbox := &account{root: root, guards: newGuardTable()}
+	_, err := discard(stuck)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	if err == nil {
+		t.Fatal("discard succeeded although the draft file could not be removed")
+	}
+	if _, statErr := os.Stat(filepath.Join(root, draftFilesDir(draft.ID))); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("the attachments are still there, the test proves nothing: %v", statErr)
+	}
+	if errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Errorf("discard stopped after the attachments were removed = %v, want no claim that nothing changed", err)
+	}
+}
+
 func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	draft := createDraft(t, instance, config, map[string]string{paramReply: "m1"})
@@ -779,8 +807,10 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	if _, err := draftStore(root).loadDraft(draft.ID); err != nil {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
 	}
-	if _, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: "absent"})); !errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Errorf("discard refused before the removal = %v, want it marked ErrConnectorUnsent", err)
+	for _, identifier := range []string{"absent", "../absent"} {
+		if _, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
+			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
+		}
 	}
 	if err := draftStore(root).discardDraft(draft.ID); err != nil {
 		t.Fatal(err)
