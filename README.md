@@ -132,7 +132,48 @@ before a local write does not overwrite that write: the message is verified
 again by the next pass.
 
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
-Drafts and sending are still unavailable.
+Sending is still unavailable: `mail send` refuses with a localised error. Drafts
+are described in the next section.
+
+## Drafts
+
+Drafts are local. They are written to the store, never sent and never synced
+with Gmail. A draft lives in `drafts/<id>.json` and its attachments in
+`drafts/<id>.files/`, outside the messages, so sync, eviction and the index
+rebuild never read or remove them. Forget removes them with the instance.
+
+- `mail draft` writes a draft in the `drafts` folder. Without `--id` it creates
+  one and returns its identifier. With `--id` it replaces the fields given, and
+  the draft must exist. With `--reply <id>` it fills To (the reply-to address,
+  else the sender), Subject (with a `Re:` prefix), In-Reply-To and References
+  from the message; `--all` also fills Cc with the other recipients. Fields given
+  explicitly win over the reply defaults. Replying to a message under an excluded
+  domain is refused as if the message were absent.
+- `mail drafts` lists the drafts, newest first, and `mail draft-read` reads one.
+- `mail attach` copies a file of the worktree into a draft: 25 MiB at most, 20
+  attachments per draft at most. The name must be a plain file name, without a
+  path, a leading dot or a control character. An invalid name is refused, never
+  rewritten. `mail detach` removes one attachment, `mail discard` removes the
+  draft and all its attachments.
+- `mail check` lists warnings and corrects nothing: no recipient, empty subject,
+  a body that announces an attachment (French or English, outside quoted lines)
+  with none attached, a recipient outside the domain of the sender, and a linked
+  repository on github.com, gitlab.com or codeberg.org that is private or
+  missing. A repository is checked with an anonymous HEAD request, a 5 second
+  timeout and no redirect followed; one that cannot be checked is reported as
+  unverified. At most five repositories per draft are checked.
+
+The mailbox's own address is not stored locally, so the domain of the draft's
+`From` is the sender domain. Without `From`, every recipient counts as external.
+Aliases are not recognised.
+
+Input is refused when an address, subject or file name holds a CR or LF, when
+an address is not valid, when the subject or body exceeds the limits above.
+
+A draft with a sender or recipient under an excluded domain is hidden from every
+read and check and cannot be written, but it can still be discarded. A draft
+that cannot be read is never replaced, removed or downloaded again: the
+operations on it return an error and its file stays as it is.
 
 ## Local storage
 

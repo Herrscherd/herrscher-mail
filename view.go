@@ -37,7 +37,10 @@ type listing struct {
 	Truncated bool `json:"truncated"`
 }
 
-const textValue = "Value"
+const (
+	textValue   = "Value"
+	textMailbox = "Mailbox"
+)
 
 func summarize(message Message, layout placement) summary {
 	return summary{
@@ -97,7 +100,7 @@ func listText(view contracts.TextView) (string, error) {
 		}
 	}
 	if len(items) == 0 {
-		return view.Text("mail.ls.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+		return view.Text("mail.ls.empty", map[string]any{textMailbox: view.Target.String()}), nil
 	}
 	lines := make([]string, 0, len(items)+1)
 	for index := range items {
@@ -162,7 +165,7 @@ func labelsText(view contracts.TextView) (string, error) {
 		return "", err
 	}
 	if len(found) == 0 {
-		return view.Text("mail.labels.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+		return view.Text("mail.labels.empty", map[string]any{textMailbox: view.Target.String()}), nil
 	}
 	lines := make([]string, 0, len(found))
 	for _, item := range found {

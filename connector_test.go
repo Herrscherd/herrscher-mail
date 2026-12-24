@@ -36,7 +36,7 @@ func mustName(t *testing.T, raw string) contracts.ConnectorName {
 }
 
 func testConnector(api string, client *http.Client) *contracts.Connector {
-	return newConnector(client, api, defaultBackoff)
+	return newConnector(client, client, api, defaultBackoff)
 }
 
 func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
@@ -50,16 +50,22 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		effects[spec.Name] = spec.Effect
 	}
 	wantEffects := map[string]contracts.Effect{
-		operationLs:      contracts.EffectRead,
-		operationRead:    contracts.EffectRead,
-		operationLabels:  contracts.EffectRead,
-		operationFolders: contracts.EffectRead,
-		operationMark:    contracts.EffectWrite,
-		operationLabel:   contracts.EffectWrite,
-		operationMove:    contracts.EffectWrite,
-		operationSnooze:  contracts.EffectWrite,
-		operationDraft:   contracts.EffectWrite,
-		operationSend:    contracts.EffectSend,
+		operationLs:        contracts.EffectRead,
+		operationRead:      contracts.EffectRead,
+		operationLabels:    contracts.EffectRead,
+		operationFolders:   contracts.EffectRead,
+		operationMark:      contracts.EffectWrite,
+		operationLabel:     contracts.EffectWrite,
+		operationMove:      contracts.EffectWrite,
+		operationSnooze:    contracts.EffectWrite,
+		operationDraft:     contracts.EffectWrite,
+		operationDrafts:    contracts.EffectRead,
+		operationDraftRead: contracts.EffectRead,
+		operationAttach:    contracts.EffectWrite,
+		operationDetach:    contracts.EffectWrite,
+		operationDiscard:   contracts.EffectWrite,
+		operationCheck:     contracts.EffectRead,
+		operationSend:      contracts.EffectSend,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]
@@ -89,31 +95,34 @@ func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
 	}
 }
 
-func TestDraftAndSendAreRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
+func TestSendIsRefusedWithALocalizedErrorNeverASilentSuccess(t *testing.T) {
 	instance, _, config := builtMailbox(t, newFakeGmail())
 	catalog, err := i18n.NewCatalog(nil, localeRoot{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	output, err := instance.Run(context.Background(), operationSend, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
+	var keyed interface{ MessageKey() string }
+	if !errors.As(err, &keyed) {
+		t.Fatalf("send = %+v, %v, want an error carrying a message key", output, err)
+	}
+	if keyed.MessageKey() != keyUnavailable {
+		t.Errorf("send has message key %q, want %q", keyed.MessageKey(), keyUnavailable)
+	}
+	if !catalog.Has(keyed.MessageKey()) {
+		t.Errorf("the catalog has no message %q", keyed.MessageKey())
+	}
+}
+
+func TestDraftOutsideTheDraftsFolderIsRefused(t *testing.T) {
+	instance, _, config := builtMailbox(t, newFakeGmail())
 	folder, err := contracts.ParseScopedPath("Brouillons")
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := map[string]contracts.OperationCall{
-		operationDraft: {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}},
-		operationSend:  {Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}},
-	}
-	for _, name := range []string{operationDraft, operationSend} {
-		output, err := instance.Run(context.Background(), name, calls[name])
-		var keyed interface{ MessageKey() string }
-		if !errors.As(err, &keyed) {
-			t.Fatalf("%s = %+v, %v, want an error carrying a message key", name, output, err)
-		}
-		if keyed.MessageKey() != keyUnavailable {
-			t.Errorf("%s has message key %q, want %q", name, keyed.MessageKey(), keyUnavailable)
-		}
-		if !catalog.Has(keyed.MessageKey()) {
-			t.Errorf("the catalog has no message %q", keyed.MessageKey())
-		}
+	_, err = instance.Run(context.Background(), operationDraft, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}})
+	var keyed interface{ MessageKey() string }
+	if !errors.As(err, &keyed) || keyed.MessageKey() != keyUnknownFolder {
+		t.Fatalf("draft outside drafts = %v, want message key %q", err, keyUnknownFolder)
 	}
 }

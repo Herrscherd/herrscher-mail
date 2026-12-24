@@ -52,11 +52,12 @@ const (
 
 // Connector declares the mail connector.
 func Connector() *contracts.Connector {
-	return newConnector(defaultClient(), gmailAPI, defaultBackoff)
+	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff)
 }
 
-func newConnector(client *http.Client, api string, backoff time.Duration) *contracts.Connector {
+func newConnector(client, forge *http.Client, api string, backoff time.Duration) *contracts.Connector {
 	guards := newGuardTable()
+	probe := forgeProbe{client: forge}
 	return contracts.NewConnector(
 		Family, kinds(), buildFactory(client, api, backoff, guards),
 		contracts.NewOperation(contracts.OperationSpec{
@@ -111,10 +112,63 @@ func newConnector(client *http.Client, api string, backoff time.Duration) *contr
 			MaxDataBytes: messageDataBytes,
 		}, snooze),
 		contracts.NewOperation(contracts.OperationSpec{
-			Name: operationDraft, Help: "mail.op.draft", Resource: resourceMailbox, Effect: contracts.EffectWrite,
-			Params:       []contracts.OperationParam{mailboxParam(), folderParam()},
+			Name: operationDraft, Help: "mail.op.draft", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue},
+				{Name: paramReply, Help: "mail.param.reply", Role: contracts.ParamValue},
+				{Name: paramAll, Help: "mail.param.all", Role: contracts.ParamValue},
+				{Name: paramFrom, Help: "mail.param.from", Role: contracts.ParamValue},
+				{Name: paramRecipients, Help: "mail.param.recipients", Role: contracts.ParamValue},
+				{Name: paramCc, Help: "mail.param.cc", Role: contracts.ParamValue},
+				{Name: paramBcc, Help: "mail.param.bcc", Role: contracts.ParamValue},
+				{Name: paramSubject, Help: "mail.param.subject", Role: contracts.ParamValue},
+				{Name: paramBody, Help: "mail.param.body", Role: contracts.ParamValue},
+			},
+			MaxDataBytes: listDataBytes,
+		}, draftWrite),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationDrafts, Help: "mail.op.drafts", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, drafts).WithText(draftsText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationDraftRead, Help: "mail.op.draft_read", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: listDataBytes,
+		}, draftRead).WithText(draftText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationAttach, Help: "mail.op.attach", Resource: resourceMailbox, Effect: contracts.EffectWrite,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: contracts.ParamValue, Required: true},
+				{Name: paramFile, Help: "mail.param.file", Role: contracts.ParamLocalSource, Required: true},
+			},
+			MaxBytes: maxAttachmentBytes, MaxDataBytes: listDataBytes,
+		}, attach),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationDetach, Help: "mail.op.detach", Resource: resourceMailbox, Effect: contracts.EffectWrite,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: listDataBytes,
+		}, detach),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationDiscard, Help: "mail.op.discard", Resource: resourceMailbox, Effect: contracts.EffectWrite,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+			},
 			MaxDataBytes: messageDataBytes,
-		}, unavailable),
+		}, discard),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: messageDataBytes,
+		}, check(probe)).WithText(checkText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationSend, Help: "mail.op.send", Resource: resourceMailbox, Effect: contracts.EffectSend,
 			Params:       []contracts.OperationParam{mailboxParam()},

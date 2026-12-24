@@ -14,7 +14,7 @@ func TestTheCatalogHoldsEveryKeyTheConnectorNamesInEveryLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	connector := testConnector("http://unused.invalid", nil)
-	keys := []string{"mail.ls.empty", "mail.ls.truncated", "mail.labels.empty", "mail.read.subject", "mail.read.from", "mail.read.to", "mail.read.date", "mail.read.truncated", "mail.read.attachment", keyUnavailable, keySignInExpired, keyNoMessage, keyBadExclusion, keyTooLarge, keyRemoteStatus, keyNoStateDir, keySearchParticipant, keyUnreachable, keyUnreadableAnswer, keyUnreadableMessage, keyUnknownFolder, keyNotInFolder, keyNoIDs, keyTooManyIDs, keyUnknownLabel, keyBadChoice, keyBadSnoozeDate, keySnoozeNotFuture, keySnoozesUnreadable}
+	keys := []string{"mail.drafts.empty", "mail.draft.attachment", "mail.check.none", "mail.check.no_recipient", "mail.check.empty_subject", "mail.check.attachment_missing", "mail.check.external_recipient", "mail.check.private_repository", "mail.check.unverified_repository", "mail.ls.empty", "mail.ls.truncated", "mail.labels.empty", "mail.read.subject", "mail.read.from", "mail.read.to", "mail.read.date", "mail.read.truncated", "mail.read.attachment", keyUnavailable, keySignInExpired, keyNoMessage, keyBadExclusion, keyTooLarge, keyRemoteStatus, keyNoStateDir, keySearchParticipant, keyUnreachable, keyUnreadableAnswer, keyUnreadableMessage, keyUnknownFolder, keyNotInFolder, keyNoIDs, keyTooManyIDs, keyUnknownLabel, keyBadChoice, keyBadSnoozeDate, keySnoozeNotFuture, keySnoozesUnreadable}
 	for _, spec := range connector.Operations() {
 		keys = append(keys, spec.Help)
 		for _, param := range spec.Params {

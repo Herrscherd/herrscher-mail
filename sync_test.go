@@ -412,7 +412,7 @@ func mailboxConfigExcluding(t *testing.T, fake *fakeGmail, excluded string) (*co
 	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(t, "work"), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},

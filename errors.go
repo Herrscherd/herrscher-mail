@@ -41,6 +41,16 @@ const (
 	keyBadSnoozeDate     = "mail.error.bad_snooze_date"
 	keySnoozeNotFuture   = "mail.error.snooze_not_future"
 	keySnoozesUnreadable = "mail.error.snoozes_unreadable"
+	keyNoDraft           = "mail.error.no_draft"
+	keyUnreadableDraft   = "mail.error.unreadable_draft"
+	keyBadAddress        = "mail.error.bad_address"
+	keyHeaderBreak       = "mail.error.header_break"
+	keyFieldTooLarge     = "mail.error.field_too_large"
+	keyBodyTooLarge      = "mail.error.body_too_large"
+	keyTooManyAttachs    = "mail.error.too_many_attachments"
+	keyBadAttachName     = "mail.error.bad_attachment_name"
+	keyNoAttachment      = "mail.error.no_attachment"
+	keyExcludedAddress   = "mail.error.excluded_address"
 )
 
 var (
@@ -77,6 +87,26 @@ var (
 	ErrSnoozeNotFuture = &messageError{text: "the snooze date is not in the future", key: keySnoozeNotFuture}
 	// ErrSnoozesUnreadable reports a file of waiting messages that cannot be read: it is never replaced by an empty one.
 	ErrSnoozesUnreadable = &messageError{text: "the file of snoozed messages cannot be read: it is kept as it is", key: keySnoozesUnreadable}
+	// ErrNoDraft reports a draft the mailbox does not hold, or holds behind an excluded domain.
+	ErrNoDraft = &messageError{text: "no such draft in this mailbox", key: keyNoDraft}
+	// ErrUnreadableDraft reports a stored draft that cannot be read: it is kept as it is, never replaced nor removed.
+	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
+	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.
+	ErrBadAddress = &messageError{text: "an address of the draft is not a valid mail address", key: keyBadAddress}
+	// ErrHeaderBreak reports a header value holding a line break, which would inject a header.
+	ErrHeaderBreak = &messageError{text: "a line break is not allowed in an address, a subject or a file name", key: keyHeaderBreak}
+	// ErrFieldTooLarge reports a subject longer than the connector keeps.
+	ErrFieldTooLarge = &messageError{text: "the subject of the draft is longer than the connector keeps", key: keyFieldTooLarge}
+	// ErrBodyTooLarge reports a draft body longer than the connector keeps.
+	ErrBodyTooLarge = &messageError{text: "the body of the draft is longer than the connector keeps", key: keyBodyTooLarge}
+	// ErrTooManyAttachments reports a draft that already holds the most attachments it may.
+	ErrTooManyAttachments = &messageError{text: "a draft holds at most 20 attachments", key: keyTooManyAttachs}
+	// ErrBadAttachmentName reports an attachment name that is empty, a path, hidden or holds a control character.
+	ErrBadAttachmentName = &messageError{text: "an attachment name is a plain file name, without a path or a leading dot", key: keyBadAttachName}
+	// ErrNoAttachment reports an attachment the draft does not hold.
+	ErrNoAttachment = &messageError{text: "no such attachment in this draft", key: keyNoAttachment}
+	// ErrExcludedAddress reports a draft whose own addresses fall under an excluded domain: it is refused, as if absent.
+	ErrExcludedAddress = &messageError{text: "an address of the draft is under an excluded domain", key: keyExcludedAddress}
 )
 
 type unreadableStoredMessageError struct {

@@ -32,7 +32,7 @@
   {
     "id": "mail.op.draft",
     "description": "Aide de l'opération mail draft",
-    "other": "rédiger un message dans une boîte (pas encore disponible)"
+    "other": "rédige un brouillon dans une boîte, jamais envoyé : une réponse avec --reply, sinon un brouillon neuf"
   },
   {
     "id": "mail.op.send",
@@ -41,8 +41,8 @@
   },
   {
     "id": "mail.error.unavailable",
-    "description": "Erreur d'une demande de rédaction ou d'envoi, refusée pour l'instant",
-    "other": "pas encore disponible : aucun message n'a été rédigé ni envoyé"
+    "description": "Erreur d'une demande d'envoi, refusée pour l'instant",
+    "other": "pas encore disponible : aucun message n'a été envoyé"
   },
   {
     "id": "mail.param.folder",
@@ -303,5 +303,185 @@
     "id": "mail.error.snoozes_unreadable",
     "description": "Erreur de fichier de messages reportés illisible",
     "other": "le fichier des messages reportés ne peut pas être lu : il est conservé tel quel"
+  },
+  {
+    "id": "mail.op.drafts",
+    "description": "Aide de l'opération mail drafts",
+    "other": "liste les brouillons d'une boîte, sans ceux qui citent un domaine exclu"
+  },
+  {
+    "id": "mail.op.draft_read",
+    "description": "Aide de l'opération mail draft-read",
+    "other": "lit un brouillon d'une boîte"
+  },
+  {
+    "id": "mail.op.attach",
+    "description": "Aide de l'opération mail attach",
+    "other": "copie un fichier de l'arbre de travail dans un brouillon, en pièce jointe"
+  },
+  {
+    "id": "mail.op.detach",
+    "description": "Aide de l'opération mail detach",
+    "other": "retire une pièce jointe d'un brouillon"
+  },
+  {
+    "id": "mail.op.discard",
+    "description": "Aide de l'opération mail discard",
+    "other": "supprime un brouillon et ses pièces jointes, rien n'est envoyé"
+  },
+  {
+    "id": "mail.op.check",
+    "description": "Aide de l'opération mail check",
+    "other": "liste les avertissements sur un brouillon avant envoi, sans rien corriger"
+  },
+  {
+    "id": "mail.param.draft_id",
+    "description": "Aide du paramètre id des opérations de brouillon",
+    "other": "l'identifiant du brouillon, tel que mail drafts le liste"
+  },
+  {
+    "id": "mail.param.reply",
+    "description": "Aide du paramètre reply",
+    "other": "l'identifiant du message auquel le brouillon répond, tel que mail ls le liste"
+  },
+  {
+    "id": "mail.param.all",
+    "description": "Aide du paramètre all",
+    "other": "true pour répondre à tous les destinataires du message"
+  },
+  {
+    "id": "mail.param.from",
+    "description": "Aide du paramètre from",
+    "other": "l'adresse d'expédition du brouillon"
+  },
+  {
+    "id": "mail.param.recipients",
+    "description": "Aide du paramètre to des opérations de brouillon",
+    "other": "les adresses destinataires, séparées par des virgules"
+  },
+  {
+    "id": "mail.param.cc",
+    "description": "Aide du paramètre cc",
+    "other": "les adresses en copie, séparées par des virgules"
+  },
+  {
+    "id": "mail.param.bcc",
+    "description": "Aide du paramètre bcc",
+    "other": "les adresses en copie cachée, séparées par des virgules"
+  },
+  {
+    "id": "mail.param.subject",
+    "description": "Aide du paramètre subject",
+    "other": "le sujet du brouillon"
+  },
+  {
+    "id": "mail.param.body",
+    "description": "Aide du paramètre body",
+    "other": "le texte du brouillon, 256 Kio au plus"
+  },
+  {
+    "id": "mail.param.attachment_name",
+    "description": "Aide du paramètre name des opérations de pièce jointe",
+    "other": "le nom de fichier simple de la pièce jointe"
+  },
+  {
+    "id": "mail.param.file",
+    "description": "Aide du paramètre file",
+    "other": "le fichier de l'arbre de travail à joindre, 25 Mio au plus"
+  },
+  {
+    "id": "mail.drafts.empty",
+    "description": "Texte de mail drafts quand la boîte n'en a aucun",
+    "other": "aucun brouillon dans la boîte {{.Mailbox}}"
+  },
+  {
+    "id": "mail.draft.attachment",
+    "description": "Texte d'une pièce jointe d'un brouillon",
+    "other": "pièce jointe {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.check.none",
+    "description": "Texte de mail check quand aucun avertissement ne s'applique",
+    "other": "aucun avertissement : le brouillon peut être relu"
+  },
+  {
+    "id": "mail.check.no_recipient",
+    "description": "Avertissement de mail check : aucun destinataire",
+    "other": "aucun destinataire : ajoute une adresse dans to, cc ou bcc"
+  },
+  {
+    "id": "mail.check.empty_subject",
+    "description": "Avertissement de mail check : sujet vide",
+    "other": "le sujet est vide"
+  },
+  {
+    "id": "mail.check.attachment_missing",
+    "description": "Avertissement de mail check : le corps annonce une pièce jointe absente",
+    "other": "le corps annonce une pièce jointe, et aucune n'est jointe"
+  },
+  {
+    "id": "mail.check.external_recipient",
+    "description": "Avertissement de mail check : un destinataire hors du domaine de l'expéditeur",
+    "other": "un destinataire est hors du domaine de l'expéditeur"
+  },
+  {
+    "id": "mail.check.private_repository",
+    "description": "Avertissement de mail check : un dépôt lié privé ou introuvable",
+    "other": "le dépôt lié {{.Repo}} est privé ou n'existe pas"
+  },
+  {
+    "id": "mail.check.unverified_repository",
+    "description": "Avertissement de mail check : un dépôt lié non vérifiable",
+    "other": "le dépôt lié {{.Repo}} n'a pas pu être vérifié"
+  },
+  {
+    "id": "mail.error.no_draft",
+    "description": "Erreur d'un brouillon que la boîte ne détient pas",
+    "other": "aucun brouillon de ce nom dans cette boîte"
+  },
+  {
+    "id": "mail.error.unreadable_draft",
+    "description": "Erreur d'un brouillon stocké illisible",
+    "other": "le brouillon stocké ne peut pas être lu : il est conservé tel quel"
+  },
+  {
+    "id": "mail.error.bad_address",
+    "description": "Erreur d'une adresse qui n'est pas une adresse mail",
+    "other": "une adresse du brouillon n'est pas une adresse mail valide"
+  },
+  {
+    "id": "mail.error.header_break",
+    "description": "Erreur d'un saut de ligne dans une adresse, un sujet ou un nom de fichier",
+    "other": "un saut de ligne n'est pas admis dans une adresse, un sujet ou un nom de fichier"
+  },
+  {
+    "id": "mail.error.field_too_large",
+    "description": "Erreur d'un sujet plus long que ce que le connecteur garde",
+    "other": "le sujet du brouillon est plus long que ce que le connecteur garde"
+  },
+  {
+    "id": "mail.error.body_too_large",
+    "description": "Erreur d'un corps plus long que ce que le connecteur garde",
+    "other": "le corps du brouillon est plus long que ce que le connecteur garde"
+  },
+  {
+    "id": "mail.error.too_many_attachments",
+    "description": "Erreur d'un brouillon avec trop de pièces jointes",
+    "other": "un brouillon compte 20 pièces jointes au plus"
+  },
+  {
+    "id": "mail.error.bad_attachment_name",
+    "description": "Erreur d'un nom de pièce jointe qui n'est pas un nom de fichier simple",
+    "other": "un nom de pièce jointe est un nom de fichier simple, sans chemin ni point initial"
+  },
+  {
+    "id": "mail.error.no_attachment",
+    "description": "Erreur d'une pièce jointe que le brouillon ne détient pas",
+    "other": "aucune pièce jointe de ce nom dans ce brouillon"
+  },
+  {
+    "id": "mail.error.excluded_address",
+    "description": "Erreur d'un brouillon qui nomme un domaine exclu",
+    "other": "une adresse du brouillon est sous un domaine exclu"
   }
 ]

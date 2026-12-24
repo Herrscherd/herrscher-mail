@@ -177,7 +177,7 @@ func heldMailbox(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig
 	held := &heldAnswer{inner: fake, suffix: suffix, reached: make(chan struct{}), resume: make(chan struct{})}
 	server := httptest.NewServer(held)
 	t.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
