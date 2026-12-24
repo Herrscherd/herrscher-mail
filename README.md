@@ -167,8 +167,8 @@ rebuild never read or remove them. Forget removes them with the instance.
 - Without `From`, the draft is written from the mailbox's own address. The
   address comes from the Gmail profile saved by the last sync, so a draft
   written before the first sync has no sender.
-- `mail drafts` lists at most 200 drafts, newest first, and says so when the
-  list is cut. A draft whose file cannot be read is named in the listing and
+- `mail drafts` lists at most 200 drafts, newest first, each with all its
+  recipients, hidden ones included, and says so when the list is cut. A draft whose file cannot be read is named in the listing and
   kept as it is. `mail draft-read` reads one.
 - `mail attach` copies a file of the worktree into a draft: 25 MiB at most, 20
   attachments per draft at most. The name must be a plain file name, without a
@@ -177,8 +177,10 @@ rebuild never read or remove them. Forget removes them with the instance.
   internal name; attaching a name already present replaces its content, and the
   old content stays readable until the new one is saved. `mail detach` removes
   the attachment from the draft; its file is removed by the next write of that
-  draft. `mail discard` removes the draft and all its attachments, including an
-  unreadable draft.
+  draft. `mail discard` removes the attachments, then the draft, including an
+  unreadable draft. If it stops halfway, the draft stays and can be discarded
+  again, but some of its attachments may be gone: the error does not claim that
+  nothing changed, unlike the refusals made before the removal.
 - `mail check` lists warnings and corrects nothing:
   - no recipient, empty subject;
   - a body that announces an attachment (French or English, whole words, in
@@ -192,21 +194,22 @@ rebuild never read or remove them. Forget removes them with the instance.
 
 Repository links are read from the subject and the unquoted body, over `https`
 or plain `http`; both are probed over `https` only, on the bare host. A trailing
-`.`, `.git` or `/tree/...` is removed. On GitLab, nested groups are kept and the
-`/-/` route is cut. On GitHub and Codeberg the first two path segments are the
+`.` or `.git` is removed. On GitLab, nested groups are kept and the route is cut
+at `/-/` only: an old link without it, such as `/tree/main`, cannot be told from
+a group and may be reported as missing. On GitHub and Codeberg the first two path segments are the
 repository; reserved GitHub pages such as `settings` or `orgs` are not
 repositories. Each repository is checked with an anonymous HEAD request, all in
 parallel under one 5 second deadline, and no redirect is followed. At most five
 repositories per draft are probed; the others are reported as unverified without
 a request. A 401, 403 or 404 is private; a redirect to a sign-in page on the same
-host is private (GitLab); any other answer, or a failed request, is unverified.
+host is private, whatever the forge; any other answer, or a failed request, is
+unverified. The warning names the repository with its host.
 
 Forge answers are taken from the public documentation, not from a live account.
 GitHub documents a 404 for an unauthenticated request to a private repository.
 The GitLab sign-in redirect comes from reports, not from the official
-documentation. The Codeberg (Forgejo) behaviour is assumed by analogy and not
-verified: its private repositories are reported as private only if they answer
-404, otherwise as unverified.
+documentation. The Codeberg (Forgejo) answers are assumed by analogy and not
+verified.
 
 Input is refused when an address, subject or file name holds a control
 character (including CR and LF), when an address is not valid, when a field

@@ -24,6 +24,7 @@ const (
 	googleExchangeURL = "https://oauth2.googleapis.com/token"
 
 	listDataBytes     = 4 << 20
+	draftListBytes    = 8 << 20
 	messageDataBytes  = 1 << 20
 	paramMailbox      = "mailbox"
 	paramFolder       = "folder"
@@ -134,7 +135,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationDrafts, Help: "mail.op.drafts", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam()},
-			MaxDataBytes: listDataBytes,
+			MaxDataBytes: draftListBytes,
 		}, drafts).WithText(draftsText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationDraftRead, Help: "mail.op.draft_read", Resource: resourceMailbox, Effect: contracts.EffectRead,
@@ -167,7 +168,7 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
-		}, discard),
+		}, discard(draftStore)),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},

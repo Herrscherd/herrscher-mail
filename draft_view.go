@@ -25,7 +25,7 @@ func draftsText(view contracts.TextView) (string, error) {
 	}
 	lines := make([]string, 0, len(items))
 	for _, item := range items {
-		lines = append(lines, item.ID+"  "+item.Updated.UTC().Format(time.RFC3339)+"  "+item.To+"  "+item.Subject+"  "+strconv.Itoa(item.Attachments))
+		lines = append(lines, item.ID+"  "+item.Updated.UTC().Format(time.RFC3339)+"  "+joinAddresses(item.To, item.Cc, item.Bcc)+"  "+item.Subject+"  "+strconv.Itoa(item.Attachments))
 	}
 	if len(listed.Unreadable) > 0 {
 		lines = append(lines, view.Text("mail.drafts.unreadable", map[string]any{paramIDs: strings.Join(listed.Unreadable, ", ")}))

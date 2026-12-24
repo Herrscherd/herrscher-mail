@@ -272,6 +272,30 @@ func TestTheDraftsListingIsCappedAndSaysSo(t *testing.T) {
 	}
 }
 
+func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	store := draftStore(instanceRoot(config))
+	costly := strings.Repeat("<", maxFieldBytes)
+	const address = " <alice@partner.test>"
+	recipient := `"` + costly[:maxFieldBytes-len(address)-2] + `"` + address
+	for index := range ListMessages {
+		draft := Draft{ID: fmt.Sprintf("d%03d", index), To: recipient, Cc: recipient, Bcc: recipient, Subject: costly}
+		if err := draft.validate(); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.saveDraft(draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed, err := runDraftOp(t, instance, config, operationDrafts, nil)
+	if err != nil {
+		t.Fatalf("listing of the largest drafts = %v, want it to fit", err)
+	}
+	if items := decoded[[]draftSummary](t, listed.Data); len(items) != ListMessages {
+		t.Errorf("listed %d drafts, want %d", len(items), ListMessages)
+	}
+}
+
 func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramSubject: "keep"})
@@ -342,6 +366,49 @@ func TestAnExcludedDraftIsHiddenExceptFromDiscard(t *testing.T) {
 	}
 }
 
+func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
+	const visible, excluded = "me@example.test", "alice@partner.test"
+	drafts := map[string]Draft{
+		"From": {From: excluded, To: visible},
+		"To":   {From: visible, To: excluded},
+		"Cc":   {From: visible, To: visible, Cc: excluded},
+		"Bcc":  {From: visible, To: visible, Bcc: excluded},
+	}
+	for field, draft := range drafts {
+		t.Run(field, func(t *testing.T) {
+			if !draft.excludedBy(exclusions{"partner.test"}) {
+				t.Errorf("a draft with an excluded domain in %s only is not excluded", field)
+			}
+			if draft.excludedBy(exclusions{"other.test"}) {
+				t.Error("a draft is excluded by an unrelated domain")
+			}
+		})
+	}
+}
+
+func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
+	_, _, config, _ := seededMailbox(t)
+	store := draftStore(instanceRoot(config))
+	when := syncWhen()
+	for identifier, updated := range map[string]time.Time{"c": when, "a": when, "b": when, "z": when.Add(time.Hour)} {
+		if err := store.saveDraft(Draft{ID: identifier, Updated: updated}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mailbox := &account{root: instanceRoot(config), guards: newGuardTable()}
+	listed, _, err := mailbox.visibleDrafts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for index := range listed {
+		order = append(order, listed[index].ID)
+	}
+	if got := strings.Join(order, " "); got != "z a b c" {
+		t.Errorf("drafts = %q, want the newest first then the identifiers in order", got)
+	}
+}
+
 func TestAReplyToAnExcludedMessageIsRefusedLikeAnAbsentOne(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t, "partner.test")
 	for _, reply := range []string{"m1", "missing"} {
@@ -377,7 +444,7 @@ func TestAReplyKeepsOnlyValidReferenceIdentifiers(t *testing.T) {
 	message := gmailMessage("m2", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen())
 	message.Payload.Headers = append(message.Payload.Headers,
 		header{Name: headerMessageID, Value: "bad id"},
-		header{Name: headerReferences, Value: "<a@x><b@x> broken <c@x"},
+		header{Name: headerReferences, Value: "<a@x><b@x> broken <d\x07@x> <c@x"},
 	)
 	fake.add(message)
 	instance, _, config, _ := mailboxWith(t, fake)
@@ -451,6 +518,8 @@ func TestAReferenceThatIsNotAnIdentifierIsRefused(t *testing.T) {
 		"header injected through the reference": withReferences(base, "<a@b>\r\nBcc: x@evil.test", ""),
 		"reference without brackets":            withReferences(base, "a@b", ""),
 		"blank inside a references item":        withReferences(base, "", "<a b>"),
+		"control character in the reply":        withReferences(base, "<a\x00b@x>", ""),
+		"control character in the references":   withReferences(base, "", "<a@b> <c\x7f@d>"),
 	}
 	for name, draft := range cases {
 		if err := draft.validate(); !errors.Is(err, ErrBadReference) {
@@ -694,13 +763,24 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	failing := draftStore(root)
-	failing.removeTree = func(string) error { return errors.New("attachments are locked") }
-	if err := failing.discardDraft(draft.ID); err == nil {
+	locked := func(path string) *library {
+		store := draftStore(path)
+		store.removeTree = func(string) error { return errors.New("attachments are locked") }
+		return store
+	}
+	mailbox := &account{root: root, guards: newGuardTable()}
+	_, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
+	}
+	if errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Errorf("discard stopped while removing the attachments = %v, want no claim that nothing changed", err)
 	}
 	if _, err := draftStore(root).loadDraft(draft.ID); err != nil {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
+	}
+	if _, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: "absent"})); !errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Errorf("discard refused before the removal = %v, want it marked ErrConnectorUnsent", err)
 	}
 	if err := draftStore(root).discardDraft(draft.ID); err != nil {
 		t.Fatal(err)

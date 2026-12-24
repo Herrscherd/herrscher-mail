@@ -200,9 +200,9 @@ func TestAPrivateOrUnverifiableRepositoryIsWarnedAndPublicOneIsNot(t *testing.T)
 	}
 	got := draftAlerts(t.Context(), forgeProbe{client: fake.client}, draft, testOwn)
 	want := []alert{
-		{Code: alertPrivateRepository, Repo: "owner/private"},
-		{Code: alertUnverifiedRepo, Repo: "owner/broken"},
-		{Code: alertUnverifiedRepo, Repo: "owner/moved"},
+		{Code: alertPrivateRepository, Repo: "github.com/owner/private"},
+		{Code: alertUnverifiedRepo, Repo: "github.com/owner/broken"},
+		{Code: alertUnverifiedRepo, Repo: "github.com/owner/moved"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("alerts = %+v, want %+v", got, want)
@@ -214,15 +214,20 @@ func TestAPrivateOrUnverifiableRepositoryIsWarnedAndPublicOneIsNot(t *testing.T)
 	}
 }
 
-func TestAGitlabProjectRedirectedToSignInIsPrivate(t *testing.T) {
-	fake := fakeForge(t, map[string]forgeRoute{
-		"/owner/private-project": {status: http.StatusFound, location: "https://gitlab.com/users/sign_in"},
-	})
-	draft := Draft{To: "alice@example.test", Subject: "s", Body: "https://gitlab.com/owner/private-project"}
-	got := draftAlerts(t.Context(), forgeProbe{client: fake.client}, draft, testOwn)
-	want := []alert{{Code: alertPrivateRepository, Repo: "owner/private-project"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("alerts = %+v, want %+v", got, want)
+func TestARepositoryRedirectedToTheSignInOfItsForgeIsPrivate(t *testing.T) {
+	for host, signIn := range map[string]string{
+		"gitlab.com":   "https://gitlab.com/users/sign_in",
+		"codeberg.org": "/user/login?redirect_to=%2fowner%2fproject",
+	} {
+		t.Run(host, func(t *testing.T) {
+			fake := fakeForge(t, map[string]forgeRoute{"/owner/project": {status: http.StatusSeeOther, location: signIn}})
+			draft := Draft{To: "alice@example.test", Subject: "s", Body: "https://" + host + "/owner/project"}
+			got := draftAlerts(t.Context(), forgeProbe{client: fake.client}, draft, testOwn)
+			want := []alert{{Code: alertPrivateRepository, Repo: host + "/owner/project"}}
+			if !slices.Equal(got, want) {
+				t.Errorf("alerts = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
@@ -237,7 +242,7 @@ func TestRepositoriesBeyondTheProbeCapAreUnverifiedAndNotRequested(t *testing.T)
 	fake := fakeForge(t, routes)
 	draft := Draft{To: "alice@example.test", Subject: "s", Body: strings.Join(links, " ")}
 	got := draftAlerts(t.Context(), forgeProbe{client: fake.client}, draft, testOwn)
-	want := []alert{{Code: alertUnverifiedRepo, Repo: "owner/repo5"}}
+	want := []alert{{Code: alertUnverifiedRepo, Repo: "github.com/owner/repo5"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("alerts = %+v, want %+v", got, want)
 	}
@@ -368,11 +373,16 @@ func TestLinkSuffixesAndCaseAreCleanedBeforeProbing(t *testing.T) {
 	}
 }
 
-func TestGitlabNestedGroupsAreKeptAndTheDashRouteIsCut(t *testing.T) {
-	repos := linkedRepositories(Draft{Body: "https://gitlab.com/group/sub/project/-/tree/main"})
-	want := []forgeRepo{{Host: "gitlab.com", Owner: "group/sub", Name: "project"}}
-	if !slices.Equal(repos, want) {
-		t.Errorf("repositories = %+v, want %+v", repos, want)
+func TestGitlabNestedGroupsAreKeptAndOnlyTheDashRouteIsCut(t *testing.T) {
+	cases := map[string][]forgeRepo{
+		"https://gitlab.com/group/sub/project/-/tree/main": {{Host: "gitlab.com", Owner: "group/sub", Name: "project"}},
+		"https://gitlab.com/group/sub/tree/tools":          {{Host: "gitlab.com", Owner: "group/sub/tree", Name: "tools"}},
+		"https://gitlab.com/group/-/settings":              nil,
+	}
+	for link, want := range cases {
+		if repos := linkedRepositories(Draft{Body: link}); !slices.Equal(repos, want) {
+			t.Errorf("repositories in %q = %+v, want %+v", link, repos, want)
+		}
 	}
 }
 
