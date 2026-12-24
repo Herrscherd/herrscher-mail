@@ -2,7 +2,7 @@
   {
     "id": "mail.kind.gmail",
     "description": "Aide du type gmail",
-    "other": "Gmail, en lecture seule, connexion par le navigateur"
+    "other": "Gmail, lecture et modification, connexion par le navigateur"
   },
   {
     "id": "mail.setting.client_id",
@@ -46,8 +46,8 @@
   },
   {
     "id": "mail.param.folder",
-    "description": "Aide du paramètre dossier de mail draft",
-    "other": "le dossier où ranger le brouillon, dans la boîte"
+    "description": "Aide du paramètre dossier des écritures mail",
+    "other": "le dossier où se trouve le message"
   },
   {
     "id": "mail.param.mailbox",
@@ -208,5 +208,100 @@
     "id": "mail.error.unreadable_message",
     "description": "Erreur d'un message stocké dont le fichier n'est pas lisible",
     "other": "la copie stockée du message {{.ID}} est illisible : la prochaine synchro la télécharge à nouveau"
+  },
+  {
+    "id": "mail.op.folders",
+    "description": "Aide de l'opération folders",
+    "other": "nombre de messages et de non lus de chaque dossier, domaines exclus non comptés"
+  },
+  {
+    "id": "mail.op.mark",
+    "description": "Aide de l'opération mark",
+    "other": "marquer des messages lus, non lus, suivis ou non suivis"
+  },
+  {
+    "id": "mail.op.label",
+    "description": "Aide de l'opération label",
+    "other": "ajouter ou retirer un libellé existant sur des messages"
+  },
+  {
+    "id": "mail.op.move",
+    "description": "Aide de l'opération move",
+    "other": "déplacer des messages vers la boîte de réception, les archives, la corbeille ou le spam"
+  },
+  {
+    "id": "mail.op.snooze",
+    "description": "Aide de l'opération snooze",
+    "other": "sortir des messages de la boîte de réception jusqu'à une date future, puis les y remettre"
+  },
+  {
+    "id": "mail.param.list_folder",
+    "description": "Aide du paramètre folder de ls",
+    "other": "dossier à lister : inbox (par défaut), starred, snoozed, sent, drafts, archive, trash, spam, all, ou le nom d'un libellé"
+  },
+  {
+    "id": "mail.param.ids",
+    "description": "Aide du paramètre ids",
+    "other": "identifiants de messages, séparés par des virgules, 100 au plus"
+  },
+  {
+    "id": "mail.param.to",
+    "description": "Aide du paramètre to",
+    "other": "la valeur : read, unread, starred ou unstarred pour mark ; inbox, archive, trash ou spam pour move"
+  },
+  {
+    "id": "mail.param.action",
+    "description": "Aide du paramètre action",
+    "other": "add ou remove"
+  },
+  {
+    "id": "mail.param.until",
+    "description": "Aide du paramètre until",
+    "other": "instant RFC 3339 dans le futur, par exemple 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.unknown_folder",
+    "description": "Erreur de dossier inconnu",
+    "other": "dossier inconnu dans cette boîte"
+  },
+  {
+    "id": "mail.error.not_in_folder",
+    "description": "Erreur de message hors du dossier",
+    "other": "le message n'est pas dans le dossier de l'appel"
+  },
+  {
+    "id": "mail.error.no_ids",
+    "description": "Erreur d'écriture sans message",
+    "other": "nommer au moins un identifiant de message"
+  },
+  {
+    "id": "mail.error.too_many_ids",
+    "description": "Erreur d'écriture trop large",
+    "other": "un appel modifie 100 messages au plus"
+  },
+  {
+    "id": "mail.error.unknown_label",
+    "description": "Erreur de libellé inconnu",
+    "other": "libellé inconnu dans cette boîte"
+  },
+  {
+    "id": "mail.error.bad_choice",
+    "description": "Erreur de valeur hors choix",
+    "other": "la valeur ne fait pas partie des choix du paramètre"
+  },
+  {
+    "id": "mail.error.bad_snooze_date",
+    "description": "Erreur de date de report non RFC 3339",
+    "other": "la date de report est un instant RFC 3339, par exemple 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.snooze_not_future",
+    "description": "Erreur de date de report passée",
+    "other": "la date de report n'est pas dans le futur"
+  },
+  {
+    "id": "mail.error.snoozes_unreadable",
+    "description": "Erreur de fichier de messages reportés illisible",
+    "other": "le fichier des messages reportés ne peut pas être lu : il est conservé tel quel"
   }
 ]

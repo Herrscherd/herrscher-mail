@@ -44,6 +44,20 @@ func TestAListingReadsOneLinePerMessageAndMarksTheUnread(t *testing.T) {
 	}
 }
 
+func TestAListingLineShowsTheStatesOfTheMessage(t *testing.T) {
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	text, err := listText(testView(t, []summary{
+		{ID: "0a", From: "a@shop.example", Subject: "Colis", Date: when, Unread: true, States: []string{stateUnread, stateInbox}},
+	}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "* 0a  2026-01-02T03:04:05Z  a@shop.example  Colis  [unread,inbox]"
+	if text != want {
+		t.Fatalf("listing = %q, want %q", text, want)
+	}
+}
+
 func TestAnEmptyListingSaysSoAndACutListingSaysItWasCut(t *testing.T) {
 	empty, err := listText(testView(t, []summary{}, nil))
 	if err != nil || empty != "mail.ls.empty map[Mailbox:work]" {

@@ -50,7 +50,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
 	instance, config := syncedReadMailbox(t)
 	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{
-		Target: config.Instance, Values: map[string]string{paramLabel: "Projets"},
+		Target: config.Instance, Values: map[string]string{paramFolder: folderAll, paramLabel: "Projets"},
 	})
 	if err != nil {
 		t.Fatal(err)

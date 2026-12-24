@@ -2,7 +2,7 @@
   {
     "id": "mail.kind.gmail",
     "description": "Help of the kind gmail",
-    "other": "Gmail, read only, signed in with the browser"
+    "other": "Gmail, read and modify, signed in with the browser"
   },
   {
     "id": "mail.setting.client_id",
@@ -46,8 +46,8 @@
   },
   {
     "id": "mail.param.folder",
-    "description": "Help of the parameter folder of mail draft",
-    "other": "the folder the draft is filed under, inside the mailbox"
+    "description": "Help of the parameter folder of the mail writes",
+    "other": "the folder the message is in"
   },
   {
     "id": "mail.param.mailbox",
@@ -208,5 +208,100 @@
     "id": "mail.error.unreadable_message",
     "description": "Error of a stored message whose file is not readable",
     "other": "the stored copy of message {{.ID}} is unreadable: the next sync fetches it again"
+  },
+  {
+    "id": "mail.op.folders",
+    "description": "Help of the operation folders",
+    "other": "message and unread counts of each folder, excluded domains not counted"
+  },
+  {
+    "id": "mail.op.mark",
+    "description": "Help of the operation mark",
+    "other": "mark messages read, unread, starred or unstarred"
+  },
+  {
+    "id": "mail.op.label",
+    "description": "Help of the operation label",
+    "other": "add or remove an existing label on messages"
+  },
+  {
+    "id": "mail.op.move",
+    "description": "Help of the operation move",
+    "other": "move messages to the inbox, the archive, the trash or the spam"
+  },
+  {
+    "id": "mail.op.snooze",
+    "description": "Help of the operation snooze",
+    "other": "take messages out of the inbox until a future date, then bring them back"
+  },
+  {
+    "id": "mail.param.list_folder",
+    "description": "Help of the parameter folder of ls",
+    "other": "folder to list: inbox (default), starred, snoozed, sent, drafts, archive, trash, spam, all, or a label name"
+  },
+  {
+    "id": "mail.param.ids",
+    "description": "Help of the parameter ids",
+    "other": "message identifiers, comma separated, 100 at most"
+  },
+  {
+    "id": "mail.param.to",
+    "description": "Help of the parameter to",
+    "other": "the value: read, unread, starred or unstarred for mark; inbox, archive, trash or spam for move"
+  },
+  {
+    "id": "mail.param.action",
+    "description": "Help of the parameter action",
+    "other": "add or remove"
+  },
+  {
+    "id": "mail.param.until",
+    "description": "Help of the parameter until",
+    "other": "RFC 3339 instant in the future, such as 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.unknown_folder",
+    "description": "Error for an unknown folder",
+    "other": "no such folder in this mailbox"
+  },
+  {
+    "id": "mail.error.not_in_folder",
+    "description": "Error for a message outside the folder of the call",
+    "other": "the message is not in the folder of the call"
+  },
+  {
+    "id": "mail.error.no_ids",
+    "description": "Error for a write naming no message",
+    "other": "name at least one message identifier"
+  },
+  {
+    "id": "mail.error.too_many_ids",
+    "description": "Error for a write naming too many messages",
+    "other": "one call changes at most 100 messages"
+  },
+  {
+    "id": "mail.error.unknown_label",
+    "description": "Error for an unknown label",
+    "other": "no such label in this mailbox"
+  },
+  {
+    "id": "mail.error.bad_choice",
+    "description": "Error for a value outside the choices",
+    "other": "the value is not one of the choices of the parameter"
+  },
+  {
+    "id": "mail.error.bad_snooze_date",
+    "description": "Error for a snooze date that is not RFC 3339",
+    "other": "the snooze date is an RFC 3339 instant, such as 2027-01-15T09:00:00Z"
+  },
+  {
+    "id": "mail.error.snooze_not_future",
+    "description": "Error for a snooze date in the past",
+    "other": "the snooze date is not in the future"
+  },
+  {
+    "id": "mail.error.snoozes_unreadable",
+    "description": "Error for an unreadable file of snoozed messages",
+    "other": "the file of snoozed messages cannot be read: it is kept as it is"
   }
 ]

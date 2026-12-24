@@ -19,9 +19,10 @@ type account struct {
 	api        string
 	http       *http.Client
 	backoff    time.Duration
+	secrets    contracts.ConnectorSecrets
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -35,7 +36,19 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		api:        api,
 		http:       client,
 		backoff:    backoff,
+		secrets:    secrets,
 	}, nil
+}
+
+func (a *account) accessToken(ctx context.Context) (string, error) {
+	if a.secrets == nil {
+		return "", errors.Join(contracts.ErrConnectorUnsent, ErrSignInExpired)
+	}
+	secret, err := a.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	if err != nil {
+		return "", errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	return secret.Reveal(), nil
 }
 
 func defaultClient() *http.Client {
@@ -80,22 +93,6 @@ func (a *account) labelList() ([]Label, error) {
 	return lib.labels()
 }
 
-func (a *account) labelNames() (map[string]string, error) {
-	lib, err := openLibrary(a.root)
-	if err != nil {
-		return nil, err
-	}
-	labels, err := lib.labels()
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[string]string, len(labels))
-	for _, item := range labels {
-		names[item.ID] = item.Name
-	}
-	return names, nil
-}
-
 func (a *account) sync(ctx context.Context, token string) error {
 	if _, err := os.Stat(a.root); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -115,7 +112,16 @@ func (a *account) sync(ctx context.Context, token string) error {
 	if err != nil {
 		return errors.Join(err, lib.flush())
 	}
+	guard := guardOf(a.root)
+	started := guard.now()
 	passErr := pass.run(ctx)
 	localErr := errors.Join(lib.dropWhere(a.exclusions.excludesMessage), lib.evict(maxStoredMessages))
-	return errors.Join(passErr, localErr, lib.flush())
+	return errors.Join(passErr, localErr, a.closePass(lib, guard.now() != started))
+}
+
+func (a *account) closePass(lib *library, changedByOperator bool) error {
+	if changedByOperator {
+		return lib.dropIndex()
+	}
+	return lib.flush()
 }

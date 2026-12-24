@@ -50,11 +50,16 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		effects[spec.Name] = spec.Effect
 	}
 	wantEffects := map[string]contracts.Effect{
-		operationLs:     contracts.EffectRead,
-		operationRead:   contracts.EffectRead,
-		operationLabels: contracts.EffectRead,
-		operationDraft:  contracts.EffectWrite,
-		operationSend:   contracts.EffectSend,
+		operationLs:      contracts.EffectRead,
+		operationRead:    contracts.EffectRead,
+		operationLabels:  contracts.EffectRead,
+		operationFolders: contracts.EffectRead,
+		operationMark:    contracts.EffectWrite,
+		operationLabel:   contracts.EffectWrite,
+		operationMove:    contracts.EffectWrite,
+		operationSnooze:  contracts.EffectWrite,
+		operationDraft:   contracts.EffectWrite,
+		operationSend:    contracts.EffectSend,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]
@@ -70,7 +75,7 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 	}
 }
 
-func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
+func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
 	kinds := kinds()
 	if len(kinds) != 1 || kinds[0].Name != kindGmail {
 		t.Fatalf("kinds = %+v, want only gmail", kinds)
@@ -79,8 +84,8 @@ func TestTheGmailKindAsksForReadOnlyScopeOnly(t *testing.T) {
 		t.Errorf("client id = %q with setting %q, want no built in value and the setting %s", kinds[0].OAuth.ClientID, kinds[0].OAuth.ClientIDSetting, settingClientID)
 	}
 	scopes := kinds[0].OAuth.Scopes
-	if len(scopes) != 1 || scopes[0] != gmailReadScope {
-		t.Errorf("scopes = %v, want only %s", scopes, gmailReadScope)
+	if len(scopes) != 1 || scopes[0] != gmailModifyScope {
+		t.Errorf("scopes = %v, want only %s", scopes, gmailModifyScope)
 	}
 }
 
