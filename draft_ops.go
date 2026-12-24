@@ -72,12 +72,12 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 	if !validMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
-	if err := a.completeReturn(draftStore(a.root), a.guards.of(a.root), identifier); err != nil {
+	if err := a.completeReturn(a.draftStore(), a.guards.of(a.root), identifier); err != nil {
 		return Draft{}, err
 	}
 	var result Draft
 	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		store := draftStore(a.root)
+		store := a.draftStore()
 		draft, err := a.draftToWrite(store, identifier, given)
 		if err != nil {
 			return err
@@ -176,7 +176,7 @@ func allOption(call contracts.OperationCall) (bool, error) {
 
 func (a *account) ownAddress() (string, error) {
 	var state syncState
-	found, err := draftStore(a.root).readJSON(syncFile, &state)
+	found, err := a.draftStore().readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -304,7 +304,7 @@ func (d *Draft) summary() draftSummary {
 }
 
 func (a *account) visibleDrafts() ([]Draft, []string, error) {
-	store := draftStore(a.root)
+	store := a.draftStore()
 	ids, err := store.draftIDs()
 	if err != nil {
 		return nil, nil, err
@@ -335,7 +335,7 @@ func (a *account) visibleDrafts() ([]Draft, []string, error) {
 
 func draftRead(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	draft, err := mailbox.visibleDraft(draftStore(mailbox.root), identifier)
+	draft, err := mailbox.visibleDraft(mailbox.draftStore(), identifier)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -371,8 +371,8 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 	if !validMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
-	store := draftStore(a.root)
-	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
+	store := a.draftStore()
+	if err = a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
 		return Draft{}, err
 	}
 	if _, visibleErr := a.editableDraft(store, identifier); visibleErr != nil {
@@ -434,7 +434,7 @@ func detach(_ context.Context, mailbox *account, call contracts.OperationCall) (
 
 func (a *account) detachFile(identifier, name string) (Draft, error) {
 	var result Draft
-	store := draftStore(a.root)
+	store := a.draftStore()
 	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {
 		return Draft{}, err
 	}

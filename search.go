@@ -105,7 +105,7 @@ func searchMessages(ctx context.Context, mailbox *account, call contracts.Operat
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := openLibrary(mailbox.root)
+	lib, err := mailbox.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

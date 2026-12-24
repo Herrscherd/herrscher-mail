@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -13,25 +14,53 @@ import (
 
 var errInjected = errors.New("injected failure")
 
-func failWhere(t *testing.T, match func(op, name string) bool) {
-	t.Helper()
-	libraryFault = func(op, name string) error {
-		if match(op, name) {
-			return errInjected
-		}
-		return nil
+type faults struct {
+	match func(op, path string) bool
+}
+
+func (f *faults) fail(match func(op, path string) bool) {
+	f.match = match
+}
+
+func (f *faults) clear() {
+	f.match = nil
+}
+
+func (f *faults) hit(op, path string) error {
+	if f.match != nil && f.match(op, path) {
+		return errInjected
 	}
-	t.Cleanup(func() { libraryFault = nil })
+	return nil
+}
+
+func (f *faults) files() fileOps {
+	return fileOps{
+		rename: func(oldpath, newpath string) error {
+			if err := f.hit("write", newpath); err != nil {
+				return err
+			}
+			return os.Rename(oldpath, newpath)
+		},
+		remove: func(path string) error {
+			if err := f.hit("remove", path); err != nil {
+				return err
+			}
+			return os.Remove(path)
+		},
+	}
+}
+
+func faultyFixture(t *testing.T) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail, *faults) {
+	t.Helper()
+	fault := &faults{}
+	instance, connector, config, fake := mailboxWithFiles(t, newFakeGmail(), fault.files())
+	return instance, connector, config, fake, fault
 }
 
 func onFile(op, name string) func(string, string) bool {
-	return func(gotOp, gotName string) bool {
-		return gotOp == op && gotName == name
+	return func(gotOp, path string) bool {
+		return gotOp == op && strings.HasSuffix(path, name)
 	}
-}
-
-func clearFaults() {
-	libraryFault = nil
 }
 
 func cancelDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string) error {
@@ -61,16 +90,16 @@ func assertNoSend(t *testing.T, fake *fakeGmail) {
 }
 
 func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	failWhere(t, onFile("write", outboxFile(draft.ID)))
+	fault.fail(onFile("write", outboxFile(draft.ID)))
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != outboxQueued {
 		t.Fatalf("state = %s, want queued", state)
 	}
-	clearFaults()
+	fault.clear()
 	if err := cancelDraft(t, instance, config, draft.ID); err != nil {
 		t.Fatalf("second cancel = %v", err)
 	}
@@ -82,9 +111,9 @@ func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
 }
 
 func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	failWhere(t, onFile("write", draftFile(draft.ID)))
+	fault.fail(onFile("write", draftFile(draft.ID)))
 	var pending returnPendingError
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
@@ -95,7 +124,7 @@ func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
 	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
-	clearFaults()
+	fault.clear()
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -107,9 +136,9 @@ func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
 }
 
 func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	failWhere(t, onFile("remove", outboxFile(draft.ID)))
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
@@ -118,7 +147,7 @@ func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
-	clearFaults()
+	fault.clear()
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -129,13 +158,13 @@ func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 }
 
 func TestAnEditAfterAFailedReturnIsKeptAndNeverSent(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	failWhere(t, onFile("write", draftFile(draft.ID)))
+	fault.fail(onFile("write", draftFile(draft.ID)))
 	if err := cancelDraft(t, instance, config, draft.ID); err == nil {
 		t.Fatal("cancel with a failing draft write must report the pending return")
 	}
-	clearFaults()
+	fault.clear()
 	if _, err := runDraftOp(t, instance, config, operationDraft, map[string]string{paramID: draft.ID, paramSubject: "Corrigé"}); err != nil {
 		t.Fatalf("edit after the failed return = %v", err)
 	}
@@ -164,17 +193,17 @@ func TestAQueuedDraftCannotBeEdited(t *testing.T) {
 }
 
 func TestALateReturnWhoseNoticeFailsIsFinishedByTheNextPass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-2*lateAfter))
-	failWhere(t, onFile("write", noticesFile))
+	fault.fail(onFile("write", noticesFile))
 	if err := syncOnce(connector, config, fake); err == nil {
 		t.Fatal("sync with a failing notice write must report it")
 	}
 	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
-	clearFaults()
+	fault.clear()
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -189,15 +218,15 @@ func TestALateReturnWhoseNoticeFailsIsFinishedByTheNextPass(t *testing.T) {
 }
 
 func TestAQueueWhoseRecordWriteFailsIsUnsentAndKeepsTheDraft(t *testing.T) {
-	instance, _, config, _ := outboxFixture(t)
+	instance, _, config, _, fault := faultyFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
-	failWhere(t, onFile("write", outboxFile(draft.ID)))
+	fault.fail(onFile("write", outboxFile(draft.ID)))
 	if err := sendDraft(t, instance, config, draft); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("send = %v, want unsent", err)
 	}
-	clearFaults()
+	fault.clear()
 	assertDraftReadable(t, instance, config, draft.ID)
 	if states := outboxStates(t, instance, config); len(states) != 0 {
 		t.Fatalf("outbox = %v, want empty", states)
@@ -205,15 +234,15 @@ func TestAQueueWhoseRecordWriteFailsIsUnsentAndKeepsTheDraft(t *testing.T) {
 }
 
 func TestAQueueWhoseDraftRemovalFailsRollsBackToUnsent(t *testing.T) {
-	instance, _, config, _ := outboxFixture(t)
+	instance, _, config, _, fault := faultyFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
-	failWhere(t, onFile("remove", draftFile(draft.ID)))
+	fault.fail(onFile("remove", draftFile(draft.ID)))
 	if err := sendDraft(t, instance, config, draft); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("send = %v, want unsent", err)
 	}
-	clearFaults()
+	fault.clear()
 	assertDraftReadable(t, instance, config, draft.ID)
 	if states := outboxStates(t, instance, config); len(states) != 0 {
 		t.Fatalf("outbox = %v, want empty after the rollback", states)
@@ -221,18 +250,18 @@ func TestAQueueWhoseDraftRemovalFailsRollsBackToUnsent(t *testing.T) {
 }
 
 func TestAQueueWhoseRollbackFailsIsNotReportedAsUnsentAndSendsOnce(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
-	failWhere(t, func(op, name string) bool {
-		return (op == "remove" && name == draftFile(draft.ID)) || (op == "remove" && name == outboxFile(draft.ID))
+	fault.fail(func(op, path string) bool {
+		return onFile("remove", draftFile(draft.ID))(op, path) || onFile("remove", outboxFile(draft.ID))(op, path)
 	})
 	err := sendDraft(t, instance, config, draft)
 	if err == nil || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("send = %v, want a failure that is not unsent", err)
 	}
-	clearFaults()
+	fault.clear()
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -244,12 +273,12 @@ func TestAQueueWhoseRollbackFailsIsNotReportedAsUnsentAndSendsOnce(t *testing.T)
 
 func TestResolvingAnUncertainSendAsDraftWhoseWriteFailsReturnsAtTheNextPass(t *testing.T) {
 	uncertain := uncertainDraft(t)
-	failWhere(t, onFile("write", draftFile(uncertain.id)))
+	uncertain.faults.fail(onFile("write", draftFile(uncertain.id)))
 	var pending returnPendingError
 	if err := uncertain.resolve(resolvedDraft); !errors.As(err, &pending) {
 		t.Fatalf("resolve = %v, want a pending return", err)
 	}
-	clearFaults()
+	uncertain.faults.clear()
 	if err := syncOnce(uncertain.connector, uncertain.config, uncertain.fake); err != nil {
 		t.Fatal(err)
 	}
@@ -264,14 +293,14 @@ func TestResolvingAnUncertainSendAsDraftWhoseWriteFailsReturnsAtTheNextPass(t *t
 
 func TestResolvingAnUncertainSendAsSentWhoseRemovalFailsCanBeRetried(t *testing.T) {
 	uncertain := uncertainDraft(t)
-	failWhere(t, onFile("remove", outboxFile(uncertain.id)))
+	uncertain.faults.fail(onFile("remove", outboxFile(uncertain.id)))
 	if err := uncertain.resolve(resolvedSent); err == nil {
 		t.Fatal("resolve with a failing removal must report it")
 	}
 	if state := recordOf(t, uncertain.config, uncertain.id).State; state != outboxUncertain {
 		t.Fatalf("state = %s, want uncertain after the failed resolve", state)
 	}
-	clearFaults()
+	uncertain.faults.clear()
 	if err := uncertain.resolve(resolvedSent); err != nil {
 		t.Fatalf("retry resolve = %v", err)
 	}
@@ -281,25 +310,25 @@ func TestResolvingAnUncertainSendAsSentWhoseRemovalFailsCanBeRetried(t *testing.
 }
 
 func TestAClaimAfterACancelThatLeftTheRecordReturningDoesNotSend(t *testing.T) {
-	instance, _, config, _ := outboxFixture(t)
+	instance, _, config, _, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	base := time.Now().Add(time.Minute)
 	backdate(t, config, draft.ID, base)
 	root := instanceRoot(config)
-	store := draftStore(root)
-	acct := &account{root: root, guards: newGuardTable(0)}
+	acct := &account{root: root, guards: newGuardTable(0), files: fault.files()}
+	store := acct.draftStore()
 	guard := acct.guards.of(root)
 	due, err := acct.dueOutgoing(store, guard, draft.ID, base.Add(time.Second))
 	if err != nil || !due {
 		t.Fatalf("dueOutgoing = %v, %v, want due", due, err)
 	}
-	failWhere(t, onFile("remove", outboxFile(draft.ID)))
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
-	if err := acct.cancelWith(draftStore(root), draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
+	if err = acct.cancelWith(acct.draftStore(), draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
 	}
-	clearFaults()
-	_, claimed, err := acct.claim(draftStore(root), guard, draft.ID, base.Add(time.Second))
+	fault.clear()
+	_, claimed, err := acct.claim(acct.draftStore(), guard, draft.ID, base.Add(time.Second))
 	if err != nil || claimed {
 		t.Fatalf("claim = %v, %v, want no claim on a returning record", claimed, err)
 	}
@@ -395,13 +424,13 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 	_, _, config, _ := outboxFixture(t)
 	root := instanceRoot(config)
 	store := draftStore(root)
-	for i := 0; i < maxListedEntries+1; i++ {
+	for i := range maxListedEntries + 1 {
 		record := outboxRecord{ID: fmt.Sprintf("n%03d", i), State: outboxSent, Updated: time.Now().UTC()}
 		if err := store.saveRecord(record); err != nil {
 			t.Fatal(err)
 		}
 	}
-	acct := &account{root: root, guards: newGuardTable(0)}
+	acct := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	listing, err := acct.outboxEntries()
 	if err != nil {
 		t.Fatal(err)

@@ -127,7 +127,7 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	if !validMessageID(identifier) {
 		return contracts.OperationOutput{}, unsent(ErrNoDraft)
 	}
-	store := draftStore(a.root)
+	store := a.draftStore()
 	guard := a.guards.of(a.root)
 	if err := a.completeReturn(store, guard, identifier); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
@@ -229,7 +229,7 @@ func (a *account) cancelOutgoing(identifier string, now time.Time) error {
 	if !validMessageID(identifier) {
 		return unsent(ErrNoOutgoing)
 	}
-	return a.cancelWith(draftStore(a.root), identifier, now)
+	return a.cancelWith(a.draftStore(), identifier, now)
 }
 
 func (a *account) cancelWith(store *library, identifier string, now time.Time) error {
@@ -261,7 +261,7 @@ func (a *account) resolveOutgoing(identifier, choice string) error {
 	if choice != resolvedSent && choice != resolvedDraft {
 		return ErrBadChoice
 	}
-	return a.resolveWith(draftStore(a.root), identifier, choice)
+	return a.resolveWith(a.draftStore(), identifier, choice)
 }
 
 func (a *account) resolveWith(store *library, identifier, choice string) error {
@@ -299,7 +299,7 @@ func resolveSentRecord(store *library, identifier string) error {
 }
 
 func (a *account) outboxEntries() (outboxListing, error) {
-	store := draftStore(a.root)
+	store := a.draftStore()
 	index, err := store.recordIDs()
 	if err != nil {
 		return outboxListing{}, err

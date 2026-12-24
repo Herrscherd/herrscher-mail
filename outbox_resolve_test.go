@@ -15,13 +15,14 @@ type uncertainSend struct {
 	connector *contracts.Connector
 	config    contracts.ConnectorConfig
 	fake      *fakeGmail
+	faults    *faults
 	id        string
 	resolve   func(string) error
 }
 
 func uncertainDraft(t *testing.T) uncertainSend {
 	t.Helper()
-	instance, connector, config, fake := outboxFixture(t)
+	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
@@ -31,7 +32,7 @@ func uncertainDraft(t *testing.T) uncertainSend {
 	if record := recordOf(t, config, draft.ID); record.State != outboxUncertain {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
-	return uncertainSend{instance: instance, connector: connector, config: config, fake: fake, id: draft.ID, resolve: func(choice string) error {
+	return uncertainSend{instance: instance, connector: connector, config: config, fake: fake, faults: fault, id: draft.ID, resolve: func(choice string) error {
 		_, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: choice})
 		return err
 	}}
