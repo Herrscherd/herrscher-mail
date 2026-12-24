@@ -18,12 +18,15 @@ const (
 	excerptElision = "..."
 )
 
-type foldTable [latinLimit]string
+type foldTable struct {
+	latin  [latinLimit]string
+	others map[rune]string
+}
 
 func newFoldTable() *foldTable {
-	table := new(foldTable)
+	table := &foldTable{others: make(map[rune]string)}
 	for index := range latinLimit {
-		table[index] = foldRuneSlow(rune(index))
+		table.latin[index] = foldRuneSlow(rune(index))
 	}
 	return table
 }
@@ -42,9 +45,14 @@ func foldRuneSlow(character rune) string {
 
 func (t *foldTable) runeFold(character rune) string {
 	if character < latinLimit {
-		return t[character]
+		return t.latin[character]
 	}
-	return foldRuneSlow(character)
+	folded, known := t.others[character]
+	if !known {
+		folded = foldRuneSlow(character)
+		t.others[character] = folded
+	}
+	return folded
 }
 
 func (t *foldTable) text(raw string) string {

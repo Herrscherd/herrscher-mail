@@ -111,7 +111,7 @@ The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since`,
 `inbox`. `since` is included and `until` is excluded. A date is RFC 3339 or a
 day read as midnight UTC, so a plain date is taken in UTC. `limit` takes 1 to
 200 and defaults to 50. Results are newest first, each with an excerpt around
-its first match, and the output says when the results were cut.
+its first match in the body or the subject, and the output says when the results were cut.
 
 Excluded messages are never searched, counted or reported: the search answers
 as if they were not stored. A stored message that cannot be read is skipped

@@ -294,6 +294,16 @@ func TestSearchAppliesAnExclusionAddedAfterStorage(t *testing.T) {
 	expectIDs(t, second, config, map[string]string{paramQuery: "rapport"})
 }
 
+func TestSearchStopsWhenTheCallIsCancelled(t *testing.T) {
+	instance, config, _ := localSearchMailbox(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := instance.Run(ctx, operationSearch, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramQuery: "budget"}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want the cancellation", err)
+	}
+}
+
 func TestSearchMakesNoNetworkCall(t *testing.T) {
 	instance, config, fake := localSearchMailbox(t, "")
 	before := fake.requestCount()

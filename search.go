@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,7 +96,7 @@ func searchOperation() contracts.Operation[*account] {
 	}, searchMessages).WithText(searchText)
 }
 
-func searchMessages(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func searchMessages(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	request, err := parseSearch(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -107,7 +108,7 @@ func searchMessages(_ context.Context, mailbox *account, call contracts.Operatio
 	if !places.known(request.folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	matched, err := mailbox.search(request, places)
+	matched, err := mailbox.search(ctx, request, places)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -286,30 +287,21 @@ func limitOf(call contracts.OperationCall) (int, error) {
 	return limit, nil
 }
 
-func (a *account) search(request searchRequest, places placement) ([]Message, error) {
-	candidates, err := a.candidates(request.folder, places)
-	if err != nil {
-		return nil, err
-	}
-	matched := make([]Message, 0)
-	for index := range candidates {
-		if request.matches(candidates[index]) {
-			matched = append(matched, candidates[index])
-		}
-	}
-	return matched, nil
-}
-
-func (a *account) candidates(folder string, places placement) ([]Message, error) {
+func (a *account) search(ctx context.Context, request searchRequest, places placement) ([]Message, error) {
 	lib, err := openLibrary(a.root)
 	if err != nil {
 		return nil, err
 	}
-	var found []Message
-	entries := a.exclusions.keep(lib.list())
+	matched := make([]Message, 0, request.limit+1)
+	entries := slices.DeleteFunc(a.exclusions.keep(lib.list()), func(entry Message) bool {
+		return !places.in(entry, request.folder) || !request.filters(entry)
+	})
 	for index := range entries {
-		if !places.in(entries[index], folder) {
-			continue
+		if len(matched) > request.limit {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		message, err := lib.load(entries[index].ID)
 		if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) {
@@ -318,15 +310,15 @@ func (a *account) candidates(folder string, places placement) ([]Message, error)
 		if err != nil {
 			return nil, err
 		}
-		if !a.exclusions.excludesMessage(message) {
-			found = append(found, message)
+		if !a.exclusions.excludesMessage(message) && request.filters(message) && request.wordsIn(message) {
+			matched = append(matched, message)
 		}
 	}
-	return found, nil
+	return matched, nil
 }
 
-func (r *searchRequest) matches(message Message) bool {
-	return r.dated(message) && r.flagged(message) && r.correspondents(message) && r.wordsIn(message)
+func (r *searchRequest) filters(message Message) bool {
+	return r.dated(message) && r.flagged(message) && r.correspondents(message)
 }
 
 func (r *searchRequest) dated(message Message) bool {

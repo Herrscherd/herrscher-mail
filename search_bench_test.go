@@ -58,11 +58,11 @@ func benchmarkPlainReads(b *testing.B, lib *library) {
 	}
 }
 
-func benchmarkSearch(b *testing.B, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) {
+func benchmarkSearch(b *testing.B, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, query string) {
 	b.Helper()
 	for range b.N {
 		if _, err := instance.Run(context.Background(), operationSearch, contracts.OperationCall{
-			Target: config.Instance, Values: map[string]string{paramQuery: "budget validé", paramLimit: "50"},
+			Target: config.Instance, Values: map[string]string{paramQuery: query, paramLimit: "50"},
 		}); err != nil {
 			b.Fatal(err)
 		}
@@ -87,5 +87,13 @@ func BenchmarkSearchOverFiveThousandMessages(b *testing.B) {
 	}
 	populateBenchmarkStore(b, lib, 5000)
 	b.Run("plain reads", func(b *testing.B) { benchmarkPlainReads(b, lib) })
-	b.Run("search", func(b *testing.B) { benchmarkSearch(b, instance, config) })
+	b.Run("search with enough matches", func(b *testing.B) { benchmarkSearch(b, instance, config, "budget validé") })
+	b.Run("search reading every message", func(b *testing.B) { benchmarkSearch(b, instance, config, "budget introuvable") })
+}
+
+func BenchmarkFoldOfANonLatinBody(b *testing.B) {
+	body := strings.Repeat("Счёт за март готов ", 5000)
+	for range b.N {
+		newFoldTable().text(body)
+	}
 }
