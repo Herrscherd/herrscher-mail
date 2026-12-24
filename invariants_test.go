@@ -135,6 +135,7 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 		for _, tc := range modes {
 			for offset := 1; offset <= 120; offset++ {
 				t.Run(fmt.Sprintf("%s/expire=%v/request=%d", tc.name, expire, offset), func(t *testing.T) {
+					t.Parallel()
 					fake, connector, config := churnedMailbox(t, expire)
 					before := storedIDs(t, config)
 					fake.failRequests(offset, tc.mode)
