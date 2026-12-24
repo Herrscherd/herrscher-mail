@@ -197,7 +197,7 @@ func TestADateSetWhileASyncHoldsAStaleAnswerSurvives(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- syncOnce(connector, config, fake) }()
 	<-held.reached
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, snoozeErr := instance.Run(context.Background(), operationSnooze, call)
 	close(held.resume)
 	if err := <-done; err != nil {
@@ -218,7 +218,7 @@ func TestAnAmbiguousSnoozeConfirmsADateDroppedMeanwhile(t *testing.T) {
 	fake, _, _, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
 	held, _, instance := heldMailbox(t, fake, config, "/messages/batchModify")
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	done := make(chan error, 1)
 	go func() {
 		_, err := instance.Run(context.Background(), operationSnooze, call)

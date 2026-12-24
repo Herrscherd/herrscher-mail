@@ -14,8 +14,8 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
-func snoozeUntil(d time.Duration) string {
-	return time.Now().Add(d).UTC().Format(time.RFC3339)
+func inOneHour() string {
+	return time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 }
 
 func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *testing.T) {
@@ -25,7 +25,7 @@ func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *tes
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, err := instance.Run(context.Background(), operationSnooze, call)
 	if !errors.Is(err, ErrSnoozesUnreadable) || !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("snooze with an unreadable dates file = %v, want ErrSnoozesUnreadable and ErrConnectorUnsent", err)
@@ -56,7 +56,7 @@ func TestARefusedSnoozeRestoresTheDateItReplaced(t *testing.T) {
 			}
 			fake.modifyRefused = true
 			before := modifyCount(fake)
-			call := editCall(t, config, tc.folder, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+			call := editCall(t, config, tc.folder, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 			if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 				t.Fatal("a refused snooze returned no error")
 			}
@@ -73,7 +73,7 @@ func TestARefusedSnoozeRestoresTheDateItReplaced(t *testing.T) {
 func TestAnAmbiguousSnoozeKeepsItsDateAndAnswersTheError(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
-	until := snoozeUntil(time.Hour)
+	until := inOneHour()
 	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
@@ -93,14 +93,16 @@ func TestAnAmbiguousSnoozeKeepsItsDateAndAnswersTheError(t *testing.T) {
 
 func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Second)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
 	root := instanceRoot(config)
 	lib, err := openLibrary(root)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = lib.saveSnoozes(map[string]time.Time{"0a1": time.Now().Add(-time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	due, err := lib.dueSnoozes(time.Now())
