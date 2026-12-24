@@ -227,9 +227,9 @@ removes it.
 
 `mail send` and `mail schedule` are the only operations that send mail. Both
 queue a draft, and the departure is made through the Gmail API
-(`users.messages.send`, with the message as base64url RFC 822 in `raw`). A
-departure needs an access token: without one, the message stays queued and the
-sync reports the error. The API documentation is at
+(`users.messages.send`, through its multipart upload endpoint, with the raw
+message in a `message/rfc822` part). A departure needs an access token: without
+one, the message stays queued and the sync reports the error. The API documentation is at
 https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send
 and the message format at https://www.rfc-editor.org/rfc/rfc5322.
 
@@ -255,7 +255,7 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
 - A message that returns to the drafts (cancelled, refused, late, or resolved as
   `draft`) goes through a `returning` state: its draft is written back first,
   then its operator notice is raised, then its record is removed. A failure in
-  between is reported, and the next pass or the next operation on that draft
+  between is reported, and the next pass or the next write on that draft
   completes the return. A returning message is never sent.
 - Due messages leave before each sync, then between the phases and between the
   pages of a Gmail pass. A single long page delays them until it ends.
@@ -277,10 +277,8 @@ none. Its body is UTF-8 text in quoted-printable, or a `multipart/mixed` with ba
 as a header. Bcc is written as a header only in the copy sent to Gmail, because
 the send method takes its recipients from the To, Cc and Bcc headers of the
 message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
-The sending guide (https://developers.google.com/workspace/gmail/api/guides/sending)
-requires RFC 2822 MIME in base64url. Google does not document whether the
-delivered copy keeps its Bcc header; this is not verified here. Header values
-are checked for CR and LF before the message is built. Long headers are folded at
+Google does not document whether the delivered copy keeps its Bcc header; this
+is not verified here. Header values are checked for CR and LF before the message is built. Long headers are folded at
 their blanks to 998 bytes per line; a header without a blank to fold at is
 refused before the message is queued.
 
