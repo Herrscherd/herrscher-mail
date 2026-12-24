@@ -97,6 +97,11 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	guard := a.guards.of(a.root)
+	release, err := guard.enterPass(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	departErr := a.departDue(ctx, draftStore(a.root), guard)
 	if !guard.remoteDue(time.Now()) {
 		return departErr
