@@ -29,7 +29,7 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 	if err != nil || len(stored) == 0 {
 		return err
 	}
-	if _, err := s.library.horizon(); err != nil {
+	if _, err = s.library.horizon(); err != nil {
 		return err
 	}
 	labels, err := s.library.labels()
