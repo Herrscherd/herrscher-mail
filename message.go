@@ -60,6 +60,8 @@ type Message struct {
 	Domains      []string     `json:"domains"`
 	DomainsCut   bool         `json:"domains_cut"`
 	AddressesCut bool         `json:"addresses_cut"`
+	RulesSeen    []string     `json:"rules_seen,omitempty"`
+	RulesMatched []string     `json:"rules_matched,omitempty"`
 }
 
 func validMessageID(identifier string) bool {

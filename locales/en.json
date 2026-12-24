@@ -593,5 +593,90 @@
     "id": "mail.error.empty_search",
     "description": "Refusal of a search with neither a word nor a filter",
     "other": "a search needs a word or a filter"
+  },
+  {
+    "id": "mail.op.rules",
+    "description": "Help of mail.op.rules",
+    "other": "list the rules that apply to the new messages of the mailbox"
+  },
+  {
+    "id": "mail.op.rule_set",
+    "description": "Help of mail.op.rule_set",
+    "other": "create or replace a rule: its conditions are search parameters, its actions apply to the new messages that match"
+  },
+  {
+    "id": "mail.op.rule_remove",
+    "description": "Help of mail.op.rule_remove",
+    "other": "remove a rule: the messages it already changed keep their labels"
+  },
+  {
+    "id": "mail.op.rule_test",
+    "description": "Help of mail.op.rule_test",
+    "other": "list the messages of the mailbox that a rule matches, without changing any"
+  },
+  {
+    "id": "mail.param.rule_name",
+    "description": "Help of mail.param.rule_name",
+    "other": "name of the rule: lowercase letters, digits, hyphens or underscores"
+  },
+  {
+    "id": "mail.param.rule_actions",
+    "description": "Help of mail.param.rule_actions",
+    "other": "actions separated by commas: star, unstar, read, unread, archive, trash, label:NAME, unlabel:NAME (5 at most)"
+  },
+  {
+    "id": "mail.param.group",
+    "description": "Help of mail.param.group",
+    "other": "list only the messages that the rule of this name matched"
+  },
+  {
+    "id": "mail.error.rules_unreadable",
+    "description": "Text of mail.error.rules_unreadable",
+    "other": "the file of rules cannot be read: it is kept as it is, and no rule applies"
+  },
+  {
+    "id": "mail.error.rule_not_found",
+    "description": "Text of mail.error.rule_not_found",
+    "other": "no such rule in this mailbox"
+  },
+  {
+    "id": "mail.error.too_many_rules",
+    "description": "Text of mail.error.too_many_rules",
+    "other": "a mailbox holds at most 50 rules"
+  },
+  {
+    "id": "mail.error.no_rule_action",
+    "description": "Text of mail.error.no_rule_action",
+    "other": "a rule needs at least one action"
+  },
+  {
+    "id": "mail.error.too_many_rule_actions",
+    "description": "Text of mail.error.too_many_rule_actions",
+    "other": "a rule holds at most 5 actions"
+  },
+  {
+    "id": "mail.error.bad_rule_action",
+    "description": "Text of mail.error.bad_rule_action",
+    "other": "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME"
+  },
+  {
+    "id": "mail.error.bad_rule_name",
+    "description": "Text of mail.error.bad_rule_name",
+    "other": "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores"
+  },
+  {
+    "id": "mail.rules.empty",
+    "description": "Text of mail.rules.empty",
+    "other": "no rule in the mailbox {{.Mailbox}}"
+  },
+  {
+    "id": "mail.rule.line",
+    "description": "Text of mail.rule.line",
+    "other": "{{.Name}}: {{.Conditions}} -> {{.Actions}}"
+  },
+  {
+    "id": "mail.rule.missing_label",
+    "description": "Text of mail.rule.missing_label",
+    "other": "label missing, its action is skipped: {{.Labels}}"
   }
 ]

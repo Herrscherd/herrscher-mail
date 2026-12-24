@@ -33,6 +33,9 @@ type modifyRequest struct {
 }
 
 func (c gmailClient) batchModify(ctx context.Context, request modifyRequest) error {
+	if err := c.budget.spend(); err != nil {
+		return err
+	}
 	return c.write(ctx, pathBatchModify, request, true)
 }
 

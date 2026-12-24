@@ -89,7 +89,7 @@ func (s *gmailSync) pass(ctx context.Context) error {
 			return err
 		}
 	}
-	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx))
+	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx), s.applyRules(ctx))
 }
 
 func (s *gmailSync) save() error {
@@ -372,7 +372,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	if s.exclusions.excludesMessage(message) {
 		return discard()
 	}
-	return s.settleRemote(identifier, observed, func() error { return s.library.put(message) })
+	return s.settleRemote(identifier, observed, func() error { return s.library.put(carryRules(message, s.library)) })
 }
 
 func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Message, error) {

@@ -1,0 +1,387 @@
+package mail
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+const (
+	rulesFile           = "rules.json"
+	operationRules      = "rules"
+	operationRuleSet    = "rule-set"
+	operationRuleRemove = "rule-remove"
+	operationRuleTest   = "rule-test"
+	paramRuleName       = "name"
+	paramRuleActions    = "actions"
+	paramGroup          = "group"
+	maxRules            = 50
+	maxRuleActions      = 5
+	ruleLabel           = "label"
+	ruleUnlabel         = "unlabel"
+	ruleSeparator       = ":"
+	keyRulesEmpty       = "mail.rules.empty"
+	keyRuleLine         = "mail.rule.line"
+	keyRuleMissing      = "mail.rule.missing_label"
+	templateRuleName    = "Name"
+	textConditions      = "Conditions"
+	textActions         = "Actions"
+	textLabels          = "Labels"
+)
+
+var ruleNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+
+type storedRule struct {
+	Name       string            `json:"name"`
+	Created    time.Time         `json:"created"`
+	Conditions map[string]string `json:"conditions"`
+	Actions    []string          `json:"actions"`
+}
+
+type ruleView struct {
+	Name       string            `json:"name"`
+	Conditions map[string]string `json:"conditions"`
+	Actions    []string          `json:"actions"`
+	Missing    []string          `json:"missing,omitempty"`
+}
+
+type ruleRemoval struct {
+	Removed string `json:"removed"`
+}
+
+func conditionParams() []contracts.OperationParam {
+	return []contracts.OperationParam{
+		{Name: paramQuery, Help: "mail.param.query", Role: contracts.ParamValue},
+		{Name: paramFrom, Help: "mail.param.search_from", Role: contracts.ParamValue},
+		choiceParam(paramTo, "mail.param.search_to", false),
+		choiceParam(paramUnread, "mail.param.unread", false),
+		choiceParam(paramAttachment, "mail.param.attachment", false),
+		choiceParam(paramSince, "mail.param.since", false),
+		choiceParam(paramUntil, "mail.param.search_until", false),
+	}
+}
+
+func ruleParams() []contracts.OperationParam {
+	return []contracts.OperationParam{
+		mailboxParam(),
+		{Name: paramRuleName, Help: "mail.param.rule_name", Role: contracts.ParamValue, Required: true},
+	}
+}
+
+func ruleSetParams() []contracts.OperationParam {
+	params := []contracts.OperationParam{
+		mailboxParam(),
+		{Name: paramRuleName, Help: "mail.param.rule_name", Role: contracts.ParamValue, Required: true},
+		{Name: paramRuleActions, Help: "mail.param.rule_actions", Role: contracts.ParamValue, Required: true},
+	}
+	return append(params, conditionParams()...)
+}
+
+func (l *library) rules() ([]storedRule, error) {
+	var stored []storedRule
+	_, err := l.readJSON(rulesFile, &stored)
+	if errors.Is(err, errCorrupt) {
+		return nil, ErrRulesUnreadable
+	}
+	return stored, err
+}
+
+func (l *library) saveRules(stored []storedRule) error {
+	if len(stored) == 0 {
+		return l.removeFile(rulesFile)
+	}
+	if err := os.MkdirAll(l.root, storeDirMode); err != nil {
+		return err
+	}
+	return l.writeJSON(rulesFile, stored)
+}
+
+func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	name, err := ruleNameOf(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	actions, err := ruleActionsOf(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	conditions, err := ruleConditionsOf(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	lib, err := openLibrary(mailbox.root)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	labels, err := lib.labels()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	for _, token := range actions {
+		if _, missing := actionChange(token, labels); missing != "" {
+			return contracts.OperationOutput{}, ErrUnknownLabel
+		}
+	}
+	rule := storedRule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
+	err = mailbox.guards.of(mailbox.root).hold(func() error {
+		stored, readErr := lib.rules()
+		if readErr != nil {
+			return readErr
+		}
+		stored, upsertErr := upsertRule(stored, rule)
+		if upsertErr != nil {
+			return upsertErr
+		}
+		return lib.saveRules(stored)
+	})
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: rule.view(labels)}, nil
+}
+
+func upsertRule(stored []storedRule, rule storedRule) ([]storedRule, error) {
+	index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == rule.Name })
+	if index >= 0 {
+		rule.Created = stored[index].Created
+		stored[index] = rule
+		return stored, nil
+	}
+	if len(stored) >= maxRules {
+		return nil, ErrTooManyRules
+	}
+	return append(stored, rule), nil
+}
+
+func ruleRemove(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	name, err := ruleNameOf(call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	lib, err := openLibrary(mailbox.root)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	err = mailbox.guards.of(mailbox.root).hold(func() error {
+		stored, readErr := lib.rules()
+		if readErr != nil {
+			return readErr
+		}
+		index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == name })
+		if index < 0 {
+			return ErrRuleNotFound
+		}
+		return lib.saveRules(slices.Delete(stored, index, index+1))
+	})
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
+}
+
+func ruleTest(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	rule, err := namedRule(mailbox, call)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	found, err := mailbox.lookup(ctx, request)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return found.output(request), nil
+}
+
+func namedRule(mailbox *account, call contracts.OperationCall) (storedRule, error) {
+	name, err := ruleNameOf(call)
+	if err != nil {
+		return storedRule{}, err
+	}
+	lib, err := openLibrary(mailbox.root)
+	if err != nil {
+		return storedRule{}, err
+	}
+	stored, err := lib.rules()
+	if err != nil {
+		return storedRule{}, err
+	}
+	index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == name })
+	if index < 0 {
+		return storedRule{}, ErrRuleNotFound
+	}
+	return stored[index], nil
+}
+
+func rulesList(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	lib, err := openLibrary(mailbox.root)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	stored, err := lib.rules()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	labels, err := lib.labels()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	views := make([]ruleView, 0, len(stored))
+	for _, rule := range stored {
+		views = append(views, rule.view(labels))
+	}
+	return contracts.OperationOutput{Data: views}, nil
+}
+
+func ruleNameOf(call contracts.OperationCall) (string, error) {
+	name, _ := call.Value(paramRuleName)
+	if !ruleNamePattern.MatchString(name) {
+		return "", ErrBadRuleName
+	}
+	return name, nil
+}
+
+func ruleActionsOf(call contracts.OperationCall) ([]string, error) {
+	raw, _ := call.Value(paramRuleActions)
+	var actions []string
+	for _, field := range strings.Split(raw, ",") {
+		token := strings.TrimSpace(field)
+		if token == "" {
+			continue
+		}
+		if !validRuleAction(token) {
+			return nil, ErrBadRuleAction
+		}
+		actions = append(actions, token)
+	}
+	switch {
+	case len(actions) == 0:
+		return nil, ErrNoRuleAction
+	case len(actions) > maxRuleActions:
+		return nil, ErrTooManyRuleActions
+	}
+	return actions, nil
+}
+
+func ruleConditionsOf(call contracts.OperationCall) (map[string]string, error) {
+	conditions := make(map[string]string)
+	for _, param := range conditionParams() {
+		if value, given := call.Value(param.Name); given && value != "" {
+			conditions[param.Name] = value
+		}
+	}
+	if _, err := parseSearch(contracts.OperationCall{Values: conditions}); err != nil {
+		return nil, err
+	}
+	return conditions, nil
+}
+
+func validRuleAction(token string) bool {
+	if _, fixed := fixedAction(token); fixed {
+		return true
+	}
+	kind, name, found := strings.Cut(token, ruleSeparator)
+	return found && (kind == ruleLabel || kind == ruleUnlabel) && name != ""
+}
+
+func fixedAction(token string) (change, bool) {
+	switch token {
+	case "star":
+		return change{add: []string{gmailStarred}}, true
+	case "unstar":
+		return change{remove: []string{gmailStarred}}, true
+	case "read":
+		return change{remove: []string{gmailUnread}}, true
+	case "unread":
+		return change{add: []string{gmailUnread}}, true
+	case "archive":
+		return moveChange(folderArchive)
+	case "trash":
+		return moveChange(folderTrash)
+	}
+	return change{}, false
+}
+
+func actionChange(token string, labels []Label) (change, string) {
+	if edit, fixed := fixedAction(token); fixed {
+		return edit, ""
+	}
+	kind, name, _ := strings.Cut(token, ruleSeparator)
+	labelID, found := labelIDOf(labels, name)
+	if !found {
+		return change{}, name
+	}
+	if kind == ruleUnlabel {
+		return change{remove: []string{labelID}}, ""
+	}
+	return change{add: []string{labelID}}, ""
+}
+
+func (r storedRule) edit(labels []Label) change {
+	var total change
+	for _, token := range r.Actions {
+		next, _ := actionChange(token, labels)
+		total = total.with(next)
+	}
+	return total
+}
+
+func (r storedRule) view(labels []Label) ruleView {
+	var missing []string
+	for _, token := range r.Actions {
+		if _, name := actionChange(token, labels); name != "" {
+			missing = append(missing, name)
+		}
+	}
+	return ruleView{Name: r.Name, Conditions: r.Conditions, Actions: r.Actions, Missing: missing}
+}
+
+func rulesText(view contracts.TextView) (string, error) {
+	var found []ruleView
+	if err := json.Unmarshal(view.Data, &found); err != nil {
+		return "", err
+	}
+	if len(found) == 0 {
+		return view.Text(keyRulesEmpty, map[string]any{templateMailbox: view.Target.String()}), nil
+	}
+	lines := make([]string, 0, len(found))
+	for index := range found {
+		lines = append(lines, found[index].line(view))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func (v ruleView) line(view contracts.TextView) string {
+	line := view.Text(keyRuleLine, map[string]any{
+		templateRuleName: v.Name,
+		textConditions:   conditionsLine(v.Conditions),
+		textActions:      strings.Join(v.Actions, ", "),
+	})
+	if len(v.Missing) == 0 {
+		return line
+	}
+	return line + "\n    " + view.Text(keyRuleMissing, map[string]any{textLabels: strings.Join(v.Missing, ", ")})
+}
+
+func conditionsLine(conditions map[string]string) string {
+	keys := make([]string, 0, len(conditions))
+	for key := range conditions {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+"="+conditions[key])
+	}
+	return strings.Join(parts, " ")
+}

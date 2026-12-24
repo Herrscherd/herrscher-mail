@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -108,17 +109,65 @@ func labelIDOf(labels []Label, wanted string) (string, bool) {
 
 func moveEdit(_ *library, call contracts.OperationCall) (change, error) {
 	destination, _ := call.Value(paramTo)
+	edit, known := moveChange(destination)
+	if !known {
+		return change{}, ErrBadChoice
+	}
+	return edit, nil
+}
+
+func moveChange(destination string) (change, bool) {
 	switch destination {
 	case folderInbox:
-		return change{add: []string{gmailInbox}, remove: []string{gmailTrash, gmailSpam}, clearSnooze: true}, nil
+		return change{add: []string{gmailInbox}, remove: []string{gmailTrash, gmailSpam}, clearSnooze: true}, true
 	case folderArchive:
-		return change{remove: []string{gmailInbox}, clearSnooze: true}, nil
+		return change{remove: []string{gmailInbox}, clearSnooze: true}, true
 	case folderTrash:
-		return change{add: []string{gmailTrash}, remove: []string{gmailInbox}, clearSnooze: true}, nil
+		return change{add: []string{gmailTrash}, remove: []string{gmailInbox}, clearSnooze: true}, true
 	case folderSpam:
-		return change{add: []string{gmailSpam}, remove: []string{gmailInbox}, clearSnooze: true}, nil
+		return change{add: []string{gmailSpam}, remove: []string{gmailInbox}, clearSnooze: true}, true
 	}
-	return change{}, ErrBadChoice
+	return change{}, false
+}
+
+func (c change) empty() bool {
+	return len(c.add) == 0 && len(c.remove) == 0 && !c.touchesSnoozes()
+}
+
+func (c change) ids() []string {
+	return slices.Concat(c.add, c.remove)
+}
+
+func (c change) excluding(identifiers []string) change {
+	return change{
+		add:         slices.DeleteFunc(slices.Clone(c.add), func(id string) bool { return slices.Contains(identifiers, id) }),
+		remove:      slices.DeleteFunc(slices.Clone(c.remove), func(id string) bool { return slices.Contains(identifiers, id) }),
+		until:       c.until,
+		clearSnooze: c.clearSnooze,
+	}
+}
+
+func (c change) with(next change) change {
+	return change{
+		add:         unionIDs(withoutIDs(c.add, next.remove), next.add),
+		remove:      unionIDs(withoutIDs(c.remove, next.add), next.remove),
+		until:       cmp.Or(next.until, c.until),
+		clearSnooze: c.clearSnooze || next.clearSnooze,
+	}
+}
+
+func withoutIDs(identifiers, dropped []string) []string {
+	return slices.DeleteFunc(slices.Clone(identifiers), func(id string) bool { return slices.Contains(dropped, id) })
+}
+
+func unionIDs(identifiers, more []string) []string {
+	kept := slices.Clone(identifiers)
+	for _, id := range more {
+		if !slices.Contains(kept, id) {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 func snoozeEdit(_ *library, call contracts.OperationCall) (change, error) {

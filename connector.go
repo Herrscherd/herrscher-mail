@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -67,10 +68,31 @@ func newConnector(client, forge *http.Client, api string, backoff time.Duration)
 				mailboxParam(),
 				{Name: paramFolder, Help: "mail.param.list_folder", Role: contracts.ParamValue},
 				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue},
+				{Name: paramGroup, Help: "mail.param.group", Role: contracts.ParamValue},
 			},
 			MaxDataBytes: listDataBytes,
 		}, list).WithText(listText),
 		searchOperation(),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRules, Help: "mail.op.rules", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, rulesList).WithText(rulesText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleSet, Help: "mail.op.rule_set", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params:       ruleSetParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleSet),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleRemove, Help: "mail.op.rule_remove", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params:       ruleParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleRemove),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleTest, Help: "mail.op.rule_test", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       ruleParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleTest).WithText(searchText),
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
@@ -242,12 +264,16 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 		return contracts.OperationOutput{}, err
 	}
 	wanted, filtered := call.Value(paramLabel)
+	group, grouped := call.Value(paramGroup)
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
 		if !layout.in(messages[index], folder) {
 			continue
 		}
 		if filtered && !messages[index].hasLabel(layout.names, wanted) {
+			continue
+		}
+		if grouped && !slices.Contains(messages[index].RulesMatched, group) {
 			continue
 		}
 		summaries = append(summaries, summarize(messages[index], layout))
