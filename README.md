@@ -139,6 +139,38 @@ again by the next pass.
 The Gmail kind asks for the `gmail.modify` scope, which replaces `gmail.readonly`.
 Drafts and sending are still unavailable.
 
+## Local search
+
+The `search` operation looks through the synced messages on this machine and
+makes no network call. Its words must all appear in the subject, the addresses,
+the body or an attachment name. A word matches anywhere, even inside a longer
+one: `port` finds `rapport`. Case, accents and the nonspacing combining marks of
+every script are ignored, in quoted expressions too: the quotes keep the words
+together and in order. A query holds at most 256 bytes and 8 words, and an
+unclosed quote is refused, as is a search with neither a word nor a filter.
+
+There is no word index: each search reads the message files, newest first, on
+at most 8 readers, and stops soon after its limit is reached.
+
+The filters are `from`, `to`, `unread`, `attachment`, `folder`, `since` and
+`until`. `folder` defaults to `all`, unlike `ls`, which defaults to `inbox`.
+`since` is included and `until` is excluded. A date is RFC 3339 or a day read
+as midnight UTC, so a plain date is taken in UTC. The `limit` option takes 1 to
+200 and defaults to 50. Results are newest first, each with an excerpt around
+its first match in the body or the subject, and the output says when the
+results were cut.
+
+Excluded messages are never searched or counted: the search answers as if they
+were not stored. A stored message that is missing or malformed is skipped
+without failing the search. A message that cannot be read because of a disk
+error is skipped only when its index entry says it is excluded. Otherwise the
+search fails and names the message, because its answer would be incomplete,
+unless the limit was already passed by newer results.
+
+When the index must be rebuilt, the store reads every message before it can
+tell which ones are excluded. A disk error on any of them, excluded ones
+included, then fails the operation and names the message.
+
 ## Local storage
 
 Messages are kept as one JSON file per message, written through a temporary file
@@ -151,7 +183,7 @@ The library keeps at most 5000 unstarred messages. The oldest unstarred messages
 are evicted first. Starred messages are never evicted, so a library with many
 starred messages can hold more than 5000 messages.
 
-A message file that cannot be read is hidden from the listings and reading it
+A malformed message file is hidden from the listings and reading it
 returns an error that names the message. The next sync downloads it again. A
 labels file that cannot be read is treated as absent and written again by the
 next pass, and no byte of it appears in an error.

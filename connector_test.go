@@ -26,11 +26,11 @@ func (tokenSecrets) Replace(context.Context, string, contracts.ConnectorSecret) 
 	return errors.New("the mail connector replaces no secret")
 }
 
-func mustName(t *testing.T, raw string) contracts.ConnectorName {
-	t.Helper()
+func mustName(tb testing.TB, raw string) contracts.ConnectorName {
+	tb.Helper()
 	name, err := contracts.ParseConnectorName(raw)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return name
 }
@@ -51,6 +51,7 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 	}
 	wantEffects := map[string]contracts.Effect{
 		operationLs:      contracts.EffectRead,
+		operationSearch:  contracts.EffectRead,
 		operationRead:    contracts.EffectRead,
 		operationLabels:  contracts.EffectRead,
 		operationFolders: contracts.EffectRead,

@@ -303,5 +303,75 @@
     "id": "mail.error.snoozes_unreadable",
     "description": "Error for an unreadable file of snoozed messages",
     "other": "the file of snoozed messages cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.op.search",
+    "description": "Help of the search operation",
+    "other": "search the synced messages of a mailbox on this machine, with filters: no network call"
+  },
+  {
+    "id": "mail.param.query",
+    "description": "Help of the query parameter of search",
+    "other": "words that must all appear in the subject, the addresses, the body or an attachment name; a quoted expression must appear as written; case and accents are ignored"
+  },
+  {
+    "id": "mail.param.search_from",
+    "description": "Help of the from parameter of search",
+    "other": "a part of the sender's address or name"
+  },
+  {
+    "id": "mail.param.search_to",
+    "description": "Help of the to parameter of search",
+    "other": "a part of a To, Cc or Bcc address"
+  },
+  {
+    "id": "mail.param.unread",
+    "description": "Help of the unread parameter of search",
+    "other": "true keeps the unread messages, false keeps the read ones"
+  },
+  {
+    "id": "mail.param.attachment",
+    "description": "Help of the attachment parameter of search",
+    "other": "true keeps the messages with an attachment, false keeps the others"
+  },
+  {
+    "id": "mail.param.search_folder",
+    "description": "Help of the folder parameter of search",
+    "other": "the folder to search: all (default), inbox, starred, snoozed, sent, drafts, archive, trash, spam, or a label name"
+  },
+  {
+    "id": "mail.param.since",
+    "description": "Help of the since parameter of search",
+    "other": "keeps the messages from this instant on (included): RFC 3339, or a date read as midnight UTC, such as 2026-01-01"
+  },
+  {
+    "id": "mail.param.search_until",
+    "description": "Help of the until parameter of search",
+    "other": "keeps the messages before this instant (excluded): RFC 3339, or a date read as midnight UTC, such as 2026-02-01"
+  },
+  {
+    "id": "mail.param.limit",
+    "description": "Help of the limit parameter of search",
+    "other": "the most messages returned, from 1 to 200, 50 by default"
+  },
+  {
+    "id": "mail.search.empty",
+    "description": "Output of a search that finds no message",
+    "other": "no message matches in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.search.truncated",
+    "description": "Line added when a search result is cut at its limit",
+    "other": "the search stops at {{.Limit}} messages: narrow it with a filter"
+  },
+  {
+    "id": "mail.error.bad_param",
+    "description": "Refusal of a search parameter that is not valid",
+    "other": "the search parameter {{.Name}} is not valid"
+  },
+  {
+    "id": "mail.error.empty_search",
+    "description": "Refusal of a search with neither a word nor a filter",
+    "other": "a search needs a word or a filter"
   }
 ]

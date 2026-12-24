@@ -138,7 +138,11 @@ func (a *account) placementForEdit() (placement, error) {
 	if err != nil {
 		return placement{}, err
 	}
-	labels, err := lib.labels()
+	return lib.layout()
+}
+
+func (l *library) layout() (placement, error) {
+	labels, err := l.labels()
 	if err != nil {
 		return placement{}, err
 	}
@@ -150,7 +154,7 @@ func (a *account) placementForEdit() (placement, error) {
 			users = append(users, item.Name)
 		}
 	}
-	dates, snoozesErr := lib.snoozeDates()
+	dates, snoozesErr := l.snoozeDates()
 	return placement{names: names, users: users, snoozed: dates, unreadable: snoozesErr}, nil
 }
 
