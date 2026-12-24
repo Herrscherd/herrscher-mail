@@ -85,6 +85,14 @@ const (
 	keyBadReference      = "mail.error.bad_reference"
 	keyCopyRecipients    = "mail.error.copy_recipients"
 	keyAllNeedsReply     = "mail.error.all_needs_reply"
+	keyRulesUnreadable   = "mail.error.rules_unreadable"
+	keyRuleNotFound      = "mail.error.rule_not_found"
+	keyTooManyRules      = "mail.error.too_many_rules"
+	keyNoRuleAction      = "mail.error.no_rule_action"
+	keyTooManyRuleActs   = "mail.error.too_many_rule_actions"
+	keyBadRuleAction     = "mail.error.bad_rule_action"
+	keyRuleSystemLabel   = "mail.error.rule_system_label"
+	keyBadRuleName       = "mail.error.bad_rule_name"
 	keyReturnPending     = "mail.error.return_pending"
 )
 
@@ -140,6 +148,22 @@ var (
 	ErrCopyRecipients = &messageError{text: "the recipients of this message cannot be copied whole: name them with to and cc", key: keyCopyRecipients}
 	// ErrAllNeedsReply reports an all option given without a reply, which has no message to copy recipients from.
 	ErrAllNeedsReply = &messageError{text: "all copies the recipients of a message: it needs reply", key: keyAllNeedsReply}
+	// ErrRulesUnreadable reports a file of rules that cannot be read: it is kept as it is, and no rule applies.
+	ErrRulesUnreadable = &messageError{text: "the file of rules cannot be read: it is kept as it is, and no rule applies", key: keyRulesUnreadable}
+	// ErrRuleNotFound reports a rule name the mailbox does not hold.
+	ErrRuleNotFound = &messageError{text: "no such rule in this mailbox", key: keyRuleNotFound}
+	// ErrTooManyRules reports a new rule once the mailbox holds the most rules it may.
+	ErrTooManyRules = &messageError{text: "a mailbox holds at most 50 rules", key: keyTooManyRules}
+	// ErrNoRuleAction reports a rule given no action.
+	ErrNoRuleAction = &messageError{text: "a rule needs at least one action", key: keyNoRuleAction}
+	// ErrTooManyRuleActions reports a rule given more actions than it may hold.
+	ErrTooManyRuleActions = &messageError{text: "a rule holds at most 5 actions", key: keyTooManyRuleActs}
+	// ErrBadRuleAction reports an action that is not one of the actions of a rule.
+	ErrBadRuleAction = &messageError{text: "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME", key: keyBadRuleAction}
+	// ErrRuleSystemLabel reports a rule label that is a system label: archive, trash and spam are rule actions of their own.
+	ErrRuleSystemLabel = &messageError{text: "a rule acts on your own labels only, archive and trash are the rule actions for moving a message", key: keyRuleSystemLabel}
+	// ErrBadRuleName reports a rule name that is not a lowercase word of letters, digits, hyphens or underscores.
+	ErrBadRuleName = &messageError{text: "a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores, starting with a letter or a digit", key: keyBadRuleName}
 	// ErrBodyTooLarge reports a draft body longer than the connector keeps.
 	ErrBodyTooLarge = &messageError{text: "the body of the draft is longer than the connector keeps", key: keyBodyTooLarge}
 	// ErrTooManyAttachments reports a draft that already holds the most attachments it may.

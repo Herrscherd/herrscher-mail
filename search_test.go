@@ -421,7 +421,7 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 	lib := storeMessages(t, messages...)
 	folds := newFoldTable()
 	request := searchRequest{folds: folds, folder: folderAll, terms: []string{folds.text("ОТЧЕТ")}, limit: ListMessages}
-	matched, err := (&account{root: lib.root}).search(context.Background(), lib, request, placement{})
+	matched, err := (&account{root: lib.root, files: osFiles()}).search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatal(err)
 	}

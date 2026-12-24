@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"mime/multipart"
 	"net/http"
-	"net/http/httptrace"
 	"net/textproto"
 	"strings"
-	"sync/atomic"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -98,21 +96,11 @@ func (c gmailClient) sendMessage(ctx context.Context, threadID string, raw []byt
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	var connected atomic.Bool
-	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, sendURL(c.base), body)
-	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+	response, connected, err := c.post(ctx, sendURL(c.base), contentType, body)
+	if err != nil && !connected {
+		return errors.Join(contracts.ErrConnectorUnsent, ErrUnreachable)
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
-	request.Header.Set("Content-Type", contentType)
-	client := *c.http
-	client.CheckRedirect = refuseRedirects
-	response, err := client.Do(request)
 	if err != nil {
-		if !connected.Load() {
-			return errors.Join(contracts.ErrConnectorUnsent, ErrUnreachable)
-		}
 		return ErrUnreachable
 	}
 	_, outcome, err := writeAnswer(response)
@@ -121,7 +109,7 @@ func (c gmailClient) sendMessage(ctx context.Context, threadID string, raw []byt
 		return nil
 	case outcomeRefused, outcomeThrottled:
 		return errors.Join(errSendRefused, err)
-	case outcomeAmbiguous:
+	case outcomeAmbiguous, outcomeUnsent:
 		return err
 	}
 	return err

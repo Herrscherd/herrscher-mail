@@ -18,18 +18,23 @@ import (
 var errInjected = errors.New("injected failure")
 
 type faults struct {
+	mu    sync.Mutex
 	match func(op, path string) bool
 }
 
 func (f *faults) fail(match func(op, path string) bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.match = match
 }
 
 func (f *faults) clear() {
-	f.match = nil
+	f.fail(nil)
 }
 
 func (f *faults) hit(op, path string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.match != nil && f.match(op, path) {
 		return errInjected
 	}

@@ -19,7 +19,7 @@ func (a *account) departDue(ctx context.Context, store *library, guard *mailboxG
 	}
 	var errs []error
 	for _, name := range index.names {
-		errs = append(errs, a.raise(guard, store, unreadableNotice(name)))
+		errs = append(errs, guard.raise(store, unreadableNotice(name)))
 	}
 	errs = append(errs, store.pruneSeen(index.names))
 	for _, identifier := range index.ids {
@@ -31,7 +31,7 @@ func (a *account) departDue(ctx context.Context, store *library, guard *mailboxG
 func (a *account) departOne(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
 	record, err := store.loadRecord(identifier)
 	if errors.Is(err, ErrUnreadableOutbox) {
-		return a.raise(guard, store, unreadableNotice(identifier))
+		return guard.raise(store, unreadableNotice(identifier))
 	}
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecor
 			if err := store.saveRecord(record); err != nil {
 				return err
 			}
-			return a.raise(guard, store, uncertainNotice(record))
+			return guard.raise(store, uncertainNotice(record))
 		}
 	})
 }
@@ -191,7 +191,7 @@ func (a *account) settleStale(store *library, guard *mailboxGuard, identifier st
 		if err := store.saveRecord(current); err != nil {
 			return err
 		}
-		return a.raise(guard, store, uncertainNotice(current))
+		return guard.raise(store, uncertainNotice(current))
 	})
 }
 
@@ -201,7 +201,7 @@ func (a *account) block(store *library, guard *mailboxGuard, record outboxRecord
 	if err := store.saveRecord(record); err != nil {
 		return err
 	}
-	return a.raise(guard, store, blockedNotice(record))
+	return guard.raise(store, blockedNotice(record))
 }
 
 func (a *account) tidySent(store *library, guard *mailboxGuard, record outboxRecord, now time.Time) error {
@@ -273,7 +273,7 @@ func (a *account) finishReturn(store *library, guard *mailboxGuard, record outbo
 		return err
 	}
 	if record.Notice != nil {
-		if err := a.raise(guard, store, *record.Notice); err != nil {
+		if err := guard.raise(store, *record.Notice); err != nil {
 			return err
 		}
 	}
@@ -286,12 +286,6 @@ func restoreDraft(store *library, record outboxRecord) error {
 		return err
 	}
 	return store.saveDraft(record.Draft)
-}
-
-func (a *account) raise(guard *mailboxGuard, store *library, notice noticeEntry) error {
-	guard.noticeMu.Lock()
-	defer guard.noticeMu.Unlock()
-	return store.raiseNotice(notice)
 }
 
 func (a *account) outgoingBytes(store *library, record outboxRecord, sentAt time.Time) ([]byte, error) {

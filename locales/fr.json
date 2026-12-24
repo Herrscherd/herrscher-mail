@@ -690,6 +690,11 @@
     "other": "le message {{.id}} n'a pas pu être construit et est revenu dans les brouillons"
   },
   {
+    "id": "mail.notice.rules_uncertain",
+    "description": "Avis à l'opérateur d'un lot de règles dont l'issue chez Gmail est inconnue",
+    "other": "Gmail n'a pas confirmé les règles {{.rules}} sur {{.count}} message(s) : elles ne seront pas rejouées, vérifiez ces messages : {{.id}}"
+  },
+  {
     "id": "mail.op.resolve",
     "description": "Aide de l'opération mail resolve",
     "other": "trancher un envoi incertain : le noter comme envoyé, ou le rendre au brouillon"
@@ -753,5 +758,95 @@
     "id": "mail.outbox.state.returning",
     "description": "Libellé d'un envoi dont le brouillon revient",
     "other": "retour au brouillon en cours"
+  },
+  {
+    "id": "mail.op.rules",
+    "description": "Help of mail.op.rules",
+    "other": "lister les règles qui s'appliquent aux nouveaux messages de la boîte"
+  },
+  {
+    "id": "mail.op.rule_set",
+    "description": "Help of mail.op.rule_set",
+    "other": "créer ou remplacer une règle : ses conditions sont des paramètres de recherche, ses actions s'appliquent aux nouveaux messages qui y correspondent"
+  },
+  {
+    "id": "mail.op.rule_remove",
+    "description": "Help of mail.op.rule_remove",
+    "other": "supprimer une règle : les messages déjà modifiés gardent leurs libellés"
+  },
+  {
+    "id": "mail.op.rule_test",
+    "description": "Help of mail.op.rule_test",
+    "other": "lister les messages de la boîte qu'une règle reconnaît, sans rien modifier"
+  },
+  {
+    "id": "mail.param.rule_name",
+    "description": "Help of mail.param.rule_name",
+    "other": "nom de la règle : lettres minuscules, chiffres, tirets ou tirets bas, et commence par une lettre ou un chiffre"
+  },
+  {
+    "id": "mail.param.rule_actions",
+    "description": "Help of mail.param.rule_actions",
+    "other": "actions séparées par des virgules : star, unstar, read, unread, archive, trash, label:NOM, unlabel:NOM (5 au plus)"
+  },
+  {
+    "id": "mail.param.group",
+    "description": "Help of mail.param.group",
+    "other": "ne lister que les messages reconnus par la règle de ce nom"
+  },
+  {
+    "id": "mail.error.rules_unreadable",
+    "description": "Text of mail.error.rules_unreadable",
+    "other": "le fichier des règles ne peut pas être lu : il est gardé tel quel, et aucune règle ne s'applique"
+  },
+  {
+    "id": "mail.error.rule_not_found",
+    "description": "Text of mail.error.rule_not_found",
+    "other": "aucune règle de ce nom dans cette boîte"
+  },
+  {
+    "id": "mail.error.too_many_rules",
+    "description": "Text of mail.error.too_many_rules",
+    "other": "une boîte compte au plus 50 règles"
+  },
+  {
+    "id": "mail.error.no_rule_action",
+    "description": "Text of mail.error.no_rule_action",
+    "other": "une règle a besoin d'au moins une action"
+  },
+  {
+    "id": "mail.error.too_many_rule_actions",
+    "description": "Text of mail.error.too_many_rule_actions",
+    "other": "une règle compte au plus 5 actions"
+  },
+  {
+    "id": "mail.error.bad_rule_action",
+    "description": "Text of mail.error.bad_rule_action",
+    "other": "une action de règle est star, unstar, read, unread, archive, trash, label:NOM ou unlabel:NOM"
+  },
+  {
+    "id": "mail.error.rule_system_label",
+    "description": "Text of mail.error.rule_system_label",
+    "other": "une règle n'agit que sur vos libellés : archive et trash sont les actions qui déplacent un message"
+  },
+  {
+    "id": "mail.error.bad_rule_name",
+    "description": "Text of mail.error.bad_rule_name",
+    "other": "un nom de règle fait 1 à 64 lettres minuscules, chiffres, tirets ou tirets bas, et commence par une lettre ou un chiffre"
+  },
+  {
+    "id": "mail.rules.empty",
+    "description": "Text of mail.rules.empty",
+    "other": "aucune règle dans la boîte {{.Mailbox}}"
+  },
+  {
+    "id": "mail.rule.line",
+    "description": "Text of mail.rule.line",
+    "other": "{{.Name}} : {{.Conditions}} -> {{.Actions}}"
+  },
+  {
+    "id": "mail.rule.missing_label",
+    "description": "Text of mail.rule.missing_label",
+    "other": "libellé absent, son action est ignorée : {{.Labels}}"
   }
 ]

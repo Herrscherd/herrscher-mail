@@ -19,7 +19,11 @@ const (
 	keyNoticeBlocked = "mail.notice.blocked"
 	keyNoticeUnread  = "mail.notice.unreadable"
 	keyNoticeUnbuild = "mail.notice.unbuildable"
+	keyNoticeRules   = "mail.notice.rules_uncertain"
 	paramNoticeID    = "id"
+	paramNoticeRules = "rules"
+	paramNoticeCount = "count"
+	maxNoticeIDs     = 10
 	unreadablePrefix = "unreadable:"
 )
 
@@ -62,8 +66,28 @@ func unreadableNotice(identifier string) noticeEntry {
 	return recordNotice(unreadablePrefix+identifier, keyNoticeUnread, identifier)
 }
 
+func uncertainRulesNotice(verdicts []ruleVerdict) noticeEntry {
+	var names []string
+	for index := range verdicts {
+		names = unionIDs(names, verdicts[index].matched)
+	}
+	ids := verdictIDs(verdicts)
+	rules := strings.Join(names, ", ")
+	return noticeEntry{ID: "rules:" + ids[0] + ":" + rules, Key: keyNoticeRules, Params: map[string]any{
+		paramNoticeRules: rules,
+		paramNoticeCount: len(ids),
+		paramNoticeID:    strings.Join(ids[:min(len(ids), maxNoticeIDs)], ", "),
+	}}
+}
+
 func recordNotice(id, key, identifier string) noticeEntry {
 	return noticeEntry{ID: id, Key: key, Params: map[string]any{paramNoticeID: identifier}}
+}
+
+func (g *mailboxGuard) raise(store *library, notice noticeEntry) error {
+	g.noticeMu.Lock()
+	defer g.noticeMu.Unlock()
+	return store.raiseNotice(notice)
 }
 
 func (l *library) noticeState() (noticeState, error) {

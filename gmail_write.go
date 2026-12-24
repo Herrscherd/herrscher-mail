@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptrace"
+	"sync/atomic"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -19,6 +21,7 @@ const (
 	outcomeRefused
 	outcomeThrottled
 	outcomeAmbiguous
+	outcomeUnsent
 )
 
 const (
@@ -42,20 +45,31 @@ func (c gmailClient) write(ctx context.Context, path string, body any, idempoten
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	unknown := false
+	var lastErr error
 	for attempt := 1; ; attempt++ {
+		if spendErr := c.budget.spend(); spendErr != nil {
+			return withOutcome(unknown, errors.Join(lastErr, spendErr))
+		}
 		retryAfter, outcome, err := c.sendOnce(ctx, c.base+path, raw)
 		if outcome == outcomeDone {
 			return nil
 		}
 		unknown = unknown || outcome == outcomeAmbiguous
-		retryable := outcome == outcomeThrottled || (outcome == outcomeAmbiguous && idempotent)
-		if !retryable || attempt == maxAttempts {
+		if outcome == outcomeUnsent && !unknown {
+			err = errors.Join(contracts.ErrConnectorUnsent, err)
+		}
+		if !outcome.retryable(idempotent) || attempt == maxAttempts {
 			return withOutcome(unknown, err)
 		}
 		if pauseErr := pause(ctx, c.delay(attempt, retryAfter)); pauseErr != nil {
-			return withOutcome(unknown, pauseErr)
+			return withOutcome(unknown, errors.Join(err, pauseErr))
 		}
+		lastErr = err
 	}
+}
+
+func (o attemptOutcome) retryable(idempotent bool) bool {
+	return o == outcomeThrottled || o == outcomeUnsent || (o == outcomeAmbiguous && idempotent)
 }
 
 type unknownOutcomeError struct {
@@ -81,7 +95,7 @@ func definitelyNotApplied(err error) bool {
 	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
 		return false
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, contracts.ErrConnectorUnsent) || isBudgetSpent(err) {
 		return true
 	}
 	refusal, refused := errors.AsType[*apiError](err)
@@ -89,20 +103,33 @@ func definitelyNotApplied(err error) bool {
 }
 
 func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (time.Duration, attemptOutcome, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
+	response, connected, err := c.post(ctx, target, "application/json", bytes.NewReader(raw))
+	if err == nil {
+		return writeAnswer(response)
+	}
+	outcome := outcomeUnsent
+	if connected {
+		outcome = outcomeAmbiguous
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, outcome, ctxErr
+	}
+	return 0, outcome, ErrUnreachable
+}
+
+func (c gmailClient) post(ctx context.Context, target, contentType string, body io.Reader) (*http.Response, bool, error) {
+	var connected atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, target, body)
 	if err != nil {
-		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorUnsent, err)
+		return nil, false, err
 	}
 	request.Header.Set("Authorization", "Bearer "+c.token)
-	request.Header.Set("Content-Type", "application/json")
-	response, err := c.http.Do(request)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return 0, outcomeAmbiguous, ctxErr
-		}
-		return 0, outcomeAmbiguous, ErrUnreachable
-	}
-	return writeAnswer(response)
+	request.Header.Set("Content-Type", contentType)
+	client := *c.http
+	client.CheckRedirect = refuseRedirects
+	response, err := client.Do(request)
+	return response, connected.Load(), err
 }
 
 func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error) {

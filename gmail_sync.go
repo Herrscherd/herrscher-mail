@@ -3,7 +3,10 @@ package mail
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 )
 
 const requestsPerPass = 500
@@ -61,11 +64,64 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *
 
 func (s *gmailSync) run(ctx context.Context) error {
 	s.client.budget = &requestBudget{left: requestsPerPass}
-	err := s.pass(ctx)
-	if errors.Is(err, errBudgetSpent) {
-		err = nil
-	}
+	err := withoutBudgetSpent(s.pass(ctx))
 	return errors.Join(err, s.save())
+}
+
+func withoutBudgetSpent(err error) error {
+	if !anyError(err, isBudgetSpent) {
+		return err
+	}
+	if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
+		var kept []error
+		for _, child := range joined.Unwrap() {
+			if remaining := withoutBudgetSpent(child); remaining != nil {
+				kept = append(kept, remaining)
+			}
+		}
+		return errors.Join(kept...)
+	}
+	inner := errors.Unwrap(err)
+	remaining := withoutBudgetSpent(inner)
+	if remaining == nil {
+		return nil
+	}
+	prefix, wrapped := strings.CutSuffix(err.Error(), inner.Error())
+	if !wrapped {
+		return remaining
+	}
+	return fmt.Errorf("%s%w", prefix, remaining)
+}
+
+func isBudgetSpent(err error) bool {
+	return errors.Is(err, errBudgetSpent)
+}
+
+func endsPass(err error) bool {
+	status, isStatus := errors.AsType[*apiError](err)
+	return isBudgetSpent(err) || errors.Is(err, ErrSignInExpired) || (isStatus && status.code == http.StatusTooManyRequests)
+}
+
+func stopsPass(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || anyError(err, endsPass)
+}
+
+func anyError(err error, match func(error) bool) bool {
+	if err == nil {
+		return false
+	}
+	if match(err) {
+		return true
+	}
+	if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
+		for _, child := range joined.Unwrap() {
+			if anyError(child, match) {
+				return true
+			}
+		}
+		return false
+	}
+	return anyError(errors.Unwrap(err), match)
 }
 
 func (s *gmailSync) pass(ctx context.Context) error {
@@ -82,19 +138,24 @@ func (s *gmailSync) pass(ctx context.Context) error {
 		return err
 	}
 	s.departBetween()
+	rulesErr := s.applyRules(ctx)
+	if stopsPass(ctx, rulesErr) {
+		return errors.Join(rulesErr, ctx.Err())
+	}
+	s.departBetween()
 	if s.state.Listing {
 		if err := s.list(ctx); err != nil {
-			return err
+			return errors.Join(rulesErr, err)
 		}
 	}
 	s.departBetween()
 	if s.state.Verify {
 		if err := s.verify(ctx); err != nil {
-			return err
+			return errors.Join(rulesErr, err)
 		}
 	}
 	s.departBetween()
-	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx))
+	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx), rulesErr)
 }
 
 func (s *gmailSync) departBetween() {
@@ -385,7 +446,13 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	if s.exclusions.excludesMessage(message) {
 		return discard()
 	}
-	return s.settleRemote(identifier, observed, func() error { return s.library.put(message) })
+	return s.settleRemote(identifier, observed, func() error {
+		carried, carryErr := carryRules(message, s.library)
+		if carryErr != nil {
+			return carryErr
+		}
+		return s.library.put(carried)
+	})
 }
 
 func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Message, error) {

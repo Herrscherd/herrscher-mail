@@ -12,7 +12,8 @@ queued messages that are due (see Sending below), then runs a Gmail pass only
 when the last one is at least 5 minutes old, so a departure never waits for
 the mailbox and the mailbox is not read more often than before. A pass of the
 Gmail connector runs five phases in order, each with its own
-position saved on disk, all within one budget of 500 Gmail requests:
+position saved on disk, all within one budget of 500 Gmail requests, retries
+included:
 
 1. **History.** `users.history.list` is followed from the saved history
    identifier. A label change or a `messagesDeleted` event is applied, and the
@@ -40,11 +41,11 @@ next pass resumes from the saved positions.
 
 Failures come in two kinds. A general failure (HTTP 401, 403 or 429, a lost
 connection, a spent budget) stops the pass, after the retries that a 429 and a
-403 for a quota are given. It changes no position and puts no
-message on the retry list. A server error (HTTP 5xx) that persists after the
-retries belongs to one message: the message is put on the retry list, the
-position moves past it, and the pass stops with the error. Its stored copy, if
-it has one, stays in place.
+403 for a quota are given. It changes no position and puts no message on the
+retry list. The rules step has its own limits, described under Rules. A server
+error (HTTP 5xx) that persists after the retries belongs to one message: the
+message is put on the retry list, the position moves past it, and the pass stops
+with the error. Its stored copy, if it has one, stays in place.
 
 The retry list is saved with the sync state. Its messages are tried again in the
 last phase of each pass, after the history, the listing and the verification,
@@ -112,8 +113,8 @@ Snooze:
 |---|---|---|
 | 1. The dates of the batch are written in one file write | Dates set and the message is listed as snoozed. The next pass finds INBOX still there and drops the date | Unchanged |
 | 2. batchModify removes INBOX | Dates set. The next pass keeps the date if INBOX left, and drops it otherwise | INBOX removed, if the request was applied |
-| 3a. Gmail refuses (4xx) | Prior dates restored | Unchanged |
-| 3b. No clear answer (5xx, lost connection) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
+| 3a. Gmail refuses (4xx), or no connection is made | Prior dates restored | Unchanged |
+| 3b. No clear answer (3xx, 5xx, connection lost once made) | Dates confirmed and error returned. The next pass asks Gmail for the labels of the message: the date stays if INBOX left, and is dropped if INBOX is still there | Unknown: INBOX may be removed |
 | 4. Success | Local labels applied and dates confirmed | INBOX removed |
 
 Release:
@@ -242,16 +243,16 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   it back to the drafts during those 10 seconds, and the draft is then
   unchanged.
 - `mail schedule --id <draft> --until <instant>` queues the draft for an RFC
-  3339 instant in the future. It can be cancelled until that instant. A message
-  whose instant passed while the daemon was stopped leaves if it is less than
-  one hour late; otherwise it returns to the drafts and an operator notice says
+  3339 instant in the future. It leaves 10 seconds after that instant and can be
+  cancelled until then. A message whose instant passed while the daemon was
+  stopped leaves if it is less than one hour late; otherwise it returns to the drafts and an operator notice says
   so, and nothing is sent.
 - `mail cancel` after the message has started to leave is refused with an
   error. `mail outbox` lists at most 200 messages with their identifiers, states
   (queued, sending, sent, uncertain, blocked, unreadable or returning to the
   draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
-  the list is cut. A message whose draft names an excluded domain shows its
-  identifier and state only.
+  the list is cut. A blocked message, whose draft names an excluded domain,
+  shows its identifier, state and instant only.
 - A message that returns to the drafts (cancelled, refused, late, or resolved as
   `draft`) goes through a `returning` state: its draft is written back first,
   then its operator notice is raised, then its record is removed. A failure in
@@ -267,8 +268,9 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   is refused. A message whose stored content cannot be read can only be settled
   as `sent`. It is an administration operation, reserved to the operator.
 - A queued draft is no longer a draft: `mail discard` is refused until the
-  message is cancelled, and a second `mail send` is refused as already queued.
-  Attachments stay in the draft's files until the message has left.
+  message is cancelled, and a second `mail send` is refused because the draft
+  no longer exists. Attachments stay in the draft's files until the message has
+  left.
 
 The message carries From, To, Cc, Subject (RFC 2047 when it is not
 ASCII), Date, a Message-ID and the reply headers. A reply keeps its thread: the
@@ -278,17 +280,17 @@ as a header. Bcc is written as a header only in the copy sent to Gmail, because
 the send method takes its recipients from the To, Cc and Bcc headers of the
 message (https://developers.google.com/workspace/gmail/api/v1/reference/users/messages/send).
 Google does not document whether the delivered copy keeps its Bcc header; this
-is not verified here. Header values are checked for CR and LF before the message is built. Long headers are folded at
-their blanks to 998 bytes per line; a header without a blank to fold at is
-refused before the message is queued.
+is not verified here. Header values are checked for CR and LF before the message
+is built. Long headers are folded at their blanks to 998 bytes per line; a
+header without a blank to fold at is refused before the message is queued.
 
 A message is sent once. The request is made a single time and the connector
 never retries it. Redirects are never followed. A refusal (any HTTP 4xx answer,
 a rate limit included) returns the message to the drafts with an operator
-notice. A failure before the request is written (the connection was never made), or a missing
-access token, keeps the message queued, and its next attempt waits the remote
-interval of five minutes. Any other failure, such as a 3xx or 5xx answer, or a
-lost connection after the request was written, leaves the message `uncertain`:
+notice. A connection that was never made, or a missing access token, keeps the
+message queued, and its next attempt waits the remote interval of five minutes.
+Any other failure, such as a 3xx or 5xx answer, or a connection lost once it
+was made, leaves the message `uncertain`:
 it is never sent again, the operator is warned through the host notice until
 the notice is acknowledged, and the sent folder must be checked by hand. A 2xx
 answer counts as sent, even when its body cannot be read. The access token and
@@ -377,6 +379,97 @@ before the cut, so an exclusion added later still matches the last recipient of
 a long list. A message that names more than 500 domains, or a domain longer than
 253 bytes, has an incomplete record: it is treated as excluded as soon as the
 instance excludes any domain.
+
+## Rules
+
+A rule has a name, conditions and actions. When a newly arrived message matches
+the conditions, the daemon applies the actions. The conditions use the same
+local search as `search` (`query`, `from`, `to`, `unread`, `attachment`,
+`since`, `until`, but not `folder`): they match the messages stored on this
+machine, not a Gmail query. A rule without conditions is refused.
+
+The operations are `rule-set`, `rules`, `rule-test` and `rule-remove`, and
+`ls` takes a `group` option that lists the messages a rule touched. This call
+creates a rule that stars the messages about a parcel:
+
+    rule-set name=shop query=Colis actions=star
+
+Actions are comma-separated: `star`, `unstar`, `read`, `unread`, `archive`,
+`trash`, `label:<name>` and `unlabel:<name>`. A rule acts only on your own
+labels. System labels such as `INBOX`, `SPAM` or `TRASH` are refused, both when
+the rule is set and when it applies. `archive` and `trash` are the actions that
+move a message. A label whose name contains a comma is refused, because the
+comma separates the actions.
+
+Rules apply in the order they were created, and editing a rule keeps its place.
+A rule applies once to each message. A message only triggers rules when it has
+arrived: drafts, sent mail outside the inbox, spam and trash are never matched.
+The date compared with a rule's creation is the arrival date (`internalDate`),
+not the header date, so a rule never applies to mail that arrived before it.
+
+When two rules ask for different moves, the first move in order wins and the
+other move is dropped; the other actions of both rules are kept. A message
+therefore gets one destination at most.
+
+If a label is deleted, the actions that use it are skipped for the messages
+concerned and are not replayed later. Excluded messages are neither matched
+nor shown by `rule-test`. Removing a rule removes its marks from the messages,
+so a new rule with the same name inherits nothing.
+
+Rules run right after the history step of each sync pass, before the listing
+and verification steps. Each batch of messages is written in three steps:
+
+1. The messages are marked as handled in the local library.
+2. The batch goes to Gmail.
+3. On success the labels are written locally. On a refusal the marks of that
+   batch are removed, so the next pass tries again. When the outcome is
+   unknown, the marks stay and the operator is warned.
+
+If the local write of step 3 fails after Gmail accepted the batch, the marks
+stay: the rule is not replayed, and the local labels catch up with the history
+of the next pass. If the process stops between steps 1 and 2, the rule is not
+applied to that batch. This is deliberate: a rule may then miss a message, but
+it never applies twice. If the marks of a refused batch cannot be removed, they
+stay and the rule is not applied to those messages.
+
+The outcome is unknown when an attempt gets a 3xx or 5xx answer, or loses its
+connection once it was made, and the retries do not end in a success: Gmail may
+have applied the batch. That batch is not sent again: a later pass could
+otherwise undo what you changed in Gmail in the meantime. An operator notice
+names the rules, the number of messages and the first ten message identifiers,
+so you can check them by hand. A connection that was never made counts as a
+refusal.
+
+A refused batch does not stop the others: its errors are joined into the result
+of the pass. Four answers stop the whole pass right after the rules, and the
+pass returns its error: a rate limit (429) on a rule batch, an expired sign-in,
+the request budget of the pass being spent, and a cancelled sync. A forbidden
+answer (403) or a server error on a rule batch stops only the rules; the reads
+of the pass still run. Except after an unknown outcome, the affected messages
+stay pending for the next pass. A rule removed while a pass is running may still
+be applied by that pass.
+Rules follow the Gmail passes, at most one every 5 minutes, with no extra
+spacing. Due messages leave before the rules, never between two batches of the
+same rules step, and again after them when the pass goes on.
+
+Local storage is bounded by the capacity of the mailbox. When messages are
+evicted, the latest date of the evicted messages is kept in
+`rules_horizon.json`, the horizon. A message dated at or before the horizon
+that comes back later is treated as already handled: no rule applies to it.
+The same holds for a message that arrives late with a date before the horizon:
+no rule triggers and no warning is given. The trade-off is that a rule would
+not apply to an old message imported after the horizon has moved past it.
+
+While `rules_horizon.json` is unreadable, eviction keeps every message, so the
+storage bound is not held, and the sync reports the error on every Gmail pass. To
+restore the bound, delete `rules_horizon.json`. Deleting it resets the horizon
+to zero, so an old message that comes back afterwards may then match a rule.
+
+Two local files are never allowed to stop mail. A corrupt `rules.json` is
+reported by the sync and no rule applies, but messages still arrive. A corrupt
+horizon closes the arriving messages (no rule applies to them) and is reported
+while the mailbox has rules. A message whose stored copy is unreadable is
+fetched again and treated as handled, so no rule replays on it.
 
 ## Errors
 

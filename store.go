@@ -300,20 +300,41 @@ func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	if len(l.entries) <= limit {
 		return nil
 	}
+	victims := l.victims(limit, waiting)
+	if err := l.raiseHorizon(latestDate(victims)); err != nil {
+		return err
+	}
+	var failures []error
+	for index := range victims {
+		failures = append(failures, l.remove(victims[index].ID))
+	}
+	return errors.Join(failures...)
+}
+
+func (l *library) victims(limit int, waiting map[string]time.Time) []Message {
 	oldest := l.list()
 	slices.Reverse(oldest)
+	var victims []Message
 	for index := range oldest {
-		if len(l.entries) <= limit {
-			return nil
+		if len(l.entries)-len(victims) <= limit {
+			break
 		}
 		if oldest[index].Starred || hasWaiting(waiting, oldest[index].ID) {
 			continue
 		}
-		if err := l.remove(oldest[index].ID); err != nil {
-			return err
+		victims = append(victims, oldest[index])
+	}
+	return victims
+}
+
+func latestDate(messages []Message) time.Time {
+	var latest time.Time
+	for index := range messages {
+		if messages[index].Date.After(latest) {
+			latest = messages[index].Date
 		}
 	}
-	return nil
+	return latest
 }
 
 func hasWaiting(waiting map[string]time.Time, identifier string) bool {

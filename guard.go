@@ -99,10 +99,20 @@ func (g *mailboxGuard) writeRemote(ctx context.Context, write func() error) erro
 func (g *mailboxGuard) commit(identifier string, observed uint64, apply func() error) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.lastWrite[identifier] > observed {
+	if g.changedLocked(identifier, observed) {
 		return false, nil
 	}
 	return true, apply()
+}
+
+func (g *mailboxGuard) changedLocked(identifier string, observed uint64) bool {
+	return g.lastWrite[identifier] > observed
+}
+
+func (g *mailboxGuard) changedSince(identifier string, observed uint64) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.changedLocked(identifier, observed)
 }
 
 func (g *mailboxGuard) reportDeparture(err error, now time.Time) error {

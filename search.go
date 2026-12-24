@@ -82,20 +82,14 @@ func (e badParamError) MessageParams() map[string]any {
 }
 
 func searchOperation() contracts.Operation[*account] {
+	params := append([]contracts.OperationParam{mailboxParam()}, conditionParams()...)
+	params = append(params,
+		contracts.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
+		contracts.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
+	)
 	return contracts.NewOperation(contracts.OperationSpec{
 		Name: operationSearch, Help: "mail.op.search", Resource: resourceMailbox, Effect: contracts.EffectRead,
-		Params: []contracts.OperationParam{
-			mailboxParam(),
-			{Name: paramQuery, Help: "mail.param.query", Role: contracts.ParamValue},
-			{Name: paramFrom, Help: "mail.param.search_from", Role: contracts.ParamValue},
-			choiceParam(paramTo, "mail.param.search_to", false),
-			choiceParam(paramUnread, "mail.param.unread", false),
-			choiceParam(paramAttachment, "mail.param.attachment", false),
-			{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
-			choiceParam(paramSince, "mail.param.since", false),
-			choiceParam(paramUntil, "mail.param.search_until", false),
-			{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
-		},
+		Params:       params,
 		MaxDataBytes: listDataBytes,
 	}, searchMessages).WithText(searchText)
 }
@@ -105,33 +99,51 @@ func searchMessages(ctx context.Context, mailbox *account, call contracts.Operat
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := mailbox.openLibrary()
+	found, err := mailbox.lookup(ctx, request)
 	if err != nil {
 		return contracts.OperationOutput{}, err
+	}
+	return found.output(request), nil
+}
+
+type lookupResult struct {
+	matched   []Message
+	places    placement
+	truncated bool
+}
+
+func (r lookupResult) output(request searchRequest) contracts.OperationOutput {
+	hits := make([]searchHit, 0, len(r.matched))
+	for index := range r.matched {
+		hits = append(hits, searchHit{summary: summarize(r.matched[index], r.places), Excerpt: request.excerpt(r.matched[index])})
+	}
+	return contracts.OperationOutput{Data: hits, Meta: searchMeta{Truncated: r.truncated, Limit: request.limit}}
+}
+
+func (a *account) lookup(ctx context.Context, request searchRequest) (lookupResult, error) {
+	lib, err := a.openLibrary()
+	if err != nil {
+		return lookupResult{}, err
 	}
 	places, err := lib.layout()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return lookupResult{}, err
 	}
 	if places.unreadable != nil {
-		return contracts.OperationOutput{}, places.unreadable
+		return lookupResult{}, places.unreadable
 	}
 	if !places.known(request.folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
+		return lookupResult{}, ErrUnknownFolder
 	}
-	matched, err := mailbox.search(ctx, lib, request, places)
+	matched, err := a.search(ctx, lib, request, places)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return lookupResult{}, err
 	}
 	truncated := len(matched) > request.limit
 	if truncated {
 		matched = matched[:request.limit]
 	}
-	hits := make([]searchHit, 0, len(matched))
-	for index := range matched {
-		hits = append(hits, searchHit{summary: summarize(matched[index], places), Excerpt: request.excerpt(matched[index])})
-	}
-	return contracts.OperationOutput{Data: hits, Meta: searchMeta{Truncated: truncated, Limit: request.limit}}, nil
+	return lookupResult{matched: matched, places: places, truncated: truncated}, nil
 }
 
 func valueOf(call contracts.OperationCall, name string) string {
@@ -361,10 +373,14 @@ func (a *account) examine(lib *library, request *searchRequest, entry Message) e
 	if err != nil {
 		return examined{err: err}
 	}
-	if a.exclusions.excludesMessage(message) || !request.filters(message) || !request.wordsIn(message) {
+	if a.exclusions.excludesMessage(message) || !request.matches(message) {
 		return examined{}
 	}
 	return examined{message: message, matches: true}
+}
+
+func (r *searchRequest) matches(message Message) bool {
+	return r.filters(message) && r.wordsIn(message)
 }
 
 func (r *searchRequest) filters(message Message) bool {
