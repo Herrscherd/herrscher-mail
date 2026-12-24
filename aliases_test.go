@@ -25,7 +25,7 @@ func primaryEntry() map[string]any {
 	return map[string]any{"sendAsEmail": fakeAddress, "isPrimary": true}
 }
 
-func aliasEntry(address, name string, verification string, isDefault bool) map[string]any {
+func aliasEntry(address, name, verification string, isDefault bool) map[string]any {
 	return map[string]any{"sendAsEmail": address, "displayName": name, "isDefault": isDefault, "verificationStatus": verification}
 }
 

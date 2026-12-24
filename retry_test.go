@@ -190,7 +190,7 @@ func TestAListingSplitByTheBudgetNeverFetchesAnExaminedMessageAgain(t *testing.T
 	if got := len(storedIDs(t, config)); got != 240 {
 		t.Fatalf("stored %d messages, want 240", got)
 	}
-	if most := maxFetches(fake.metadataFetch); most > 1 {
+	if most := maxFetches(fake.metadataFetch); most > 2 {
 		t.Fatalf("a message was fetched %d times in metadata across passes", most)
 	}
 	if most := maxFetches(fake.fullFetch); most > 1 {

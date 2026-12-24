@@ -53,16 +53,9 @@ func (c gmailClient) sendAs(ctx context.Context) ([]sendAsEntry, error) {
 func aliasesOf(entries []sendAsEntry) []Alias {
 	aliases := make([]Alias, 0, len(entries))
 	for _, entry := range entries {
-		if entry.Address == "" {
-			continue
+		if entry.Address != "" {
+			aliases = append(aliases, Alias(entry))
 		}
-		aliases = append(aliases, Alias{
-			Address:      entry.Address,
-			DisplayName:  entry.DisplayName,
-			Primary:      entry.Primary,
-			Default:      entry.Default,
-			Verification: entry.Verification,
-		})
 	}
 	return aliases
 }
@@ -203,43 +196,57 @@ func (a *account) defaultSender() (string, error) {
 	return a.ownAddress()
 }
 
-func (a *account) replySender(message Message) (string, bool, error) {
+type senderPick struct {
+	from  string
+	found bool
+}
+
+func (a *account) replySender(message Message) (senderPick, error) {
 	for _, list := range []string{message.To, message.Cc, message.Bcc} {
-		received, err := mail.ParseAddressList(list)
-		if err != nil {
+		received, parseErr := mail.ParseAddressList(list)
+		if parseErr != nil {
 			continue
 		}
 		for _, address := range received {
-			own, err := a.isOwn(address.Address)
-			if err != nil {
-				return "", false, err
-			}
-			if own {
-				return address.Address, true, nil
-			}
-			alias, found, err := a.verifiedAlias(address.Address)
-			if err != nil {
-				return "", false, err
-			}
-			if found {
-				return alias.header(), true, nil
+			pick, err := a.senderFor(address.Address)
+			if err != nil || pick.found {
+				return pick, err
 			}
 		}
 	}
-	return "", false, nil
+	return senderPick{}, nil
+}
+
+func (a *account) senderFor(address string) (senderPick, error) {
+	own, err := a.isOwn(address)
+	if err != nil {
+		return senderPick{}, err
+	}
+	if own {
+		return senderPick{from: address, found: true}, nil
+	}
+	alias, verified, err := a.verifiedAlias(address)
+	if err != nil || !verified {
+		return senderPick{}, err
+	}
+	return senderPick{from: alias.header(), found: true}, nil
 }
 
 func (a *account) senderVerified(from string) (bool, error) {
-	address, err := mail.ParseAddress(from)
-	if err != nil {
+	address, parsed := senderAddress(from)
+	if !parsed {
 		return false, nil
 	}
-	own, err := a.isOwn(address.Address)
-	if err != nil || own {
-		return own, err
+	pick, err := a.senderFor(address)
+	return pick.found, err
+}
+
+func senderAddress(from string) (string, bool) {
+	address, err := mail.ParseAddress(from)
+	if err != nil {
+		return "", false
 	}
-	_, found, err := a.verifiedAlias(address.Address)
-	return found, err
+	return address.Address, true
 }
 
 func aliasList(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {

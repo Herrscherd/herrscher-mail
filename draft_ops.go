@@ -228,14 +228,8 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 	draft.InReplyTo = replyInReplyTo(message)
 	draft.References = replyReferences(message)
 	draft.ThreadID = message.Thread
-	if _, fromGiven := call.Value(paramFrom); !fromGiven {
-		sender, found, err := a.replySender(message)
-		if err != nil {
-			return err
-		}
-		if found {
-			draft.From = sender
-		}
+	if senderErr := a.answerSender(draft, message, call); senderErr != nil {
+		return senderErr
 	}
 	selves, err := a.selfAddresses()
 	if err != nil {
@@ -254,6 +248,18 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 		}
 		draft.Cc = copies
 	}
+	return nil
+}
+
+func (a *account) answerSender(draft *Draft, message Message, call contracts.OperationCall) error {
+	if _, fromGiven := call.Value(paramFrom); fromGiven {
+		return nil
+	}
+	pick, err := a.replySender(message)
+	if err != nil || !pick.found {
+		return err
+	}
+	draft.From = pick.from
 	return nil
 }
 
