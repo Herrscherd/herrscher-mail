@@ -37,7 +37,13 @@ type listing struct {
 	Truncated bool `json:"truncated"`
 }
 
-const textValue = "Value"
+const (
+	textValue      = "Value"
+	textMailbox    = "Mailbox"
+	textLimit      = "Limit"
+	textName       = "Name"
+	keyLsTruncated = "mail.ls.truncated"
+)
 
 func summarize(message Message, layout placement) summary {
 	return summary{
@@ -97,14 +103,14 @@ func listText(view contracts.TextView) (string, error) {
 		}
 	}
 	if len(items) == 0 {
-		return view.Text("mail.ls.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+		return view.Text("mail.ls.empty", map[string]any{textMailbox: view.Target.String()}), nil
 	}
 	lines := make([]string, 0, len(items)+1)
 	for index := range items {
 		lines = append(lines, summaryLine(&items[index]))
 	}
 	if cut.Truncated {
-		lines = append(lines, view.Text("mail.ls.truncated", map[string]any{"Limit": ListMessages}))
+		lines = append(lines, view.Text(keyLsTruncated, map[string]any{textLimit: ListMessages}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -146,7 +152,7 @@ func readText(view contracts.TextView) (string, error) {
 	}
 	for _, attachment := range message.Attachments {
 		head = append(head, view.Text("mail.read.attachment", map[string]any{
-			"Part": attachment.Part, "Name": attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
+			"Part": attachment.Part, textName: attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
 		}))
 	}
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
@@ -162,7 +168,7 @@ func labelsText(view contracts.TextView) (string, error) {
 		return "", err
 	}
 	if len(found) == 0 {
-		return view.Text("mail.labels.empty", map[string]any{"Mailbox": view.Target.String()}), nil
+		return view.Text("mail.labels.empty", map[string]any{textMailbox: view.Target.String()}), nil
 	}
 	lines := make([]string, 0, len(found))
 	for _, item := range found {

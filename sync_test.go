@@ -25,6 +25,7 @@ const (
 	fakeListPage    = 3
 	fakeHistoryPage = 2
 	systemTrash     = "TRASH"
+	fakeAddress     = "me@example.test"
 )
 
 type fakeEvent struct {
@@ -169,7 +170,7 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/users/me")
 	switch {
 	case path == "/profile":
-		writeJSON(w, map[string]any{"historyId": f.historyID()})
+		writeJSON(w, map[string]any{"historyId": f.historyID(), "emailAddress": fakeAddress})
 	case path == "/labels":
 		writeJSON(w, map[string]any{"labels": f.labels})
 	case path == "/messages":
@@ -412,7 +413,7 @@ func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*c
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.URL+"/users/me", time.Millisecond)
+	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(tb, "work"), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},

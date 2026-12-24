@@ -78,7 +78,7 @@ func (e badParamError) MessageKey() string {
 }
 
 func (e badParamError) MessageParams() map[string]any {
-	return map[string]any{"Name": e.name}
+	return map[string]any{textName: e.name}
 }
 
 func searchOperation() contracts.Operation[*account] {
@@ -445,7 +445,7 @@ func searchText(view contracts.TextView) (string, error) {
 		}
 	}
 	if cut.Truncated {
-		lines = append(lines, view.Text(keySearchTruncated, map[string]any{"Limit": cut.Limit}))
+		lines = append(lines, view.Text(keySearchTruncated, map[string]any{textLimit: cut.Limit}))
 	}
 	return strings.Join(lines, "\n"), nil
 }

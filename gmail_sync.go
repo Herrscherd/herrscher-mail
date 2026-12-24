@@ -19,6 +19,7 @@ const (
 )
 
 type syncState struct {
+	Address       string   `json:"address"`
 	Cursor        string   `json:"cursor"`
 	HistoryToken  string   `json:"history_token"`
 	HistoryOffset int      `json:"history_offset"`
@@ -104,11 +105,11 @@ func (s *gmailSync) refreshLabels(ctx context.Context) error {
 }
 
 func (s *gmailSync) restart(ctx context.Context) error {
-	cursor, err := s.client.profile(ctx)
+	current, err := s.client.profile(ctx)
 	if err != nil {
 		return err
 	}
-	s.state = syncState{Cursor: cursor, Listing: true, Verify: true}
+	s.state = syncState{Address: current.EmailAddress, Cursor: current.HistoryID, Listing: true, Verify: true}
 	return s.save()
 }
 

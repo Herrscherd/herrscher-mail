@@ -28,7 +28,7 @@ func TestASnoozeAskedWhileAReleaseIsInFlightWins(t *testing.T) {
 	released := make(chan error, 1)
 	go func() { released <- syncOnce(connector, config, fake) }()
 	<-held.reached
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	snoozed := make(chan error, 1)
 	go func() {
 		_, err := instance.Run(context.Background(), operationSnooze, call)
@@ -53,7 +53,7 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 	go func() { released <- syncOnce(connector, config, fake) }()
 	<-held.reached
 	before := modifyCount(fake)
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	_, err := instance.Run(ctx, operationSnooze, call)
@@ -99,7 +99,7 @@ func TestAFailedWriteLetsTheNextOneThrough(t *testing.T) {
 
 func TestAConfirmedSnoozeCostsNoRequest(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0d4", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0d4", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func messageReads(f *fakeGmail, id string) int {
 func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
 	fake.relabel("0a1", []string{gmailInbox})
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
 
 func TestAMessagePutBackInTheInboxElsewhereLosesItsDate(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestAMessagePutBackInTheInboxElsewhereLosesItsDate(t *testing.T) {
 func TestASnoozeGmailNeverAppliedIsUndoneByTheNextPass(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: snoozeUntil(time.Hour)})
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
 	}

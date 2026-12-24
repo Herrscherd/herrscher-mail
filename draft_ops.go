@@ -1,0 +1,465 @@
+package mail
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"net/mail"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+)
+
+type draftSummary struct {
+	ID          string    `json:"id"`
+	To          string    `json:"to"`
+	Cc          string    `json:"cc"`
+	Bcc         string    `json:"bcc"`
+	Subject     string    `json:"subject"`
+	Updated     time.Time `json:"updated"`
+	Attachments int       `json:"attachments"`
+}
+
+type draftListing struct {
+	Truncated  bool     `json:"truncated"`
+	Unreadable []string `json:"unreadable,omitempty"`
+}
+
+type draftPersist func(*library, Draft) error
+
+func saveDraftFile(store *library, draft Draft) error {
+	return store.saveDraft(draft)
+}
+
+func unsent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.Join(contracts.ErrConnectorUnsent, err)
+}
+
+func requireDraftsFolder(call contracts.OperationCall) error {
+	if call.Path(paramFolder).String() != folderDrafts {
+		return ErrUnknownFolder
+	}
+	return nil
+}
+
+func draftWrite(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := requireDraftsFolder(call); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	draft, err := mailbox.writeDraft(call)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: draft}, nil
+}
+
+func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
+	identifier, given := call.Value(paramID)
+	if !given || identifier == "" {
+		fresh, err := newDraftID()
+		if err != nil {
+			return Draft{}, err
+		}
+		identifier, given = fresh, false
+	}
+	if !validMessageID(identifier) {
+		return Draft{}, ErrNoDraft
+	}
+	var result Draft
+	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		store := draftStore(a.root)
+		draft, err := a.draftToWrite(store, identifier, given)
+		if err != nil {
+			return err
+		}
+		store.sweepAttachments(identifier, draft)
+		draft, err = a.applyDraftFields(draft, call)
+		if err != nil {
+			return err
+		}
+		if err := store.saveDraft(draft); err != nil {
+			return err
+		}
+		result = draft
+		return nil
+	})
+	return result, err
+}
+
+func (a *account) draftToWrite(store *library, identifier string, existing bool) (Draft, error) {
+	if !existing {
+		return newDraft(identifier), nil
+	}
+	return a.visibleDraft(store, identifier)
+}
+
+func (a *account) visibleDraft(store *library, identifier string) (Draft, error) {
+	draft, err := store.loadDraft(identifier)
+	if err != nil {
+		return Draft{}, err
+	}
+	if draft.excludedBy(a.exclusions) {
+		return Draft{}, ErrNoDraft
+	}
+	return draft, nil
+}
+
+func (a *account) applyDraftFields(draft Draft, call contracts.OperationCall) (Draft, error) {
+	setField := func(target *string, name string) {
+		if value, given := call.Value(name); given {
+			*target = value
+		}
+	}
+	setField(&draft.From, paramFrom)
+	setField(&draft.To, paramRecipients)
+	setField(&draft.Cc, paramCc)
+	setField(&draft.Bcc, paramBcc)
+	setField(&draft.Subject, paramSubject)
+	setField(&draft.Body, paramBody)
+	everyone, err := allOption(call)
+	if err != nil {
+		return Draft{}, err
+	}
+	if reply, given := call.Value(paramReply); given {
+		if err := a.answer(&draft, reply, everyone, call); err != nil {
+			return Draft{}, err
+		}
+	}
+	if draft.From == "" {
+		own, err := a.ownAddress()
+		if err != nil {
+			return Draft{}, err
+		}
+		draft.From = own
+	}
+	if err := draft.validate(); err != nil {
+		return Draft{}, err
+	}
+	if draft.excludedBy(a.exclusions) {
+		return Draft{}, ErrExcludedAddress
+	}
+	draft.Updated = time.Now().UTC()
+	return draft, nil
+}
+
+func allOption(call contracts.OperationCall) (bool, error) {
+	value, given := call.Value(paramAll)
+	if !given {
+		return false, nil
+	}
+	if value != allRecipientsValue {
+		return false, ErrBadChoice
+	}
+	if _, replying := call.Value(paramReply); !replying {
+		return false, ErrAllNeedsReply
+	}
+	return true, nil
+}
+
+func (a *account) ownAddress() (string, error) {
+	var state syncState
+	found, err := draftStore(a.root).readJSON(syncFile, &state)
+	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", nil
+	}
+	return state.Address, nil
+}
+
+func replyInReplyTo(message Message) string {
+	inReplyTo := strings.TrimSpace(message.MessageID)
+	if !messageReference.MatchString(inReplyTo) {
+		return ""
+	}
+	return inReplyTo
+}
+
+func replyReferences(message Message) string {
+	chain := identifiersIn(message.References)
+	if inReplyTo := replyInReplyTo(message); inReplyTo != "" {
+		chain = append(chain, inReplyTo)
+	}
+	return strings.Join(chain, " ")
+}
+
+func (a *account) answer(draft *Draft, identifier string, everyone bool, call contracts.OperationCall) error {
+	message, err := a.message(identifier)
+	if err != nil {
+		return err
+	}
+	_, toGiven := call.Value(paramRecipients)
+	_, subjectGiven := call.Value(paramSubject)
+	_, ccGiven := call.Value(paramCc)
+	copiesCc := everyone && !ccGiven
+	if message.AddressesCut && (!toGiven || copiesCc) {
+		return ErrCopyRecipients
+	}
+	draft.ReplyTo = message.ID
+	draft.InReplyTo = replyInReplyTo(message)
+	draft.References = replyReferences(message)
+	if !toGiven {
+		draft.To = replyRecipient(message)
+	}
+	if !subjectGiven {
+		draft.Subject = replySubject(message.Subject)
+	}
+	if copiesCc {
+		own, err := a.ownAddress()
+		if err != nil {
+			return err
+		}
+		copies, err := withoutAddress(joinAddresses(message.To, message.Cc), own)
+		if err != nil {
+			return err
+		}
+		draft.Cc = copies
+	}
+	return nil
+}
+
+func withoutAddress(list, own string) (string, error) {
+	if strings.TrimSpace(list) == "" {
+		return "", nil
+	}
+	addresses, err := mail.ParseAddressList(list)
+	if err != nil {
+		return "", ErrCopyRecipients
+	}
+	var kept []string
+	for _, address := range addresses {
+		if own != "" && strings.EqualFold(address.Address, own) {
+			continue
+		}
+		kept = append(kept, address.String())
+	}
+	return strings.Join(kept, ", "), nil
+}
+
+func replyRecipient(message Message) string {
+	if message.ReplyTo != "" {
+		return message.ReplyTo
+	}
+	return message.From
+}
+
+func replySubject(subject string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(subject)), replySubjectPrefix) {
+		return subject
+	}
+	return "Re: " + subject
+}
+
+func joinAddresses(parts ...string) string {
+	var kept []string
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			kept = append(kept, trimmed)
+		}
+	}
+	return strings.Join(kept, ", ")
+}
+
+func drafts(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, unreadable, err := mailbox.visibleDrafts()
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	truncated := len(found) > ListMessages
+	if truncated {
+		found = found[:ListMessages]
+	}
+	summaries := make([]draftSummary, 0, len(found))
+	for index := range found {
+		summaries = append(summaries, found[index].summary())
+	}
+	return contracts.OperationOutput{Data: summaries, Meta: draftListing{Truncated: truncated, Unreadable: unreadable}}, nil
+}
+
+func (d *Draft) summary() draftSummary {
+	return draftSummary{ID: d.ID, To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, Updated: d.Updated, Attachments: len(d.Attachments)}
+}
+
+func (a *account) visibleDrafts() ([]Draft, []string, error) {
+	store := draftStore(a.root)
+	ids, err := store.draftIDs()
+	if err != nil {
+		return nil, nil, err
+	}
+	var kept []Draft
+	var unreadable []string
+	for _, identifier := range ids {
+		draft, err := store.loadDraft(identifier)
+		if errors.Is(err, ErrUnreadableDraft) {
+			unreadable = append(unreadable, identifier)
+			continue
+		}
+		if errors.Is(err, ErrNoDraft) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if !draft.excludedBy(a.exclusions) {
+			kept = append(kept, draft)
+		}
+	}
+	slices.SortFunc(kept, func(x, y Draft) int {
+		return cmp.Or(y.Updated.Compare(x.Updated), strings.Compare(x.ID, y.ID))
+	})
+	return kept, unreadable, nil
+}
+
+func draftRead(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	identifier, _ := call.Value(paramID)
+	draft, err := mailbox.visibleDraft(draftStore(mailbox.root), identifier)
+	if err != nil {
+		return contracts.OperationOutput{}, err
+	}
+	return contracts.OperationOutput{Data: draft}, nil
+}
+
+func attach(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := requireDraftsFolder(call); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	source, given := call.Source(paramFile)
+	if !given {
+		return contracts.OperationOutput{}, unsent(contracts.ErrMissingParam)
+	}
+	identifier, _ := call.Value(paramID)
+	name, _ := call.Value(paramAttachmentName)
+	draft, err := mailbox.attachFile(identifier, name, source)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: draft}, nil
+}
+
+func (a *account) attachFile(identifier, rawName string, source io.Reader) (Draft, error) {
+	return a.attachFileWith(identifier, rawName, source, saveDraftFile)
+}
+
+func (a *account) attachFileWith(identifier, rawName string, source io.Reader, persist draftPersist) (Draft, error) {
+	name, err := attachmentName(rawName)
+	if err != nil {
+		return Draft{}, err
+	}
+	if !validMessageID(identifier) {
+		return Draft{}, ErrNoDraft
+	}
+	store := draftStore(a.root)
+	if _, visibleErr := a.visibleDraft(store, identifier); visibleErr != nil {
+		return Draft{}, visibleErr
+	}
+	staged, err := store.stageAttachment(identifier, source)
+	if err != nil {
+		return Draft{}, err
+	}
+	var result Draft
+	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		var placeErr error
+		result, placeErr = a.placeAttachment(store, identifier, name, staged.path, staged.size, persist)
+		return placeErr
+	})
+	if err != nil {
+		return Draft{}, errors.Join(err, removeIfPresent(staged.path), store.removeFilesDirIfEmpty(identifier))
+	}
+	return result, nil
+}
+
+func (a *account) placeAttachment(store *library, identifier, name, staged string, size int64, persist draftPersist) (Draft, error) {
+	draft, err := a.visibleDraft(store, identifier)
+	if err != nil {
+		return Draft{}, err
+	}
+	_, replacing := draft.attachment(name)
+	if !replacing && len(draft.Attachments) >= maxDraftAttachments {
+		return Draft{}, ErrTooManyAttachments
+	}
+	store.sweepAttachments(identifier, draft)
+	file, err := newDraftID()
+	if err != nil {
+		return Draft{}, err
+	}
+	if err := store.placeStaged(identifier, staged, file); err != nil {
+		return Draft{}, err
+	}
+	draft.setAttachment(draftAttachment{Name: name, File: file, Size: size})
+	draft.Updated = time.Now().UTC()
+	if err := persist(store, draft); err != nil {
+		return Draft{}, errors.Join(err, store.removeAttachment(identifier, file))
+	}
+	return draft, nil
+}
+
+func detach(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := requireDraftsFolder(call); err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	identifier, _ := call.Value(paramID)
+	name, _ := call.Value(paramAttachmentName)
+	draft, err := mailbox.detachFile(identifier, name)
+	if err != nil {
+		return contracts.OperationOutput{}, unsent(err)
+	}
+	return contracts.OperationOutput{Data: draft}, nil
+}
+
+func (a *account) detachFile(identifier, name string) (Draft, error) {
+	var result Draft
+	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		store := draftStore(a.root)
+		draft, err := a.visibleDraft(store, identifier)
+		if err != nil {
+			return err
+		}
+		store.sweepAttachments(identifier, draft)
+		if !draft.dropAttachment(name) {
+			return ErrNoAttachment
+		}
+		draft.Updated = time.Now().UTC()
+		if err := store.saveDraft(draft); err != nil {
+			return err
+		}
+		result = draft
+		return nil
+	})
+	return result, err
+}
+
+func discard(open func(string) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		if err := requireDraftsFolder(call); err != nil {
+			return contracts.OperationOutput{}, unsent(err)
+		}
+		identifier, _ := call.Value(paramID)
+		if err := mailbox.discardDraft(open(mailbox.root), identifier); err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+	}
+}
+
+func (a *account) discardDraft(store *library, identifier string) error {
+	if !validMessageID(identifier) {
+		return unsent(ErrNoDraft)
+	}
+	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
+		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
+			return unsent(err)
+		}
+		return store.discardDraft(identifier)
+	})
+}

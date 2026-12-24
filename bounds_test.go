@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,5 +78,27 @@ func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testin
 		if (exclusions{}).excludesMessage(stored) {
 			t.Errorf("%s: a message is excluded although no domain is", name)
 		}
+	}
+}
+
+func TestCutReferencesKeepTheFirstAndTheLastWholeIdentifiers(t *testing.T) {
+	var identifiers []string
+	for index := range 100 {
+		identifiers = append(identifiers, fmt.Sprintf("<message-%03d@shop.example>", index))
+	}
+	message := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "References", Value: strings.Join(identifiers, " ")}}}})
+	kept := strings.Fields(message.References)
+	if len(message.References) > maxFieldBytes || len(kept) < 3 {
+		t.Fatalf("references = %d bytes and %d identifiers, want several within %d bytes", len(message.References), len(kept), maxFieldBytes)
+	}
+	if kept[0] != identifiers[0] {
+		t.Errorf("first reference = %q, want the root of the thread %q", kept[0], identifiers[0])
+	}
+	tail := identifiers[len(identifiers)-len(kept)+1:]
+	if !slices.Equal(kept[1:], tail) {
+		t.Errorf("last references = %q, want the most recent ones, whole and in order: %q", kept[1:], tail)
+	}
+	if !message.Truncated {
+		t.Error("a message with cut references is not marked truncated")
 	}
 }

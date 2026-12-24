@@ -32,7 +32,7 @@
   {
     "id": "mail.op.draft",
     "description": "Help of the operation mail draft",
-    "other": "draft a message in a mailbox (not available yet)"
+    "other": "write a draft in a mailbox, never sent: a reply with --reply, a new draft otherwise"
   },
   {
     "id": "mail.op.send",
@@ -41,8 +41,8 @@
   },
   {
     "id": "mail.error.unavailable",
-    "description": "Error of a draft or send request, refused for now",
-    "other": "not available yet: no message was drafted or sent"
+    "description": "Error of a send request, refused for now",
+    "other": "not available yet: no message was sent"
   },
   {
     "id": "mail.param.folder",
@@ -303,6 +303,226 @@
     "id": "mail.error.snoozes_unreadable",
     "description": "Error for an unreadable file of snoozed messages",
     "other": "the file of snoozed messages cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.op.drafts",
+    "description": "Help of the operation mail drafts",
+    "other": "list the drafts of a mailbox, drafts that name an excluded domain left out"
+  },
+  {
+    "id": "mail.op.draft_read",
+    "description": "Help of the operation mail draft-read",
+    "other": "read one draft of a mailbox"
+  },
+  {
+    "id": "mail.op.attach",
+    "description": "Help of the operation mail attach",
+    "other": "copy a file of the worktree into a draft as an attachment"
+  },
+  {
+    "id": "mail.op.detach",
+    "description": "Help of the operation mail detach",
+    "other": "remove an attachment from a draft"
+  },
+  {
+    "id": "mail.op.discard",
+    "description": "Help of the operation mail discard",
+    "other": "discard a draft and its attachments, nothing is sent"
+  },
+  {
+    "id": "mail.op.check",
+    "description": "Help of the operation mail check",
+    "other": "list the warnings about a draft before it is sent, nothing is corrected"
+  },
+  {
+    "id": "mail.param.draft_id",
+    "description": "Help of the parameter id of the draft operations",
+    "other": "the draft identifier, as mail drafts lists it"
+  },
+  {
+    "id": "mail.param.reply",
+    "description": "Help of the parameter reply",
+    "other": "the identifier of the message the draft answers, as mail ls lists it"
+  },
+  {
+    "id": "mail.param.all",
+    "description": "Help of the parameter all",
+    "other": "true to answer every recipient of the message"
+  },
+  {
+    "id": "mail.param.from",
+    "description": "Help of the parameter from",
+    "other": "the sender address of the draft"
+  },
+  {
+    "id": "mail.param.recipients",
+    "description": "Help of the parameter to of the draft operations",
+    "other": "the recipient addresses, comma separated"
+  },
+  {
+    "id": "mail.param.cc",
+    "description": "Help of the parameter cc",
+    "other": "the copy addresses, comma separated"
+  },
+  {
+    "id": "mail.param.bcc",
+    "description": "Help of the parameter bcc",
+    "other": "the hidden copy addresses, comma separated"
+  },
+  {
+    "id": "mail.param.subject",
+    "description": "Help of the parameter subject",
+    "other": "the subject of the draft"
+  },
+  {
+    "id": "mail.param.body",
+    "description": "Help of the parameter body",
+    "other": "the text of the draft, at most 256 KiB"
+  },
+  {
+    "id": "mail.param.attachment_name",
+    "description": "Help of the parameter name of the attachment operations",
+    "other": "the plain file name of the attachment"
+  },
+  {
+    "id": "mail.param.file",
+    "description": "Help of the parameter file",
+    "other": "the file of the worktree to attach, at most 25 MiB"
+  },
+  {
+    "id": "mail.drafts.empty",
+    "description": "Text of mail drafts when the mailbox holds none",
+    "other": "no draft in the mailbox {{.Mailbox}}"
+  },
+  {
+    "id": "mail.draft.attachment",
+    "description": "Text of one attachment of a draft",
+    "other": "attachment {{.Name}}, {{.Size}} bytes"
+  },
+  {
+    "id": "mail.check.none",
+    "description": "Text of mail check when no warning applies",
+    "other": "no warning: the draft can be reviewed"
+  },
+  {
+    "id": "mail.check.no_recipient",
+    "description": "Warning of mail check: no recipient",
+    "other": "no recipient: add an address in to, cc or bcc"
+  },
+  {
+    "id": "mail.check.empty_subject",
+    "description": "Warning of mail check: empty subject",
+    "other": "the subject is empty"
+  },
+  {
+    "id": "mail.check.attachment_missing",
+    "description": "Warning of mail check: the body announces an attachment that is not attached",
+    "other": "the body announces an attachment, and none is attached"
+  },
+  {
+    "id": "mail.check.external_recipient",
+    "description": "Warning of mail check: recipients outside the domain of the sender",
+    "other": "recipients outside the domain of the sender: {{.Addresses}}"
+  },
+  {
+    "id": "mail.check.private_repository",
+    "description": "Warning of mail check: a linked repository that is private or missing",
+    "other": "the linked repository {{.Repo}} is private or does not exist"
+  },
+  {
+    "id": "mail.check.unverified_repository",
+    "description": "Warning of mail check: a linked repository that could not be checked",
+    "other": "the linked repository {{.Repo}} could not be checked"
+  },
+  {
+    "id": "mail.error.no_draft",
+    "description": "Error of a draft that the mailbox does not hold",
+    "other": "no such draft in this mailbox"
+  },
+  {
+    "id": "mail.error.unreadable_draft",
+    "description": "Error of a stored draft that cannot be read",
+    "other": "the stored draft cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.error.bad_address",
+    "description": "Error of an address that is not a mail address",
+    "other": "an address of the draft is not a valid mail address"
+  },
+  {
+    "id": "mail.error.header_break",
+    "description": "Error of a control character in an address, a subject or a file name",
+    "other": "a control character is not allowed in an address, a subject or a file name"
+  },
+  {
+    "id": "mail.error.field_too_large",
+    "description": "Error of a draft field longer than the connector keeps, with the field name",
+    "other": "the {{.Field}} of the draft is longer than the connector keeps"
+  },
+  {
+    "id": "mail.error.body_too_large",
+    "description": "Error of a body longer than the connector keeps",
+    "other": "the body of the draft is longer than the connector keeps"
+  },
+  {
+    "id": "mail.error.too_many_attachments",
+    "description": "Error of a draft with too many attachments",
+    "other": "a draft holds at most 20 attachments"
+  },
+  {
+    "id": "mail.error.bad_attachment_name",
+    "description": "Error of an attachment name that is not a plain file name",
+    "other": "an attachment name is a plain file name, without a path or a leading dot"
+  },
+  {
+    "id": "mail.error.no_attachment",
+    "description": "Error of an attachment the draft does not hold",
+    "other": "no such attachment in this draft"
+  },
+  {
+    "id": "mail.error.excluded_address",
+    "description": "Error of a draft naming an excluded domain",
+    "other": "an address of the draft is under an excluded domain"
+  },
+  {
+    "id": "mail.check.own_address_unknown",
+    "description": "Warning of mail check: the mailbox address is not known yet, so recipients cannot be compared",
+    "other": "the address of the mailbox is not known yet, so recipients cannot be compared with the sender: sync the mailbox first"
+  },
+  {
+    "id": "mail.draft.reply",
+    "description": "Line of a draft: the message it replies to",
+    "other": "In reply to: {{.Value}}"
+  },
+  {
+    "id": "mail.read.cc",
+    "description": "Line of mail read: the Cc field",
+    "other": "Cc: {{.Value}}"
+  },
+  {
+    "id": "mail.read.bcc",
+    "description": "Line of mail read: the Bcc field",
+    "other": "Bcc: {{.Value}}"
+  },
+  {
+    "id": "mail.drafts.unreadable",
+    "description": "Line of mail drafts: drafts whose stored file cannot be read, kept as they are",
+    "other": "unreadable drafts, kept as they are: {{.ids}}"
+  },
+  {
+    "id": "mail.error.bad_reference",
+    "description": "Error of a reply reference that is not an identifier between angle brackets",
+    "other": "a message reference of the draft is not an identifier between angle brackets, without blank or control character"
+  },
+  {
+    "id": "mail.error.copy_recipients",
+    "description": "Error of a reply whose recipients cannot be copied whole",
+    "other": "the recipients of this message cannot be copied whole: name them with to and cc"
+  },
+  {
+    "id": "mail.error.all_needs_reply",
+    "description": "Error of the all option given without reply",
+    "other": "all copies the recipients of a message: it needs reply"
   },
   {
     "id": "mail.op.search",
