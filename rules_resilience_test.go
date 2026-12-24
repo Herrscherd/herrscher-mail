@@ -113,6 +113,7 @@ func TestWithoutBudgetSpentKeepsOtherErrors(t *testing.T) {
 		{name: "wrapped budget is silent", err: fmt.Errorf("list: %w", errBudgetSpent)},
 		{name: "budget joined with a rules failure keeps the failure", err: errors.Join(errBudgetSpent, ErrRulesUnreadable), want: ErrRulesUnreadable},
 		{name: "nested join keeps the failure", err: errors.Join(errors.Join(ErrRulesUnreadable, errBudgetSpent), errCorrupt), want: errCorrupt},
+		{name: "wrapped join keeps the failure", err: fmt.Errorf("pass: %w", errors.Join(errBudgetSpent, ErrRulesUnreadable)), want: ErrRulesUnreadable},
 		{name: "other error is kept", err: errCorrupt, want: errCorrupt},
 	}
 	for _, tc := range cases {

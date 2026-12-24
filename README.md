@@ -298,7 +298,7 @@ A rule has a name, conditions and actions. When a newly arrived message matches
 the conditions, the daemon applies the actions. The conditions use the same
 local search as `search` (`query`, `from`, `to`, `unread`, `attachment`,
 `since`, `until`, but not `folder`): they match the messages stored on this
-machine, not a Gmail query. A rule without conditions is refused with `ErrEmptySearch`.
+machine, not a Gmail query. A rule without conditions is refused.
 
 The operations are `rule-set`, `rules`, `rule-test` and `rule-remove`, and
 `ls` takes a `group` option that lists the messages a rule touched. This call
@@ -308,10 +308,10 @@ creates a rule that stars the messages about a parcel:
 
 Actions are comma-separated: `star`, `unstar`, `read`, `unread`, `archive`,
 `trash`, `label:<name>` and `unlabel:<name>`. A rule acts only on your own
-labels. System labels such as `INBOX`, `SPAM` or `TRASH` are refused with
-`ErrRuleSystemLabel`, both when the rule is set and when it applies. `archive`
-and `trash` are the actions that move a message. A label whose name contains a
-comma is refused, because the comma separates the actions.
+labels. System labels such as `INBOX`, `SPAM` or `TRASH` are refused, both when
+the rule is set and when it applies. `archive` and `trash` are the actions that
+move a message. A label whose name contains a comma is refused, because the
+comma separates the actions.
 
 Rules apply in the order they were created, and editing a rule keeps its place.
 A rule applies once to each message. A message only triggers rules when it has
@@ -329,18 +329,42 @@ nor shown by `rule-test`. Removing a rule removes its marks from the messages,
 so a new rule with the same name inherits nothing.
 
 Rules run right after the history step of each sync pass, before the listing
-and verification steps. A message or a batch that Gmail refuses does not stop
-the others; the errors are joined into the result of the pass. The pass stops
-early only on a rate limit (429), a forbidden answer (403), a server error, an
-exhausted request budget, an expired sign-in or a cancelled context. The
-affected messages stay pending for the next pass. There is no extra spacing:
-rules follow the sync cadence (`SyncEvery`, 5 minutes).
+and verification steps. Each batch of messages is written in three steps:
 
-Local storage is bounded. When messages are evicted, a horizon is kept in
-`rules_horizon.json`, the latest date of the evicted messages. A message dated
-at or before the horizon that comes back later is treated as already handled:
-no rule applies to it. The trade-off is that a rule would not apply to an old
-message imported after the horizon has moved past it.
+1. The messages are marked as handled in the local library.
+2. The batch goes to Gmail.
+3. On success the labels are written locally. On a refusal the marks of that
+   batch are removed, so the next pass tries again.
+
+If the local write of step 3 fails after Gmail accepted the batch, the marks
+stay: the rule is not replayed, and the local labels catch up with the history
+of the next pass. If the process stops between steps 1 and 2, the rule is not
+applied to that batch. This is deliberate: a rule may then miss a message, but
+it never applies twice. If the marks of a refused batch cannot be removed, they
+stay and the rule is not applied to those messages. A server error is treated as
+a refusal, so a batch that Gmail did apply before failing may be sent again;
+adding or removing a label that is already in that state changes nothing.
+
+A refused batch does not stop the others: its errors are joined into the result
+of the pass. Four answers stop the whole pass right after the rules, and the
+pass returns its error: a rate limit (429) on a rule batch, an expired sign-in,
+the request budget of the pass being spent, and a cancelled sync. A forbidden
+answer (403) or a server error on a rule batch stops only the rules; the reads
+of the pass still run. The affected messages stay pending for the next pass.
+There is no extra spacing: rules follow the sync cadence (`SyncEvery`, 5 minutes).
+
+Local storage is bounded by the capacity of the mailbox. When messages are
+evicted, the latest date of the evicted messages is kept in
+`rules_horizon.json`, the horizon. A message dated at or before the horizon
+that comes back later is treated as already handled: no rule applies to it.
+The same holds for a message that arrives late with a date before the horizon:
+no rule triggers and no warning is given. The trade-off is that a rule would
+not apply to an old message imported after the horizon has moved past it.
+
+While `rules_horizon.json` is unreadable, eviction keeps every message, so the
+storage bound is not held, and the sync reports the error on every pass. To
+restore the bound, delete `rules_horizon.json`. Deleting it resets the horizon
+to zero, so an old message that comes back afterwards may then match a rule.
 
 Two local files are never allowed to stop mail. A corrupt `rules.json` is
 reported by the sync and no rule applies, but messages still arrive. A corrupt

@@ -122,34 +122,40 @@ func evaluateRules(message Message, pending []storedRule, labels []Label) (ruleV
 }
 
 func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, observed uint64) error {
-	var changed, idle, active []ruleVerdict
+	var markOnly, active []ruleVerdict
 	for index := range verdicts {
 		verdict := verdicts[index]
-		switch {
-		case s.guard.changedSince(verdict.message.ID, observed):
-			changed = append(changed, verdict)
-		case verdict.edit.empty():
-			idle = append(idle, verdict)
-		default:
-			active = append(active, verdict)
+		if s.guard.changedSince(verdict.message.ID, observed) || verdict.edit.empty() {
+			markOnly = append(markOnly, verdict)
+			continue
 		}
+		active = append(active, verdict)
 	}
-	failures := []error{s.settleRules(changed, false, change{}), s.settleRules(idle, true, change{})}
+	_, staleErr := s.markRules(markOnly)
+	failures := []error{staleErr}
 	for _, batch := range groupRules(active) {
 		for start := 0; start < len(batch.verdicts); start += maxBatchIDs {
 			chunk := batch.verdicts[start:min(start+maxBatchIDs, len(batch.verdicts))]
-			request := modifyRequest{IDs: verdictIDs(chunk), AddLabelIDs: batch.edit.add, RemoveLabelIDs: batch.edit.remove}
-			if err := s.client.batchModify(ctx, request); err != nil {
-				failures = append(failures, err)
-				if stopsRules(ctx, err) {
-					return errors.Join(failures...)
-				}
-				continue
+			marked, markErr := s.markRules(chunk)
+			err := s.sendRules(ctx, marked, batch.edit)
+			failures = append(failures, markErr, err)
+			if err != nil && stopsRules(ctx, err) {
+				return errors.Join(failures...)
 			}
-			failures = append(failures, s.settleRules(chunk, true, batch.edit))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (s *gmailSync) sendRules(ctx context.Context, verdicts []ruleVerdict, edit change) error {
+	if len(verdicts) == 0 {
+		return nil
+	}
+	request := modifyRequest{IDs: verdictIDs(verdicts), AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove}
+	if err := s.client.batchModify(ctx, request); err != nil {
+		return errors.Join(err, s.unmarkRules(verdicts))
+	}
+	return s.relabelRules(verdicts, edit)
 }
 
 func stopsRules(ctx context.Context, err error) bool {
@@ -187,23 +193,72 @@ func verdictIDs(verdicts []ruleVerdict) []string {
 	return ids
 }
 
-func (s *gmailSync) settleRules(verdicts []ruleVerdict, owned bool, edit change) error {
+func (s *gmailSync) markRules(verdicts []ruleVerdict) ([]ruleVerdict, error) {
 	if len(verdicts) == 0 {
-		return nil
+		return nil, nil
 	}
-	apply := func() error { return s.writeVerdicts(verdicts, owned, edit) }
-	if owned && !edit.empty() {
-		return s.guard.mutate(verdictIDs(verdicts), apply)
-	}
-	return s.guard.hold(apply)
+	var marked []ruleVerdict
+	err := s.guard.hold(func() error {
+		var failures []error
+		for index := range verdicts {
+			verdict := verdicts[index]
+			message, err := s.library.get(verdict.message.ID)
+			if errors.Is(err, ErrNoMessage) {
+				continue
+			}
+			if err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			message.RulesSeen = unionIDs(message.RulesSeen, verdict.seen)
+			message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
+			if putErr := s.library.put(message); putErr != nil {
+				failures = append(failures, putErr)
+				continue
+			}
+			marked = append(marked, verdict)
+		}
+		return errors.Join(errors.Join(failures...), s.library.dropIndex())
+	})
+	return marked, err
 }
 
-func (s *gmailSync) writeVerdicts(verdicts []ruleVerdict, owned bool, edit change) error {
+func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
+	return s.guard.hold(func() error {
+		var failures []error
+		for index := range verdicts {
+			verdict := verdicts[index]
+			message, err := s.library.get(verdict.message.ID)
+			if errors.Is(err, ErrNoMessage) {
+				continue
+			}
+			if err != nil {
+				failures = append(failures, err)
+				continue
+			}
+			for _, name := range verdict.seen {
+				message.RulesSeen = withoutName(message.RulesSeen, name)
+			}
+			for _, name := range verdict.matched {
+				message.RulesMatched = withoutName(message.RulesMatched, name)
+			}
+			if putErr := s.library.put(message); putErr != nil {
+				failures = append(failures, putErr)
+			}
+		}
+		return errors.Join(errors.Join(failures...), s.library.dropIndex())
+	})
+}
+
+func (s *gmailSync) relabelRules(verdicts []ruleVerdict, edit change) error {
+	return s.guard.mutate(verdictIDs(verdicts), func() error { return s.writeLabels(verdicts, edit) })
+}
+
+func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
 	var failures []error
 	var touched []string
 	for index := range verdicts {
-		verdict := verdicts[index]
-		message, err := s.library.get(verdict.message.ID)
+		message, err := s.library.get(verdicts[index].message.ID)
 		if errors.Is(err, ErrNoMessage) {
 			continue
 		}
@@ -211,11 +266,7 @@ func (s *gmailSync) writeVerdicts(verdicts []ruleVerdict, owned bool, edit chang
 			failures = append(failures, err)
 			continue
 		}
-		message.RulesSeen = unionIDs(message.RulesSeen, verdict.seen)
-		message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
-		if owned {
-			message = withLabels(message, edit.apply(message.LabelIDs))
-		}
+		message = withLabels(message, edit.apply(message.LabelIDs))
 		if putErr := s.library.put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue

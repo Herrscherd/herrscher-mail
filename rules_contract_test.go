@@ -444,6 +444,12 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if !slices.Contains(message.RulesMatched, "shop") {
 		t.Errorf("operator-changed n1 matched %v, want shop kept for the group", message.RulesMatched)
 	}
+	if slices.Contains(fake.labelsOf("n1"), gmailStarred) {
+		t.Error("operator-changed n1 was starred remotely")
+	}
+	if slices.Contains(message.LabelIDs, gmailStarred) {
+		t.Error("operator-changed n1 was starred locally")
+	}
 }
 
 func TestRuleCarriedAcrossEvictionNeedsOnlyTheHorizon(t *testing.T) {

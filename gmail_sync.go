@@ -3,7 +3,10 @@ package mail
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 )
 
 const requestsPerPass = 500
@@ -65,23 +68,59 @@ func (s *gmailSync) run(ctx context.Context) error {
 }
 
 func withoutBudgetSpent(err error) error {
-	if err == nil {
-		return nil
-	}
-	joined, isJoined := err.(interface{ Unwrap() []error })
-	if !isJoined {
-		if errors.Is(err, errBudgetSpent) {
-			return nil
-		}
+	if !anyError(err, isBudgetSpent) {
 		return err
 	}
-	var kept []error
-	for _, child := range joined.Unwrap() {
-		if remaining := withoutBudgetSpent(child); remaining != nil {
-			kept = append(kept, remaining)
+	if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
+		var kept []error
+		for _, child := range joined.Unwrap() {
+			if remaining := withoutBudgetSpent(child); remaining != nil {
+				kept = append(kept, remaining)
+			}
 		}
+		return errors.Join(kept...)
 	}
-	return errors.Join(kept...)
+	inner := errors.Unwrap(err)
+	remaining := withoutBudgetSpent(inner)
+	if remaining == nil {
+		return nil
+	}
+	prefix, wrapped := strings.CutSuffix(err.Error(), inner.Error())
+	if !wrapped {
+		return remaining
+	}
+	return fmt.Errorf("%s%w", prefix, remaining)
+}
+
+func isBudgetSpent(err error) bool {
+	return errors.Is(err, errBudgetSpent)
+}
+
+func endsPass(err error) bool {
+	status, isStatus := errors.AsType[*apiError](err)
+	return isBudgetSpent(err) || errors.Is(err, ErrSignInExpired) || (isStatus && status.code == http.StatusTooManyRequests)
+}
+
+func stopsPass(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || anyError(err, endsPass)
+}
+
+func anyError(err error, match func(error) bool) bool {
+	if err == nil {
+		return false
+	}
+	if match(err) {
+		return true
+	}
+	if joined, isJoined := err.(interface{ Unwrap() []error }); isJoined {
+		for _, child := range joined.Unwrap() {
+			if anyError(child, match) {
+				return true
+			}
+		}
+		return false
+	}
+	return anyError(errors.Unwrap(err), match)
 }
 
 func (s *gmailSync) pass(ctx context.Context) error {
@@ -97,6 +136,9 @@ func (s *gmailSync) pass(ctx context.Context) error {
 		return err
 	}
 	rulesErr := s.applyRules(ctx)
+	if stopsPass(ctx, rulesErr) {
+		return errors.Join(rulesErr, ctx.Err())
+	}
 	if s.state.Listing {
 		if err := s.list(ctx); err != nil {
 			return errors.Join(rulesErr, err)
