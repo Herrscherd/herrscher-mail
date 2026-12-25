@@ -372,6 +372,7 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		f.fullFetch = append(f.fullFetch, id)
 	case "metadata":
 		f.metadataFetch = append(f.metadataFetch, id)
+		raw = onlyHeaders(raw, r.URL.Query()["metadataHeaders"])
 	}
 	if f.poisoned[id] == format {
 		if _, err := w.Write([]byte(`{"id":`)); err != nil {
@@ -380,6 +381,13 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	writeJSON(w, raw)
+}
+
+func onlyHeaders(raw rawMessage, names []string) rawMessage {
+	raw.Payload.Headers = slices.DeleteFunc(slices.Clone(raw.Payload.Headers), func(item header) bool {
+		return !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, item.Name) })
+	})
+	return raw
 }
 
 func (f *fakeGmail) remoteIDs() []string {
