@@ -60,7 +60,7 @@ func move(ctx context.Context, mailbox *account, call contracts.OperationCall) (
 }
 
 func snooze(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return mailbox.edit(ctx, call, snoozeEdit)
+	return mailbox.edit(ctx, call, snoozeEdit(mailbox.clock))
 }
 
 func markEdit(_ *library, call contracts.OperationCall) (change, error) {
@@ -170,17 +170,19 @@ func unionIDs(identifiers, more []string) []string {
 	return kept
 }
 
-func snoozeEdit(_ *library, call contracts.OperationCall) (change, error) {
-	raw, _ := call.Value(paramUntil)
-	until, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return change{}, ErrBadSnoozeDate
+func snoozeEdit(now func() time.Time) editPlan {
+	return func(_ *library, call contracts.OperationCall) (change, error) {
+		raw, _ := call.Value(paramUntil)
+		until, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return change{}, ErrBadSnoozeDate
+		}
+		until = until.UTC()
+		if !until.After(now()) {
+			return change{}, ErrSnoozeNotFuture
+		}
+		return change{remove: []string{gmailInbox}, until: until}, nil
 	}
-	until = until.UTC()
-	if !until.After(time.Now()) {
-		return change{}, ErrSnoozeNotFuture
-	}
-	return change{remove: []string{gmailInbox}, until: until}, nil
 }
 
 func requestedIDs(call contracts.OperationCall) ([]string, error) {

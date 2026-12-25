@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -53,6 +54,7 @@ type gmailSync struct {
 	guard      *mailboxGuard
 	between    func()
 	partial    bool
+	clock      func() time.Time
 }
 
 func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard) (*gmailSync, error) {
@@ -63,7 +65,7 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *
 	} else if err != nil {
 		return nil, err
 	}
-	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard}, nil
+	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: time.Now}, nil
 }
 
 func (s *gmailSync) run(ctx context.Context) error {

@@ -155,6 +155,7 @@ func (a *account) pass(ctx context.Context, lib *library, between func()) (bool,
 		return false, err
 	}
 	gmailPass.between = between
+	gmailPass.clock = a.clock
 	err = gmailPass.run(ctx)
 	return !gmailPass.partial, err
 }

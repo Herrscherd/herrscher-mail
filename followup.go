@@ -209,30 +209,10 @@ func followDelay(rule followRule, ruled bool, sent Message, state followState, s
 	return 0, false
 }
 
-func ruleCovering(ruled []Message, sent Message, rules map[string]followRule) (followRule, bool) {
-	covering := -1
-	for position := range ruled {
-		if ruled[position].Date.After(sent.Date) {
-			continue
-		}
-		if covering < 0 || ruled[position].Date.After(ruled[covering].Date) {
-			covering = position
-		}
-	}
-	if covering < 0 {
-		return followRule{}, false
-	}
-	return rules[ruled[covering].ID], true
-}
-
 func trackedSends(messages []Message, own ownership, state followState, setting time.Duration) []followTrack {
 	latest := make(map[string]Message)
-	ruled := make(map[string][]Message)
 	for position := range messages {
 		message := messages[position]
-		if _, found := state.Rules[message.ID]; found {
-			ruled[message.Thread] = append(ruled[message.Thread], message)
-		}
 		if !own.sentToOthers(message) {
 			continue
 		}
@@ -242,10 +222,9 @@ func trackedSends(messages []Message, own ownership, state followState, setting 
 		latest[message.Thread] = message
 	}
 	var tracks []followTrack
-	for thread := range latest {
-		sent := latest[thread]
-		rule, covered := ruleCovering(ruled[thread], sent, state.Rules)
-		if delay, followed := followDelay(rule, covered, sent, state, setting); followed {
+	for thread, sent := range latest {
+		rule, ruled := state.Rules[thread]
+		if delay, followed := followDelay(rule, ruled, sent, state, setting); followed {
 			tracks = append(tracks, followTrack{message: sent, delay: delay, due: sent.Date.Add(delay)})
 		}
 	}
@@ -321,11 +300,6 @@ func (s *followState) prune(messages []Message) {
 	known := make(map[string]bool, len(messages))
 	for index := range messages {
 		known[messages[index].ID] = true
-	}
-	for identifier := range s.Rules {
-		if !known[identifier] {
-			delete(s.Rules, identifier)
-		}
 	}
 	for identifier := range s.Answered {
 		if !known[identifier] {

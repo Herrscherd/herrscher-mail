@@ -44,7 +44,7 @@ func historyKinds() []string {
 }
 
 func metadataHeaders() []string {
-	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences}
+	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences, headerAutoSubmitted}
 }
 
 type gmailClient struct {

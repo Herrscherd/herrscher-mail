@@ -64,40 +64,41 @@ func (a *account) setFollowRule(guard *mailboxGuard, layout placement, folder, i
 }
 
 func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout placement, folder, identifier string, rule followRule) error {
-	if err := a.checkFollowTarget(lib, layout, folder, identifier); err != nil {
+	message, err := a.followTarget(lib, layout, folder, identifier)
+	if err != nil {
 		return err
 	}
 	state, err := lib.followState()
 	if err != nil {
 		return err
 	}
-	state.Rules[identifier] = rule
+	state.Rules[message.Thread] = rule
 	if err := lib.saveFollowState(state); err != nil {
 		return err
 	}
 	return a.followUpNow(guard, a.clock(), nil)
 }
 
-func (a *account) checkFollowTarget(lib *library, layout placement, folder, identifier string) error {
+func (a *account) followTarget(lib *library, layout placement, folder, identifier string) (Message, error) {
 	if err := a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
-		return err
+		return Message{}, err
 	}
-	return a.checkSentByBox(lib, identifier)
+	return a.sentByBoxTarget(lib, identifier)
 }
 
-func (a *account) checkSentByBox(lib *library, identifier string) error {
+func (a *account) sentByBoxTarget(lib *library, identifier string) (Message, error) {
 	message, err := lib.get(identifier)
 	if err != nil {
-		return err
+		return Message{}, err
 	}
 	selves, err := a.selfAddresses()
 	if err != nil {
-		return err
+		return Message{}, err
 	}
 	if !ownership(selves).sentToOthers(message) {
-		return ErrNotSentByBox
+		return Message{}, ErrNotSentByBox
 	}
-	return nil
+	return message, nil
 }
 
 func followups(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {

@@ -557,11 +557,12 @@ folder: a draft is neither tracked nor an answer. Messages sent before the setti
 was first seen are not tracked, and a message sent only to the box's own addresses
 is not tracked. Only the latest send of each thread is tracked.
 
-The `followup` operation sets a rule on one send. The most recent rule posted on a
-send of a thread (`off` included) applies to the later sends of that thread until
-the next rule, so a rule on a send is a rule for the thread. A positive delay of at
-most one year sets the delay, `off` stops the tracking. A zero, negative or longer
-delay is refused, and so is a message the box did not send.
+The `followup` operation sets a rule on the thread of one send. A rule belongs to
+its thread: the last rule set on a thread wins (`off` included), it applies to the
+latest send of that thread, and it keeps applying when the sends of the thread are
+evicted from the local storage. A rule on one thread does not act on another. A
+positive delay of at most one year sets the delay, `off` stops the tracking. A zero,
+negative or longer delay is refused, and so is a message the box did not send.
 
 A reply is a later message of the same thread, from an address that is not one of
 the box's addresses (aliases included), in any folder, and not a draft. Bounces
