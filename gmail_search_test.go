@@ -135,9 +135,9 @@ func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 	server, searcher := searchFixture(t)
 	config := contracts.ConnectorConfig{}
-	for _, bad := range []string{"", "ana", "Ana <ana@example.test>", "ana@example.test OR x@example.test"} {
+	for _, bad := range []string{"", "ana", "Ana <ana@example.test>", "ana@example.test OR x@example.test", "x}ana@example.test", "{ana@example.test", "x|ana@example.test"} {
 		query := searchQuery(10)
-		query.Participants = []string{bad}
+		query.Participants = []string{"op@example.test", bad}
 		_, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query)
 		if !errors.Is(err, ErrSearchParticipant) {
 			t.Errorf("participant %q: err = %v, want ErrSearchParticipant", bad, err)

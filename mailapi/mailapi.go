@@ -21,9 +21,8 @@ var (
 	ErrMailSearchParticipants = errors.New("a mail search names at least one participant")
 )
 
-// MailSearchQuery is a search for the metadata of mails exchanged with some participants about a subject within a window.
+// MailSearchQuery is a search for the metadata of mails about a subject within a window, where at least one of the participants, each an email address, is the sender or a recipient.
 type MailSearchQuery struct {
-	// Participants are email addresses. A mail matches when at least one of them is its sender or one of its recipients.
 	Participants []string
 	Subject      string
 	From         time.Time
