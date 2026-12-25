@@ -131,7 +131,7 @@ func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	criteria := *server.query.Load()
-	for _, want := range []string{`subject:"point budget"`, "after:", "before:", "{from:ana@example.test to:ana@example.test cc:ana@example.test}"} {
+	for _, want := range []string{`subject:"point budget"`, "after:", "before:", "{from:ana@example.test to:ana@example.test cc:ana@example.test from:op@example.test to:op@example.test cc:op@example.test}"} {
 		if !strings.Contains(criteria, want) {
 			t.Errorf("criteria %q lacks %q", criteria, want)
 		}
@@ -151,8 +151,8 @@ func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 	}
 	query := searchQuery("", 10)
 	query.Participants = nil
-	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query); !errors.Is(err, ErrSearchParticipant) {
-		t.Errorf("no participant: err = %v, want ErrSearchParticipant", err)
+	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query); !errors.Is(err, mailapi.ErrMailSearchParticipants) {
+		t.Errorf("no participant: err = %v, want ErrMailSearchParticipants", err)
 	}
 	if server.reads.Load() != 0 || server.query.Load() != nil {
 		t.Fatal("a refused search must not call the mailbox")

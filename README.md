@@ -566,6 +566,8 @@ of `contracts.ConnectorHooks`. The types a peer needs (`MailSearchQuery`,
 `MailMetadata`, `MetadataSearcher` and the merge of several results) live in the
 `mailapi` package, which has no dependency on Gmail. The search answers with
 metadata only, never a body or an attachment, and honours the `exclude` setting.
+A mail matches when at least one of the participants of the query is its sender or
+one of its recipients, and a query without any participant is refused.
 
 Google Workspace accounts use the `gmail` kind and the Gmail API unchanged.
 

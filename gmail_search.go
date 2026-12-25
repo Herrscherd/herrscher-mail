@@ -78,22 +78,20 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 }
 
 func gmailCriteria(query mailapi.MailSearchQuery) (string, error) {
-	if len(query.Participants) == 0 {
-		return "", ErrSearchParticipant
-	}
-	terms := []string{
-		fmt.Sprintf("after:%d", query.From.Unix()),
-		fmt.Sprintf("before:%d", query.To.Unix()),
-		"subject:\"" + strings.ReplaceAll(query.Subject, `"`, "") + "\"",
-	}
+	exchanged := make([]string, 0, len(query.Participants))
 	for _, participant := range query.Participants {
 		address, err := mail.ParseAddress(participant)
 		if err != nil || address.Address != participant {
 			return "", ErrSearchParticipant
 		}
-		terms = append(terms, fmt.Sprintf("{from:%s to:%s cc:%s}", participant, participant, participant))
+		exchanged = append(exchanged, fmt.Sprintf("from:%s to:%s cc:%s", participant, participant, participant))
 	}
-	return strings.Join(terms, " "), nil
+	return strings.Join([]string{
+		fmt.Sprintf("after:%d", query.From.Unix()),
+		fmt.Sprintf("before:%d", query.To.Unix()),
+		"subject:\"" + strings.ReplaceAll(query.Subject, `"`, "") + "\"",
+		"{" + strings.Join(exchanged, " ") + "}",
+	}, " "), nil
 }
 
 func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) ([]string, error) {
