@@ -181,8 +181,8 @@
   },
   {
     "id": "mail.error.search_participant",
-    "description": "Erreur d'une recherche de courrier sans adresse",
-    "other": "une recherche de courrier nomme un ou plusieurs correspondants, chacun une adresse e-mail"
+    "description": "Erreur d'une recherche de courrier dont un correspondant n'est pas une adresse",
+    "other": "une recherche de courrier nomme chaque correspondant par une adresse e-mail"
   },
   {
     "id": "mail.read.attachment",

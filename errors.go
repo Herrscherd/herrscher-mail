@@ -110,8 +110,8 @@ var (
 	ErrBadExclusion = &messageError{text: "an excluded domain is a dotted domain name, such as bank.example", key: keyBadExclusion}
 	// ErrNoStateDir reports a connector given no directory to keep its mail in.
 	ErrNoStateDir = &messageError{text: "the mail connector was given no state directory", key: keyNoStateDir}
-	// ErrSearchParticipant reports a mail search naming a correspondent that is not an address, or naming none.
-	ErrSearchParticipant = &messageError{text: "a mail search names one or more participants, each an email address", key: keySearchParticipant}
+	// ErrSearchParticipant reports a mail search naming a participant that is not an address.
+	ErrSearchParticipant = &messageError{text: "a mail search names each participant by an email address", key: keySearchParticipant}
 	// ErrUnreachable reports a Gmail call that got no answer. It never carries the address, the query or the subject.
 	ErrUnreachable      = &messageError{text: "Gmail could not be reached: try again later", key: keyUnreachable}
 	errUnreadableAnswer = &messageError{text: "the answer of Gmail is not readable", key: keyUnreadableAnswer}

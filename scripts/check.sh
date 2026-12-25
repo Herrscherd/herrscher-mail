@@ -36,16 +36,25 @@ no_dash_punctuation() {
 	fi
 }
 
+check_module() {
+	go mod tidy -diff
+	go mod verify
+	capped go run "$golangci_lint" fmt --diff
+	capped go run "$golangci_lint" run ./...
+	capped go test -race -shuffle=on ./...
+	CGO_ENABLED=0 capped go build ./...
+	capped go run "$govulncheck" ./...
+}
+
 golangci_lint=github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 govulncheck=golang.org/x/vuln/cmd/govulncheck@v1.9.0
 
-go mod tidy -diff
-go mod verify
-capped go run "$golangci_lint" fmt --diff
-capped go run "$golangci_lint" run ./...
 go run ./tools/commentcheck .
 regenerated_from_scratch
 no_dash_punctuation
-capped go test -race -shuffle=on ./...
-CGO_ENABLED=0 capped go build ./...
-capped go run "$govulncheck" ./...
+for module in . mailapi; do
+	(
+		cd "$module"
+		check_module
+	)
+done
