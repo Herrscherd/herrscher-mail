@@ -199,14 +199,19 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	syncIMAP(t, a)
 	fake.setModseq(10)
 	syncIMAP(t, a)
+	incremental := "UID FETCH " + uidSet([]uint32{uid}) + " (UID FLAGS) (CHANGEDSINCE"
+	before := fake.sent(incremental)
 	fake.setModseq(2)
 	fake.setFlags(inbox, uid, `\Seen`)
-	lib := syncIMAP(t, a)
+	lib, err := passIMAP(t, a)
+	if got := fake.sent(incremental) - before; got != 0 {
+		t.Fatalf("a flag fetch with CHANGEDSINCE was sent %d times under a rewound modseq, want none", got)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := bySubject(t, lib)["Flagged later"].LabelIDs; slices.Contains(got, gmailUnread) {
 		t.Fatalf("labels = %v after a flag change under a rewound modseq, want no UNREAD", got)
-	}
-	if got := fake.sent("UID FETCH 1:*"); got != 0 {
-		t.Fatalf("a flag fetch over 1:* was sent %d times", got)
 	}
 }
 

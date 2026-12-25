@@ -53,7 +53,7 @@ var (
 	// ErrIMAPFolderName reports a folder whose name holds a line break or a NUL, which is skipped.
 	ErrIMAPFolderName = &messageError{text: "an IMAP folder name holds a line break or a NUL: the folder is skipped", key: keyIMAPFolderName}
 	// ErrIMAPNonASCII reports a user or password that is not ASCII, which the client refuses to send.
-	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: change them in the account's application password", key: keyIMAPNonASCII}
+	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters", key: keyIMAPNonASCII}
 	// ErrIMAPAddress reports an address setting that is not a bare mail address, and the user is not one either.
 	ErrIMAPAddress = &messageError{text: "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one", key: keyIMAPAddress}
 	// ErrIMAPSearch reports an address search, which the IMAP connector does not offer to peers.

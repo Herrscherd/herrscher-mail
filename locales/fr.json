@@ -1007,7 +1007,7 @@
   {
     "id": "mail.error.imap_non_ascii",
     "description": "Error imap_non_ascii",
-    "other": "l'identifiant et le mot de passe IMAP doivent être en ASCII : changez-les dans le mot de passe d'application du compte"
+    "other": "l'identifiant et le mot de passe IMAP doivent être en ASCII : corrigez le réglage user, ou créez un mot de passe d'application sans caractère accentué"
   },
   {
     "id": "mail.error.imap_address",

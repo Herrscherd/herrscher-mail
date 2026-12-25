@@ -1007,7 +1007,7 @@
   {
     "id": "mail.error.imap_non_ascii",
     "description": "Error imap_non_ascii",
-    "other": "the IMAP user and password must be ASCII: change them in the account's application password"
+    "other": "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters"
   },
   {
     "id": "mail.error.imap_address",

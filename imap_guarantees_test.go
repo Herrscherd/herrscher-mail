@@ -106,6 +106,55 @@ func TestIMAPRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	}
 }
 
+func TestIMAPFolderRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.addFolder("INBOX", `\HasNoChildren`)
+	archive := fake.addFolder("Archive", `\HasNoChildren`)
+	fake.add(archive, fakeRawFrom("alice@example.test", "Archived", "old"))
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	id := bySubject(t, syncIMAP(t, a))["Archived"].ID
+	fake.dropFolder("Archive")
+	failures := 1
+	a.files.remove = func(path string) error {
+		if failures > 0 && filepath.Base(path) == id+".json" {
+			failures--
+			return errors.New("disk busy")
+		}
+		return os.Remove(path)
+	}
+	if _, err := passIMAP(t, a); err == nil {
+		t.Fatal("pass with a failing folder removal = nil, want an error")
+	}
+	if failures != 0 {
+		t.Fatal("the injected removal failure was never hit")
+	}
+	if _, found := bySubject(t, syncIMAP(t, a))["Archived"]; found {
+		t.Fatal("a message of the absent folder survived the next pass")
+	}
+}
+
+func TestIMAPFlagsNotAppliedAreReadAgainOnTheNextPass(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setCondstore()
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Raced", "hi"))
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	id := bySubject(t, syncIMAP(t, a))["Raced"].ID
+	fake.setFlags(inbox, uid, imapFlagSeen)
+	fake.setFlagHook(func() {
+		fake.setFlagHook(nil)
+		if err := a.guards.of(a.root).mutate([]string{id}, func() error { return nil }); err != nil {
+			t.Error(err)
+		}
+	})
+	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; !slices.Contains(got, gmailUnread) {
+		t.Fatalf("labels = %v, want the concurrent local write to win this pass", got)
+	}
+	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; slices.Contains(got, gmailUnread) {
+		t.Fatalf("labels = %v on the next pass, want UNREAD removed", got)
+	}
+}
+
 func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	root := t.TempDir()
 	lib := newLibrary(root, osFiles())
@@ -134,6 +183,14 @@ func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	if !slices.Equal(retired.Retired, []string{"igone"}) {
 		t.Fatalf("Retired after a purge that was not applied = %v, want it kept", retired.Retired)
 	}
+
+	s.state.Folders = map[string]*imapFolder{"Archive": {Known: map[uint32]string{7: "igone"}}}
+	if err := s.dropAbsent(nil); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Folders["Archive"] == nil {
+		t.Fatal("dropAbsent forgot a folder whose removal was not applied")
+	}
 	if !lib.has("igone") {
 		t.Fatal("the message was removed although the removal was not applied")
 	}
@@ -155,7 +212,7 @@ func TestIMAPFlagChangeIsRefreshedWhileAnotherMessageHasNoBody(t *testing.T) {
 	}
 }
 
-func TestIMAPNonASCIIUserIsRefusedBeforeLogin(t *testing.T) {
+func TestIMAPNonASCIIUserIsRefusedBeforeAnyConnection(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	config := imapConfig(t, fake, securityTLS, map[string]string{
