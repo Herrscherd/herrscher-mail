@@ -23,6 +23,7 @@ type account struct {
 	secrets    contracts.ConnectorSecrets
 	guards     *guardTable
 	files      fileOps
+	imap       *imapSettings
 }
 
 func (a *account) draftStore() *library {
@@ -41,6 +42,14 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
+	var imap *imapSettings
+	if config.Kind == kindIMAP {
+		settings, parseErr := parseIMAPSettings(config.Settings)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		imap = &settings
+	}
 	return &account{
 		root:       filepath.Join(config.Dir, config.Instance.String()),
 		capacity:   maxStoredMessages,
@@ -51,6 +60,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		secrets:    secrets,
 		guards:     guards,
 		files:      files,
+		imap:       imap,
 	}, nil
 }
 
@@ -134,6 +144,9 @@ func (a *account) sync(ctx context.Context) error {
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) error {
+	if a.imap != nil {
+		return a.imapPass(ctx, lib)
+	}
 	token, err := a.accessToken(ctx)
 	if err != nil {
 		return err

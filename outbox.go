@@ -120,6 +120,9 @@ func (l *library) recordIDs() (recordIndex, error) {
 }
 
 func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
+	if a.imap != nil {
+		return contracts.OperationOutput{}, unsent(ErrIMAPReadOnly)
+	}
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
