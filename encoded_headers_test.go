@@ -26,8 +26,8 @@ func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*con
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
 	}
-	for _, message := range messages {
-		fake.add(message)
+	for i := range messages {
+		fake.add(messages[i])
 	}
 	connector, config := mailboxConfigExcluding(t, fake, excluded)
 	if err := syncOnce(connector, config, fake); err != nil {

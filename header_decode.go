@@ -24,11 +24,12 @@ func decodeText(text string) string {
 }
 
 func decodeRun(run string) string {
-	var decoded strings.Builder
-	for _, word := range encodedWordOnly.FindAllString(run, -1) {
-		decoded.WriteString(decodeWord(word))
+	words := encodedWordOnly.FindAllString(run, -1)
+	decoded := make([]string, 0, len(words))
+	for _, word := range words {
+		decoded = append(decoded, decodeWord(word))
 	}
-	return decoded.String()
+	return strings.Join(decoded, "")
 }
 
 func decodeWord(word string) string {
