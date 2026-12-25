@@ -26,7 +26,12 @@ func followClock(now *time.Time) func() time.Time {
 
 func followMailbox(t *testing.T, fake *fakeGmail, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
 	t.Helper()
-	connector, config := mailboxConfigWith(t, fake, "bank.example", osFiles(), clock)
+	return followMailboxWithFiles(t, fake, osFiles(), clock)
+}
+
+func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
+	t.Helper()
+	connector, config := mailboxConfigWith(t, fake, "bank.example", files, clock)
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example", settingFollowup: "3d"}}
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
@@ -898,11 +903,12 @@ type replyCase struct {
 
 func TestARepliesThatAreNotAnswersKeepTheNoticeWhetherOrNotTheBodyIsReadable(t *testing.T) {
 	cases := map[string]replyCase{
-		"an alias of the box":           {from: aliasAddress, prepare: useAliasAddress, mutate: identityMessage},
-		"a bounce":                      {from: "Mail Delivery <mailer-daemon@mail.example>", prepare: noPreparation, mutate: reportMessage},
-		"an automatic reply":            {from: friendAddress, prepare: noPreparation, mutate: autoMessage},
-		"an unreadable automatic reply": {from: friendAddress, prepare: poisonReply, mutate: autoMessage},
-		"an unreadable bounce":          {from: "mailer-daemon@mail.example", prepare: poisonReply, mutate: reportMessage},
+		"an alias of the box":                {from: aliasAddress, prepare: useAliasAddress, mutate: identityMessage},
+		"a bounce":                           {from: "Mail Delivery <mailer-daemon@mail.example>", prepare: noPreparation, mutate: reportMessage},
+		"an automatic reply":                 {from: friendAddress, prepare: noPreparation, mutate: autoMessage},
+		"an unreadable automatic reply":      {from: friendAddress, prepare: poisonReply, mutate: autoMessage},
+		"an unreadable bounce":               {from: "mailer-daemon@mail.example", prepare: poisonReply, mutate: reportMessage},
+		"an unreadable report from a friend": {from: friendAddress, prepare: poisonReply, mutate: reportMessage},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -949,6 +955,45 @@ func noPreparation(*fakeGmail) {}
 
 func poisonReply(fake *fakeGmail) {
 	fake.poisoned["r1"] = "full"
+}
+
+func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
+	refusing := false
+	files := osFiles()
+	rename := files.rename
+	files.rename = func(oldpath, newpath string) error {
+		if refusing {
+			return errors.New("disk full")
+		}
+		return rename(oldpath, newpath)
+	}
+	connector, config, instance := followMailboxWithFiles(t, fake, files, followClock(&now))
+	syncOK(t, connector, config, fake)
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "5d"})); err != nil {
+		t.Fatal(err)
+	}
+	refusing = true
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err == nil {
+		t.Fatal("a follow-up refused by the disk returned no error")
+	}
+	refusing = false
+	now = base.Add(time.Hour + 4*followDay)
+	syncOK(t, connector, config, fake)
+	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
+		t.Fatalf("notice %+v at 4d after a refused off, want none: the 5d rule of the thread must still apply", notice)
+	}
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
+		t.Fatalf("retried follow-up returned %v, want success", err)
+	}
+	now = base.Add(time.Hour + 6*followDay)
+	syncOK(t, connector, config, fake)
+	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
+		t.Fatalf("notice %+v after the retried off, want none", notice)
+	}
 }
 
 func identityMessage(raw rawMessage) rawMessage { return raw }
