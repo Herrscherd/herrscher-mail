@@ -66,6 +66,51 @@ following passes.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
 
+## IMAP (read only)
+
+The `imap` kind reads a mailbox over IMAP, for example Proton Mail through
+Proton Mail Bridge. It is read only: edits, queued sends and scheduled sends
+return `ErrConnectorUnsent` before any network call. SMTP is not implemented
+yet.
+
+Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
+default, or `starttls`; any other value is refused), `user`, `address` (the
+user by default), `fingerprint` (optional SHA-256 of the server certificate, in
+hexadecimal, colons allowed), `exclude`, and the password as a secret.
+
+Security:
+- Without a fingerprint, the certificate chain must verify for the host. A
+  self-signed certificate is refused, and no option ignores certificate errors.
+- With a fingerprint, the SHA-256 of the leaf certificate must match it, and
+  the chain and host name are not checked. A refusal reports the fingerprint
+  seen, so the operator can compare it.
+- STARTTLS must be advertised in CAPABILITY before the upgrade. A server that
+  does not offer it, or that sends data before the handshake ends, is refused
+  before LOGIN.
+- The password is sent only after the handshake. It never appears in an error
+  or in the output, even when the server echoes it.
+
+Sync:
+- Folders come from LIST, and `\Noselect` folders are skipped. Names are
+  decoded from modified UTF-7 for the labels. INBOX, `\Sent`, `\Drafts`,
+  `\Trash` and `\Junk` map to INBOX, SENT, DRAFT, TRASH and SPAM; other
+  folders become user labels.
+- A message is identified by its folder, its UIDVALIDITY and its UID. A copy in
+  another folder is a separate entry, and a move appears as a removal plus an
+  addition.
+- Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
+  before the body is downloaded. Reading never sets `\Seen`.
+- Flags are refreshed with CONDSTORE (`CHANGEDSINCE`) when the server has it.
+- A pass is bounded to 200 messages or 16 MiB and resumes from `imap.json`.
+  Deletions happen only after a complete SEARCH. A new UIDVALIDITY re-reads the
+  folder, and the old entries go only once that re-read is complete.
+- MIME: multipart, base64 and quoted-printable, charsets, RFC 2231 and RFC 2047
+  file names, with bounds on depth, part count and size. A message that cannot
+  be read is kept with its headers and marked `truncated`.
+
+Not covered yet: the peer hook and the own-address lookup use the OAuth token,
+so they do not work with IMAP.
+
 ## Encoded headers
 
 The headers of a message are decoded once, when the message is stored. The
