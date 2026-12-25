@@ -28,9 +28,10 @@ const (
 )
 
 type noticeEntry struct {
-	ID     string         `json:"id"`
-	Key    string         `json:"key"`
-	Params map[string]any `json:"params,omitempty"`
+	ID       string         `json:"id"`
+	Key      string         `json:"key"`
+	Params   map[string]any `json:"params,omitempty"`
+	Withdraw bool           `json:"withdraw,omitempty"`
 }
 
 type noticeState struct {
@@ -162,7 +163,7 @@ func notifyOperator(guards *guardTable) func(context.Context, contracts.Connecto
 		}
 		notices := make([]contracts.OperatorNotice, 0, len(state.Pending))
 		for _, item := range state.Pending {
-			notices = append(notices, contracts.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params})
+			notices = append(notices, contracts.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params, Withdraw: item.Withdraw})
 		}
 		return notices, nil
 	}

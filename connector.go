@@ -245,6 +245,8 @@ func newConnectorWith(files fileOps, client, forge *http.Client, api string, bac
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, outbox).WithText(outboxText),
+		followupOperation(),
+		followupsOperation(),
 	).WithHooks(contracts.ConnectorHooks{
 		Holds:       holds,
 		Forget:      forget,
@@ -290,6 +292,7 @@ func kinds() []contracts.ConnectorKind {
 			Settings: []contracts.ConnectorSetting{
 				{Key: settingClientID, Help: "mail.setting.client_id", Required: true},
 				{Key: settingExclude, Help: "mail.setting.exclude"},
+				{Key: settingFollowup, Help: "mail.setting.followup"},
 			},
 		},
 	}

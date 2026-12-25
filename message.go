@@ -37,32 +37,34 @@ type Attachment struct {
 
 // Message is a synced message as the store keeps it, with its headers and a bounded plain text body.
 type Message struct {
-	ID           string       `json:"id"`
-	Thread       string       `json:"thread"`
-	From         string       `json:"from"`
-	Sender       string       `json:"sender"`
-	ReplyTo      string       `json:"reply_to"`
-	To           string       `json:"to"`
-	Cc           string       `json:"cc"`
-	Bcc          string       `json:"bcc"`
-	Subject      string       `json:"subject"`
-	MessageID    string       `json:"message_id"`
-	InReplyTo    string       `json:"in_reply_to"`
-	References   string       `json:"references"`
-	Date         time.Time    `json:"date"`
-	LabelIDs     []string     `json:"label_ids"`
-	Unread       bool         `json:"unread"`
-	Starred      bool         `json:"starred"`
-	Snippet      string       `json:"snippet"`
-	Body         string       `json:"body"`
-	Truncated    bool         `json:"truncated"`
-	Attachments  []Attachment `json:"attachments"`
-	Domains      []string     `json:"domains"`
-	DomainsCut   bool         `json:"domains_cut"`
-	AddressesCut bool         `json:"addresses_cut"`
-	RulesSeen    []string     `json:"rules_seen,omitempty"`
-	RulesMatched []string     `json:"rules_matched,omitempty"`
-	RulesClosed  bool         `json:"rules_closed,omitempty"`
+	ID            string       `json:"id"`
+	Thread        string       `json:"thread"`
+	From          string       `json:"from"`
+	Sender        string       `json:"sender"`
+	ReplyTo       string       `json:"reply_to"`
+	To            string       `json:"to"`
+	Cc            string       `json:"cc"`
+	Bcc           string       `json:"bcc"`
+	Subject       string       `json:"subject"`
+	MessageID     string       `json:"message_id"`
+	InReplyTo     string       `json:"in_reply_to"`
+	References    string       `json:"references"`
+	Date          time.Time    `json:"date"`
+	LabelIDs      []string     `json:"label_ids"`
+	Unread        bool         `json:"unread"`
+	Starred       bool         `json:"starred"`
+	Snippet       string       `json:"snippet"`
+	Body          string       `json:"body"`
+	Truncated     bool         `json:"truncated"`
+	Attachments   []Attachment `json:"attachments"`
+	Domains       []string     `json:"domains"`
+	DomainsCut    bool         `json:"domains_cut"`
+	AddressesCut  bool         `json:"addresses_cut"`
+	RulesSeen     []string     `json:"rules_seen,omitempty"`
+	RulesMatched  []string     `json:"rules_matched,omitempty"`
+	RulesClosed   bool         `json:"rules_closed,omitempty"`
+	AutoSubmitted string       `json:"auto_submitted,omitempty"`
+	ContentType   string       `json:"content_type,omitempty"`
 }
 
 func validMessageID(identifier string) bool {

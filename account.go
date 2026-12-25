@@ -14,15 +14,16 @@ import (
 const httpTimeout = 60 * time.Second
 
 type account struct {
-	root       string
-	capacity   int
-	exclusions exclusions
-	api        string
-	http       *http.Client
-	backoff    time.Duration
-	secrets    contracts.ConnectorSecrets
-	guards     *guardTable
-	files      fileOps
+	root        string
+	capacity    int
+	exclusions  exclusions
+	api         string
+	http        *http.Client
+	backoff     time.Duration
+	secrets     contracts.ConnectorSecrets
+	guards      *guardTable
+	files       fileOps
+	followDelay time.Duration
 }
 
 func (a *account) draftStore() *library {
@@ -41,16 +42,21 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
+	followDelay, err := followupSetting(config.Settings.Get(settingFollowup))
+	if err != nil {
+		return nil, err
+	}
 	return &account{
-		root:       filepath.Join(config.Dir, config.Instance.String()),
-		capacity:   maxStoredMessages,
-		exclusions: excluded,
-		api:        api,
-		http:       client,
-		backoff:    backoff,
-		secrets:    secrets,
-		guards:     guards,
-		files:      files,
+		root:        filepath.Join(config.Dir, config.Instance.String()),
+		capacity:    maxStoredMessages,
+		exclusions:  excluded,
+		api:         api,
+		http:        client,
+		backoff:     backoff,
+		secrets:     secrets,
+		guards:      guards,
+		files:       files,
+		followDelay: followDelay,
 	}, nil
 }
 
@@ -129,22 +135,25 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	started := guard.now()
-	passErr := a.pass(ctx, lib, depart)
-	return errors.Join(departErr, passErr, a.tidy(guard, lib, started))
+	passStarted := followNow(ctx)
+	complete, passErr := a.pass(ctx, lib, depart)
+	report := &syncReport{started: passStarted, failed: passErr != nil || !complete}
+	return errors.Join(departErr, passErr, a.tidy(guard, lib, started), a.followUp(guard, followNow(ctx), report))
 }
 
-func (a *account) pass(ctx context.Context, lib *library, between func()) error {
+func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
 	token, err := a.accessToken(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
 	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
 	if err != nil {
-		return err
+		return false, err
 	}
 	gmailPass.between = between
-	return gmailPass.run(ctx)
+	err = gmailPass.run(ctx)
+	return !gmailPass.partial, err
 }
 
 func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {

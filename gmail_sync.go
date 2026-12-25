@@ -52,6 +52,7 @@ type gmailSync struct {
 	state      syncState
 	guard      *mailboxGuard
 	between    func()
+	partial    bool
 }
 
 func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard) (*gmailSync, error) {
@@ -67,7 +68,9 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *
 
 func (s *gmailSync) run(ctx context.Context) error {
 	s.client.budget = &requestBudget{left: requestsPerPass}
-	err := withoutBudgetSpent(s.pass(ctx))
+	passErr := s.pass(ctx)
+	s.partial = anyError(passErr, isBudgetSpent)
+	err := withoutBudgetSpent(passErr)
 	return errors.Join(err, s.save())
 }
 
