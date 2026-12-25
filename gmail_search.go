@@ -36,6 +36,9 @@ func (s metadataSearch) bind(config contracts.ConnectorConfig, secrets contracts
 }
 
 func (s metadataSearch) peer(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (any, error) {
+	if config.Kind == kindIMAP {
+		return nil, ErrIMAPSearch
+	}
 	return s.bind(config, secrets), nil
 }
 

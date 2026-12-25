@@ -12,53 +12,65 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	imapDialTimeout     = 30 * time.Second
-	imapCommandTimeout  = 2 * time.Minute
-	imapCommandBytes    = 64 << 20
-	imapLiteralKeep     = 4 << 20
-	imapMaxDepth        = 16
-	imapMaxValues       = 1 << 20
-	imapMaxQuoted       = 64 << 10
-	imapMaxNumberDigits = 10
+	imapCommandBytes     = 64 << 20
+	imapMaxLines         = 1 << 16
+	imapHandshakeTimeout = 30 * time.Second
+	imapCommandTimeout   = 2 * time.Minute
 )
 
-type imapValue struct {
-	text      string
-	list      []imapValue
-	isList    bool
-	bare      bool
-	truncated bool
+type imapTimeouts struct {
+	handshake time.Duration
+	command   time.Duration
+}
+
+func defaultIMAPTimeouts() imapTimeouts {
+	return imapTimeouts{handshake: imapHandshakeTimeout, command: imapCommandTimeout}
 }
 
 type imapConn struct {
-	raw    net.Conn
-	conn   net.Conn
-	reader *bufio.Reader
-	stop   func() bool
-	tag    int
-	left   int
-	values int
+	raw     net.Conn
+	conn    net.Conn
+	reader  *bufio.Reader
+	stop    func() bool
+	tag     int
+	left    int
+	values  int
+	command time.Duration
+	setup   bool
 }
 
 func dialIMAP(ctx context.Context, settings imapSettings) (*imapConn, error) {
-	dialer := net.Dialer{Timeout: imapDialTimeout}
+	dialer := net.Dialer{Timeout: settings.timeouts.handshake}
 	raw, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(settings.host, settings.port))
 	if err != nil {
-		return nil, err
+		return nil, networkError(err)
 	}
-	session := &imapConn{raw: raw, conn: raw, reader: bufio.NewReader(raw)}
+	session := &imapConn{raw: raw, conn: raw, reader: bufio.NewReader(raw), command: settings.timeouts.command, setup: true}
 	session.stop = context.AfterFunc(ctx, func() { closeQuietly(raw) })
+	if err := raw.SetDeadline(time.Now().Add(settings.timeouts.handshake)); err != nil {
+		session.close()
+		return nil, networkError(err)
+	}
 	if err := session.open(ctx, settings); err != nil {
 		session.close()
 		return nil, err
 	}
+	session.setup = false
 	return session, nil
+}
+
+func networkError(err error) error {
+	var keyed interface{ MessageKey() string }
+	if err == nil || errors.As(err, &keyed) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrIMAPNetwork, err)
 }
 
 func closeQuietly(closer io.Closer) {
@@ -89,7 +101,7 @@ func (c *imapConn) open(ctx context.Context, settings imapSettings) error {
 func (c *imapConn) requireSTARTTLS() error {
 	reply, err := c.run("CAPABILITY")
 	if err != nil {
-		return ErrIMAPNoSTARTTLS
+		return err
 	}
 	for _, line := range reply.lines {
 		for _, value := range line[1:] {
@@ -103,7 +115,10 @@ func (c *imapConn) requireSTARTTLS() error {
 
 func (c *imapConn) startTLSCommand() error {
 	if _, err := c.run("STARTTLS"); err != nil {
-		return ErrIMAPNoSTARTTLS
+		if errors.Is(err, ErrIMAPRefused) {
+			return ErrIMAPNoSTARTTLS
+		}
+		return err
 	}
 	if c.reader.Buffered() > 0 {
 		return ErrIMAPPlaintext
@@ -114,7 +129,7 @@ func (c *imapConn) startTLSCommand() error {
 func (c *imapConn) upgrade(ctx context.Context, settings imapSettings) error {
 	tlsConn := tls.Client(c.raw, tlsConfig(settings))
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
-		return err
+		return networkError(err)
 	}
 	c.conn = tlsConn
 	c.reader = bufio.NewReader(tlsConn)
@@ -157,10 +172,10 @@ func checkPeer(state tls.ConnectionState, settings imapSettings) error {
 }
 
 func (c *imapConn) greeting() error {
-	c.left = imapCommandBytes
+	c.values, c.left = 0, imapCommandBytes
 	line, err := c.readLine()
 	if err != nil {
-		return err
+		return networkError(err)
 	}
 	if len(line) < 2 || line[0].text != "*" || !isStatusOK(line[1].text) {
 		return ErrIMAPRefused
@@ -176,11 +191,29 @@ func (c *imapConn) login(user, password string) error {
 	if strings.ContainsAny(user+password, "\r\n\x00") {
 		return ErrIMAPSetting
 	}
+	if !asciiOnly(password) {
+		return ErrIMAPNonASCII
+	}
 	_, err := c.run("LOGIN " + quoteIMAP(user) + " " + quoteIMAP(password))
 	if errors.Is(err, ErrIMAPRefused) {
 		return ErrIMAPLogin
 	}
 	return err
+}
+
+func asciiOnly(text string) bool {
+	for index := range len(text) {
+		if text[index] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *imapConn) logout() {
+	if _, err := c.run("LOGOUT"); err != nil {
+		return
+	}
 }
 
 func quoteIMAP(text string) string {
@@ -194,29 +227,52 @@ type imapReply struct {
 func (c *imapConn) run(command string) (imapReply, error) {
 	c.tag++
 	tag := fmt.Sprintf("T%d", c.tag)
-	if err := c.conn.SetDeadline(time.Now().Add(imapCommandTimeout)); err != nil {
-		return imapReply{}, err
+	c.values, c.left = 0, imapCommandBytes
+	if err := c.armDeadline(); err != nil {
+		return imapReply{}, networkError(err)
 	}
 	if _, err := io.WriteString(c.conn, tag+" "+command+"\r\n"); err != nil {
-		return imapReply{}, err
+		return imapReply{}, networkError(err)
 	}
-	c.left = imapCommandBytes
+	return c.readReply(tag)
+}
+
+func (c *imapConn) armDeadline() error {
+	if c.setup {
+		return nil
+	}
+	return c.conn.SetDeadline(time.Now().Add(c.command))
+}
+
+func (c *imapConn) readReply(tag string) (imapReply, error) {
 	var reply imapReply
 	for {
 		line, err := c.readLine()
 		if err != nil {
-			return reply, err
+			return reply, networkError(err)
 		}
-		if len(line) == 0 {
-			continue
-		}
-		if line[0].text == tag && !line[0].isList {
+		if isTagged(line, tag) {
 			return reply, statusError(line)
 		}
-		if line[0].text == "*" {
-			reply.lines = append(reply.lines, line)
+		if err := reply.add(line); err != nil {
+			return reply, err
 		}
 	}
+}
+
+func isTagged(line []imapValue, tag string) bool {
+	return len(line) > 0 && line[0].text == tag && !line[0].isList
+}
+
+func (r *imapReply) add(line []imapValue) error {
+	if len(line) == 0 || line[0].text != "*" {
+		return nil
+	}
+	if len(r.lines) >= imapMaxLines {
+		return ErrIMAPOversized
+	}
+	r.lines = append(r.lines, line)
+	return nil
 }
 
 func statusError(line []imapValue) error {
@@ -229,206 +285,4 @@ func statusError(line []imapValue) error {
 func (c *imapConn) close() {
 	c.stop()
 	closeQuietly(c.raw)
-}
-
-func (c *imapConn) readLine() ([]imapValue, error) {
-	c.values = 0
-	return c.readValues(0)
-}
-
-func (c *imapConn) readValues(depth int) ([]imapValue, error) {
-	var values []imapValue
-	for {
-		next, err := c.readByte()
-		if err != nil {
-			return nil, err
-		}
-		if next == ' ' {
-			continue
-		}
-		if next == '\r' || next == ')' {
-			return values, c.closeList(next, depth)
-		}
-		value, err := c.readValue(next, depth)
-		if err != nil {
-			return nil, err
-		}
-		values = append(values, value)
-		c.values++
-		if c.values > imapMaxValues {
-			return nil, ErrIMAPOversized
-		}
-	}
-}
-
-func (c *imapConn) closeList(terminator byte, depth int) error {
-	if terminator == ')' {
-		if depth == 0 {
-			return ErrIMAPMalformed
-		}
-		return nil
-	}
-	if depth > 0 {
-		return ErrIMAPMalformed
-	}
-	newline, err := c.readByte()
-	if err != nil {
-		return err
-	}
-	if newline != '\n' {
-		return ErrIMAPMalformed
-	}
-	return nil
-}
-
-func (c *imapConn) readValue(first byte, depth int) (imapValue, error) {
-	switch first {
-	case '(':
-		if depth == imapMaxDepth {
-			return imapValue{}, ErrIMAPOversized
-		}
-		inner, err := c.readValues(depth + 1)
-		if err != nil {
-			return imapValue{}, err
-		}
-		return imapValue{list: inner, isList: true}, nil
-	case '"':
-		text, err := c.readQuoted()
-		if err != nil {
-			return imapValue{}, err
-		}
-		return imapValue{text: text}, nil
-	case '{':
-		return c.readLiteral()
-	default:
-		if err := c.reader.UnreadByte(); err != nil {
-			return imapValue{}, err
-		}
-		atom, err := c.readAtom()
-		if err != nil {
-			return imapValue{}, err
-		}
-		return imapValue{text: atom, bare: true}, nil
-	}
-}
-
-func (c *imapConn) readByte() (byte, error) {
-	if c.left <= 0 {
-		return 0, ErrIMAPOversized
-	}
-	c.left--
-	return c.reader.ReadByte()
-}
-
-func (c *imapConn) readAtom() (string, error) {
-	var atom []byte
-	for {
-		next, err := c.reader.Peek(1)
-		if err != nil {
-			return "", err
-		}
-		if strings.IndexByte(" ()\"{\r\n", next[0]) >= 0 {
-			break
-		}
-		symbol, err := c.readByte()
-		if err != nil {
-			return "", err
-		}
-		atom = append(atom, symbol)
-	}
-	if len(atom) == 0 {
-		return "", ErrIMAPMalformed
-	}
-	return string(atom), nil
-}
-
-func (c *imapConn) readQuoted() (string, error) {
-	var text []byte
-	for {
-		symbol, err := c.readByte()
-		if err != nil {
-			return "", err
-		}
-		switch symbol {
-		case '"':
-			return string(text), nil
-		case '\\':
-			escaped, err := c.readByte()
-			if err != nil {
-				return "", err
-			}
-			text = append(text, escaped)
-		case '\r', '\n':
-			return "", ErrIMAPMalformed
-		default:
-			text = append(text, symbol)
-		}
-		if len(text) > imapMaxQuoted {
-			return "", ErrIMAPOversized
-		}
-	}
-}
-
-func (c *imapConn) readLiteral() (imapValue, error) {
-	size, err := c.readNumber()
-	if err != nil {
-		return imapValue{}, err
-	}
-	if size > c.left {
-		return imapValue{}, ErrIMAPOversized
-	}
-	c.left -= size
-	keep := min(size, imapLiteralKeep)
-	buf := make([]byte, keep)
-	if _, err := io.ReadFull(c.reader, buf); err != nil {
-		return imapValue{}, err
-	}
-	rest := size - keep
-	if _, err := io.CopyN(io.Discard, c.reader, int64(rest)); err != nil {
-		return imapValue{}, err
-	}
-	return imapValue{text: string(buf), truncated: rest > 0}, nil
-}
-
-func (c *imapConn) readNumber() (int, error) {
-	var digits []byte
-	for {
-		symbol, err := c.readByte()
-		if err != nil {
-			return 0, err
-		}
-		if symbol == '}' {
-			break
-		}
-		if symbol < '0' || symbol > '9' || len(digits) >= imapMaxNumberDigits {
-			return 0, ErrIMAPMalformed
-		}
-		digits = append(digits, symbol)
-	}
-	if len(digits) == 0 {
-		return 0, ErrIMAPMalformed
-	}
-	number, err := strconv.Atoi(string(digits))
-	if err != nil {
-		return 0, ErrIMAPMalformed
-	}
-	if err := c.expectCRLF(); err != nil {
-		return 0, err
-	}
-	return number, nil
-}
-
-func (c *imapConn) expectCRLF() error {
-	carriage, err := c.readByte()
-	if err != nil {
-		return err
-	}
-	newline, err := c.readByte()
-	if err != nil {
-		return err
-	}
-	if carriage != '\r' || newline != '\n' {
-		return ErrIMAPMalformed
-	}
-	return nil
 }

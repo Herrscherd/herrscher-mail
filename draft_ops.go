@@ -182,6 +182,9 @@ func allOption(call contracts.OperationCall) (bool, error) {
 }
 
 func (a *account) ownAddress() (string, error) {
+	if a.imap != nil {
+		return a.imap.address, nil
+	}
 	var state syncState
 	found, err := a.draftStore().readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {

@@ -15,6 +15,12 @@ const (
 	keyIMAPRefused     = "mail.error.imap_refused"
 	keyIMAPReadOnly    = "mail.error.imap_read_only"
 	keyIMAPState       = "mail.error.imap_state"
+	keyIMAPNetwork     = "mail.error.imap_network"
+	keyIMAPListing     = "mail.error.imap_listing"
+	keyIMAPFolderName  = "mail.error.imap_folder_name"
+	keyIMAPNonASCII    = "mail.error.imap_non_ascii"
+	keyIMAPAddress     = "mail.error.imap_address"
+	keyIMAPSearch      = "mail.error.imap_search"
 )
 
 var (
@@ -40,6 +46,18 @@ var (
 	ErrIMAPReadOnly = &messageError{text: "this IMAP mailbox is read only: changes and sends are not available yet", key: keyIMAPReadOnly}
 	// ErrIMAPState reports a sync state file that cannot be read.
 	ErrIMAPState = &messageError{text: "the IMAP sync state is unreadable: remove its file to read the mailbox again", key: keyIMAPState}
+	// ErrIMAPNetwork reports a connection lost, a timeout or an unreachable server, and wraps the cause.
+	ErrIMAPNetwork = &messageError{text: "the IMAP server could not be reached or stopped answering", key: keyIMAPNetwork}
+	// ErrIMAPListing reports a folder list that is empty or has no INBOX, so nothing is deleted.
+	ErrIMAPListing = &messageError{text: "the IMAP server listed no usable folders: nothing was deleted", key: keyIMAPListing}
+	// ErrIMAPFolderName reports a folder whose name holds a line break or a NUL, which is skipped.
+	ErrIMAPFolderName = &messageError{text: "an IMAP folder name holds a line break or a NUL: the folder is skipped", key: keyIMAPFolderName}
+	// ErrIMAPNonASCII reports a user or password that is not ASCII, which the client refuses to send.
+	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: change them in the account's application password", key: keyIMAPNonASCII}
+	// ErrIMAPAddress reports an address setting that is not a bare mail address, and the user is not one either.
+	ErrIMAPAddress = &messageError{text: "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one", key: keyIMAPAddress}
+	// ErrIMAPSearch reports an address search, which the IMAP connector does not offer to peers.
+	ErrIMAPSearch = &messageError{text: "the address search is not available on an IMAP mailbox", key: keyIMAPSearch}
 )
 
 var errPinMismatch = errors.New("the certificate does not match the pinned fingerprint")

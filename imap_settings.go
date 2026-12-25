@@ -3,6 +3,7 @@ package mail
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/mail"
 	"strconv"
 	"strings"
 
@@ -33,6 +34,7 @@ type imapSettings struct {
 	pinned   bool
 	pin      [sha256.Size]byte
 	exclude  string
+	timeouts imapTimeouts
 }
 
 func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
@@ -42,6 +44,7 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 		user:     strings.TrimSpace(config.Get(settingUser)),
 		address:  strings.TrimSpace(config.Get(settingAddress)),
 		exclude:  config.Get(settingExclude),
+		timeouts: defaultIMAPTimeouts(),
 	}
 	if settings.security == "" {
 		settings.security = securityTLS
@@ -52,8 +55,14 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	if !plainToken(settings.host) || !plainToken(settings.user) {
 		return imapSettings{}, ErrIMAPSetting
 	}
+	if !asciiOnly(settings.user) {
+		return imapSettings{}, ErrIMAPNonASCII
+	}
 	if settings.address == "" {
 		settings.address = settings.user
+	}
+	if !isMailAddress(settings.address) {
+		return imapSettings{}, ErrIMAPAddress
 	}
 	port, err := imapPort(config.Get(settingPort), settings.security)
 	if err != nil {
@@ -95,6 +104,11 @@ func parseFingerprint(raw string) ([sha256.Size]byte, error) {
 	}
 	copy(pin[:], decoded)
 	return pin, nil
+}
+
+func isMailAddress(text string) bool {
+	parsed, err := mail.ParseAddress(text)
+	return err == nil && parsed.Address == text
 }
 
 func plainToken(text string) bool {

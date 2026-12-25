@@ -988,5 +988,35 @@
     "id": "mail.error.imap_state",
     "description": "Error when the IMAP sync state file is unreadable",
     "other": "the IMAP sync state is unreadable: remove its file to read the mailbox again"
+  },
+  {
+    "id": "mail.error.imap_network",
+    "description": "Error imap_network",
+    "other": "the IMAP server could not be reached or stopped answering"
+  },
+  {
+    "id": "mail.error.imap_listing",
+    "description": "Error imap_listing",
+    "other": "the IMAP server listed no usable folders: nothing was deleted"
+  },
+  {
+    "id": "mail.error.imap_folder_name",
+    "description": "Error imap_folder_name",
+    "other": "an IMAP folder name holds a line break or a NUL: the folder is skipped"
+  },
+  {
+    "id": "mail.error.imap_non_ascii",
+    "description": "Error imap_non_ascii",
+    "other": "the IMAP user and password must be ASCII: change them in the account's application password"
+  },
+  {
+    "id": "mail.error.imap_address",
+    "description": "Error imap_address",
+    "other": "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one"
+  },
+  {
+    "id": "mail.error.imap_search",
+    "description": "Error imap_search",
+    "other": "the address search is not available on an IMAP mailbox"
   }
 ]

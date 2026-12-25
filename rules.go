@@ -105,6 +105,9 @@ func (l *library) saveRules(stored []storedRule) error {
 }
 
 func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if mailbox.imap != nil {
+		return contracts.OperationOutput{}, unsent(ErrIMAPReadOnly)
+	}
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err

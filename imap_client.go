@@ -8,15 +8,18 @@ import (
 )
 
 const (
-	imapHeaderKeep   = 64 << 10
-	imapBodyKeep     = 2 << 20
-	imapFlagSeen     = `\seen`
-	imapFlagFlagged  = `\flagged`
-	imapAttrSent     = `\sent`
-	imapAttrDrafts   = `\drafts`
-	imapAttrTrash    = `\trash`
-	imapAttrJunk     = `\junk`
-	imapAttrNoselect = `\noselect`
+	imapHeaderKeep        = 64 << 10
+	imapBodyKeep          = 2 << 20
+	imapAddressKeep       = 64 << 10
+	imapAddressBlock      = "FROM SENDER REPLY-TO TO CC BCC"
+	imapFolderLabelPrefix = "folder:"
+	imapFlagSeen          = `\seen`
+	imapFlagFlagged       = `\flagged`
+	imapAttrSent          = `\sent`
+	imapAttrDrafts        = `\drafts`
+	imapAttrTrash         = `\trash`
+	imapAttrJunk          = `\junk`
+	imapAttrNoselect      = `\noselect`
 )
 
 type imapFolderInfo struct {
@@ -104,24 +107,35 @@ func (c *imapConn) fetchHeaders(uids []uint32) ([]imapFetch, error) {
 	return c.fetches(fmt.Sprintf("UID FETCH %s (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER]<0.%d>)", uidSet(uids), imapHeaderKeep))
 }
 
-func (c *imapConn) fetchBody(uid uint32) (imapValue, error) {
-	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID BODY.PEEK[]<0.%d>)", uid, imapBodyKeep))
-	if err != nil {
-		return imapValue{}, err
-	}
-	for _, record := range records {
-		if value, found := record.fields["BODY[]"]; found {
-			return value, nil
-		}
-	}
-	return imapValue{}, nil
+func (c *imapConn) fetchAddresses(uid uint32) (imapValue, bool, error) {
+	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[HEADER.FIELDS (%s)]<0.%d>", imapAddressBlock, imapAddressKeep), "BODY[HEADER.FIELDS]")
 }
 
-func (c *imapConn) fetchFlags(condstore bool, since uint64) ([]imapFetch, error) {
-	if condstore {
-		return c.fetches(fmt.Sprintf("UID FETCH 1:* (UID FLAGS) (CHANGEDSINCE %d)", since))
+func (c *imapConn) fetchBody(uid uint32) (imapValue, bool, error) {
+	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[]<0.%d>", imapBodyKeep), "BODY[]")
+}
+
+func (c *imapConn) fetchSection(uid uint32, section, key string) (imapValue, bool, error) {
+	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID %s)", uid, section))
+	if err != nil {
+		return imapValue{}, false, err
 	}
-	return c.fetches("UID FETCH 1:* (UID FLAGS)")
+	for _, record := range records {
+		if owner, ok := record.uid(); !ok || owner != uid {
+			continue
+		}
+		if value, found := record.fields[key]; found {
+			return value, true, nil
+		}
+	}
+	return imapValue{}, false, nil
+}
+
+func (c *imapConn) fetchFlags(since uint64) ([]imapFetch, error) {
+	if since == 0 {
+		return c.fetches("UID FETCH 1:* (UID FLAGS)")
+	}
+	return c.fetches(fmt.Sprintf("UID FETCH 1:* (UID FLAGS) (CHANGEDSINCE %d)", since))
 }
 
 func (c *imapConn) fetches(command string) ([]imapFetch, error) {
@@ -145,14 +159,56 @@ func (c *imapConn) fetches(command string) ([]imapFetch, error) {
 
 func fieldsOf(items []imapValue) map[string]imapValue {
 	fields := make(map[string]imapValue)
-	for index := 0; index+1 < len(items); index += 2 {
-		key := strings.ToUpper(items[index].text)
-		if base, _, found := strings.Cut(key, "<"); found {
-			key = base
+	for index := 0; index < len(items); {
+		field := itemKey(items[index:])
+		index += field.consumed
+		if index >= len(items) {
+			break
 		}
-		fields[key] = items[index+1]
+		fields[field.name] = items[index]
+		index++
 	}
 	return fields
+}
+
+type imapField struct {
+	name     string
+	consumed int
+}
+
+func itemKey(items []imapValue) imapField {
+	key := strings.ToUpper(items[0].text)
+	if !strings.HasPrefix(key, "BODY[") || strings.Contains(key, "]") {
+		return imapField{name: trimPartial(key), consumed: 1}
+	}
+	var section strings.Builder
+	_, _ = section.WriteString(key)
+	consumed := 1
+	for ; consumed < len(items) && !strings.Contains(section.String(), "]"); consumed++ {
+		if items[consumed].isList {
+			_, _ = section.WriteString(" (" + listedTexts(items[consumed].list) + ")")
+			continue
+		}
+		_, _ = section.WriteString(items[consumed].text)
+	}
+	name := trimPartial(section.String())
+	if strings.HasPrefix(name, "BODY[HEADER.FIELDS") {
+		name = "BODY[HEADER.FIELDS]"
+	}
+	return imapField{name: name, consumed: consumed}
+}
+
+func listedTexts(items []imapValue) string {
+	texts := make([]string, len(items))
+	for index := range items {
+		texts[index] = items[index].text
+	}
+	return strings.Join(texts, " ")
+}
+
+func trimPartial(key string) string {
+	base, _, _ := strings.Cut(key, "<")
+	return base
 }
 
 func (f imapFetch) uid() (uint32, bool) {
@@ -194,15 +250,13 @@ type imapResponseCode struct {
 }
 
 func responseCode(line []imapValue) imapResponseCode {
-	for index, value := range line {
+	for _, value := range line {
 		if value.isList || !strings.HasPrefix(value.text, "[") {
 			continue
 		}
-		name := strings.ToUpper(strings.TrimPrefix(value.text, "["))
-		if index+1 < len(line) {
-			return imapResponseCode{name: name, argument: strings.TrimSuffix(line[index+1].text, "]")}
-		}
-		return imapResponseCode{name: name}
+		inner := strings.TrimSuffix(strings.TrimPrefix(value.text, "["), "]")
+		name, argument, _ := strings.Cut(inner, " ")
+		return imapResponseCode{name: strings.ToUpper(name), argument: argument}
 	}
 	return imapResponseCode{}
 }
