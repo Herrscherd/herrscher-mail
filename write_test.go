@@ -402,6 +402,9 @@ func TestAnAmbiguousSnoozeGmailAppliedIsConfirmedAgainstTheAccountClock(t *testi
 	if _, found := dateOf(t, config, "0a1"); !found {
 		t.Fatal("the date of the ambiguous snooze was not kept, the test proves nothing")
 	}
+	if got := storedMessage(t, config, "0a1").LabelIDs; !slices.Contains(got, gmailInbox) {
+		t.Fatalf("stored labels of 0a1 = %v before the confirmation, want INBOX: the test proves nothing", got)
+	}
 	fake.mu.Lock()
 	raw := fake.messages["0a1"]
 	raw.LabelIDs = []string{"UNREAD"}
@@ -410,7 +413,7 @@ func TestAnAmbiguousSnoozeGmailAppliedIsConfirmedAgainstTheAccountClock(t *testi
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if got := listedIDs(t, instance, config, folderInbox); slices.Contains(got, "0a1") {
-		t.Errorf("INBOX lists %v after Gmail applied the snooze, want 0a1 out of INBOX", got)
+	if got := storedMessage(t, config, "0a1").LabelIDs; slices.Contains(got, gmailInbox) {
+		t.Errorf("stored labels of 0a1 = %v after Gmail applied the snooze, want no INBOX", got)
 	}
 }
