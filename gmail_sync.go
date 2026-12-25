@@ -57,7 +57,7 @@ type gmailSync struct {
 	clock      func() time.Time
 }
 
-func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard) (*gmailSync, error) {
+func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
 	var state syncState
 	_, err := lib.readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) {
@@ -65,7 +65,7 @@ func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *
 	} else if err != nil {
 		return nil, err
 	}
-	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: time.Now}, nil
+	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: clock}, nil
 }
 
 func (s *gmailSync) run(ctx context.Context) error {

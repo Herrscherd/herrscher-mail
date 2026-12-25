@@ -152,7 +152,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
-	sync, err := newGmailSync(lib, nil, client, guard)
+	sync, err := newGmailSync(lib, nil, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
-	sync, err := newGmailSync(lib, nil, client, newGuardTable(0).of(lib.root))
+	sync, err := newGmailSync(lib, nil, client, newGuardTable(0).of(lib.root), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

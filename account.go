@@ -150,12 +150,11 @@ func (a *account) pass(ctx context.Context, lib *library, between func()) (bool,
 		return false, err
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
+	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root), a.clock)
 	if err != nil {
 		return false, err
 	}
 	gmailPass.between = between
-	gmailPass.clock = a.clock
 	err = gmailPass.run(ctx)
 	return !gmailPass.partial, err
 }
