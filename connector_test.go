@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -87,6 +88,17 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 	}
 	if len(effects) != len(wantEffects) {
 		t.Errorf("declared operations = %v, want exactly %d", effects, len(wantEffects))
+	}
+}
+
+func TestTheKindsAreExactlyGmailAndIMAP(t *testing.T) {
+	var names []string
+	for _, kind := range kinds() {
+		names = append(names, kind.Name)
+	}
+	slices.Sort(names)
+	if want := []string{kindGmail, kindIMAP}; !slices.Equal(names, want) {
+		t.Fatalf("kind names = %v, want exactly %v", names, want)
 	}
 }
 

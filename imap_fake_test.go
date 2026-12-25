@@ -63,6 +63,12 @@ type fakeIMAP struct {
 	folders       []*fakeIMAPFolder
 	commands      []string
 	bodyUIDs      []uint32
+	plainBodyUIDs []uint32
+	headerCut     int
+	omitHeader    bool
+	noBody        map[uint32]bool
+	silentGreet   bool
+	silentOn      string
 }
 
 func newFakeIMAP(t *testing.T, implicitTLS, offerSTARTTLS bool) *fakeIMAP {
@@ -186,6 +192,51 @@ func (f *fakeIMAP) setCondstore(on bool) {
 	f.condstore = on
 }
 
+func (f *fakeIMAP) dropFolder(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folders = slices.DeleteFunc(f.folders, func(folder *fakeIMAPFolder) bool { return folder.name == name })
+}
+
+func (f *fakeIMAP) setModseq(modseq uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modseq = modseq
+}
+
+func (f *fakeIMAP) setHeaderCut(limit int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.headerCut = limit
+}
+
+func (f *fakeIMAP) setOmitHeader(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.omitHeader = on
+}
+
+func (f *fakeIMAP) dropBody(uid uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noBody == nil {
+		f.noBody = make(map[uint32]bool)
+	}
+	f.noBody[uid] = true
+}
+
+func (f *fakeIMAP) setSilentGreeting(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.silentGreet = on
+}
+
+func (f *fakeIMAP) setSilentOn(verb string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.silentOn = strings.ToUpper(verb)
+}
+
 func (f *fakeIMAP) sent(verb string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -196,6 +247,12 @@ func (f *fakeIMAP) sent(verb string) int {
 		}
 	}
 	return count
+}
+
+func (f *fakeIMAP) plainBodyFetches() []uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.plainBodyUIDs)
 }
 
 func (f *fakeIMAP) bodiesFetched() []uint32 {
@@ -227,7 +284,9 @@ func (f *fakeIMAP) serve(raw net.Conn) {
 		conn = tlsConn
 	}
 	s := &fakeIMAPSession{fake: f, conn: conn, reader: bufio.NewReader(conn), secure: f.implicitTLS}
-	s.write("* OK fake IMAP ready\r\n")
+	if !f.silentGreet {
+		s.write("* OK fake IMAP ready\r\n")
+	}
 	for {
 		line, err := s.reader.ReadString('\n')
 		if err != nil {
@@ -251,6 +310,12 @@ func (s *fakeIMAPSession) write(text string) {
 
 func (s *fakeIMAPSession) dispatch(tag, command string) bool {
 	verb, rest, _ := strings.Cut(command, " ")
+	s.fake.mu.Lock()
+	silent := s.fake.silentOn != "" && strings.HasPrefix(strings.ToUpper(command), s.fake.silentOn)
+	s.fake.mu.Unlock()
+	if silent {
+		return false
+	}
 	switch strings.ToUpper(verb) {
 	case "CAPABILITY":
 		s.capability(tag)
@@ -327,6 +392,10 @@ func (s *fakeIMAPSession) list(tag string) {
 	defer s.fake.mu.Unlock()
 	var out strings.Builder
 	for _, folder := range s.fake.folders {
+		if strings.ContainsAny(folder.name, "\r\n\x00") {
+			fmt.Fprintf(&out, "* LIST (%s) \"/\" {%d}\r\n%s\r\n", folder.attrs, len(folder.name), folder.name)
+			continue
+		}
 		fmt.Fprintf(&out, "* LIST (%s) \"/\" \"%s\"\r\n", folder.attrs, folder.name)
 	}
 	_, _ = out.WriteString(tag + " OK LIST completed\r\n")
@@ -387,9 +456,13 @@ func (s *fakeIMAPSession) search(tag string) {
 
 func (s *fakeIMAPSession) fetch(tag, args string) {
 	set, items, _ := strings.Cut(args, " ")
-	since, changed := changedSince(items)
+	since, changed := parseChangedSince(items)
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
+	if changed && since == 0 {
+		s.write(tag + " BAD CHANGEDSINCE 0 is refused\r\n")
+		return
+	}
 	var out strings.Builder
 	for index, message := range s.chosen.messages {
 		if !inSet(set, message.uid) || (changed && message.modseq <= since) {
@@ -406,15 +479,53 @@ func (s *fakeIMAPSession) writeRecord(out *strings.Builder, seq int, message *fa
 	if strings.Contains(items, "INTERNALDATE") {
 		fmt.Fprintf(out, " INTERNALDATE \"%s\" RFC822.SIZE %d", fakeIMAPDate, len(message.raw))
 	}
-	if strings.Contains(items, "BODY.PEEK[HEADER]") {
-		header := headerOf(message.raw)
+	if strings.Contains(items, "BODY.PEEK[HEADER]") && !s.fake.omitHeader {
+		header := cutAt(headerOf(message.raw), s.fake.headerCut)
 		fmt.Fprintf(out, " BODY[HEADER]<0> {%d}\r\n%s", len(header), header)
 	}
-	if strings.Contains(items, "BODY.PEEK[]") {
+	if strings.Contains(items, "BODY.PEEK[HEADER.FIELDS") && !s.fake.omitHeader {
+		header := addressFields(headerOf(message.raw))
+		fmt.Fprintf(out, " BODY[HEADER.FIELDS (FROM SENDER REPLY-TO TO CC BCC)]<0> {%d}\r\n%s", len(header), header)
+	}
+	if strings.Contains(items, "BODY[]") {
+		s.fake.plainBodyUIDs = append(s.fake.plainBodyUIDs, message.uid)
+	}
+	if strings.Contains(items, "BODY.PEEK[]") && !s.fake.noBody[message.uid] {
 		s.fake.bodyUIDs = append(s.fake.bodyUIDs, message.uid)
-		fmt.Fprintf(out, " BODY[]<0> {%d}\r\n%s", len(message.raw), message.raw)
+		body := message.raw
+		fmt.Fprintf(out, " BODY[]<0> {%d}\r\n%s", len(body), body)
 	}
 	_, _ = out.WriteString(")\r\n")
+}
+
+func addressFields(header string) string {
+	var kept strings.Builder
+	keeping := false
+	for line := range strings.SplitAfterSeq(header, "\r\n") {
+		if line == "" {
+			continue
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			if keeping {
+				_, _ = kept.WriteString(line)
+			}
+			continue
+		}
+		name, _, _ := strings.Cut(line, ":")
+		keeping = slices.Contains([]string{"from", "sender", "reply-to", "to", "cc", "bcc"}, strings.ToLower(name))
+		if keeping {
+			_, _ = kept.WriteString(line)
+		}
+	}
+	_, _ = kept.WriteString("\r\n")
+	return kept.String()
+}
+
+func cutAt(text string, limit int) string {
+	if limit <= 0 || limit >= len(text) {
+		return text
+	}
+	return text[:limit]
 }
 
 func headerOf(raw string) string {
@@ -425,7 +536,7 @@ func headerOf(raw string) string {
 	return header + "\r\n\r\n"
 }
 
-func changedSince(items string) (uint64, bool) {
+func parseChangedSince(items string) (uint64, bool) {
 	_, after, found := strings.Cut(items, "CHANGEDSINCE ")
 	if !found {
 		return 0, false

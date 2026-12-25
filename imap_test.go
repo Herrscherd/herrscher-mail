@@ -87,15 +87,15 @@ func TestIMAPPassStoresLabelsUnreadStarredAndSpecialUse(t *testing.T) {
 	if got := messages["Envoyé"].LabelIDs; !slices.Contains(got, gmailSent) || !slices.Contains(got, gmailStarred) || slices.Contains(got, gmailUnread) {
 		t.Fatalf("labels of a flagged Sent message = %v, want SENT and STARRED", got)
 	}
-	if got := messages["Projet"].LabelIDs; !slices.Equal(got, []string{"Projets &AOk-"}) {
-		t.Fatalf("labels of a user folder message = %v, want its raw folder name", got)
+	if got := messages["Projet"].LabelIDs; !slices.Equal(got, []string{"folder:Projets &AOk-"}) {
+		t.Fatalf("labels of a user folder message = %v, want its folder label", got)
 	}
 	var labels []Label
 	if _, err := lib.readJSON(labelsFile, &labels); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(labels, func(label Label) bool {
-		return label.ID == "Projets &AOk-" && label.Name == "Projets é" && label.Type == "user"
+		return label.ID == "folder:Projets &AOk-" && label.Name == "Projets é" && label.Type == "user"
 	}) {
 		t.Fatalf("labels = %+v, want the user folder decoded as Projets é", labels)
 	}
@@ -298,8 +298,15 @@ func TestIMAPPassIsBoundedAndTheNextPassResumes(t *testing.T) {
 		fake.add(inbox, fakeRawFrom("alice@example.test", fmt.Sprintf("Message %d", index), "body"))
 	}
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	if got := len(syncIMAP(t, a).identifiers()); got != imapPassMessages {
+	first := bySubject(t, syncIMAP(t, a))
+	if got := len(first); got != imapPassMessages {
 		t.Fatalf("entries after the first bounded pass = %d, want %d", got, imapPassMessages)
+	}
+	if _, ok := first["Message 249"]; !ok {
+		t.Fatal("the first bounded pass did not keep the newest messages")
+	}
+	if _, ok := first["Message 0"]; ok {
+		t.Fatal("the first bounded pass kept the oldest message before the newest ones")
 	}
 	if got := len(syncIMAP(t, a).identifiers()); got != imapPassMessages+50 {
 		t.Fatalf("entries after the resumed pass = %d, want %d", got, imapPassMessages+50)
