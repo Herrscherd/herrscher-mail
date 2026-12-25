@@ -18,6 +18,7 @@ const (
 	headerTransfer       = "Content-Transfer-Encoding"
 	headerDisposition    = "Content-Disposition"
 	mimeBase64LineLength = 76
+	encodedWordBytes     = 45
 	fallbackMessageHost  = "herrscher.invalid"
 	mimeVersion          = "1.0"
 	mimeBoundaryPrefix   = "herrscher-"
@@ -68,13 +69,25 @@ func (h *messageHeader) addRecipients(draft Draft, withBcc bool) ([]string, erro
 	return envelope, nil
 }
 
+func encodedSubject(subject string) string {
+	encoded := mime.QEncoding.Encode("utf-8", subject)
+	if encoded != subject || decodeText(subject) == subject {
+		return encoded
+	}
+	var words []string
+	for chunk := range slices.Chunk([]byte(subject), encodedWordBytes) {
+		words = append(words, "=?utf-8?b?"+base64.StdEncoding.EncodeToString(chunk)+"?=")
+	}
+	return strings.Join(words, " ")
+}
+
 func buildOutgoing(draft Draft, attachments []attachmentBody, messageID string, sentAt time.Time, withBcc bool) (outgoingMessage, error) {
 	var header messageHeader
 	envelope, err := header.addRecipients(draft, withBcc)
 	if err != nil {
 		return outgoingMessage{}, err
 	}
-	header.add(headerSubject, mime.QEncoding.Encode("utf-8", draft.Subject))
+	header.add(headerSubject, encodedSubject(draft.Subject))
 	header.add(headerDate, sentAt.UTC().Format(time.RFC1123Z))
 	header.add(headerMessageID, messageID)
 	if draft.InReplyTo != "" {

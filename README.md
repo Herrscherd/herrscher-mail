@@ -66,6 +66,42 @@ following passes.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
 
+## Encoded headers
+
+The headers of a message are decoded once, when the message is stored. The
+Subject, the attachment file names and the display names of From, Sender,
+Reply-To, To, Cc and Bcc are read as RFC 2047 encoded words, so `mail ls`,
+search, rules and replies all see the decoded text.
+
+- Q and B encoded words are decoded in every charset of the WHATWG encoding
+  standard: UTF-8, ISO-8859-x, windows-125x, ISO-2022-JP, Shift_JIS, GB18030,
+  Big5, EUC-KR, KOI8. An encoded word in an unknown charset, or with bytes its
+  charset does not define, is kept as it was written.
+- Adjacent encoded words form one text: a multibyte character cut between two
+  words is decoded whole. If one word cannot be decoded, or the decoded text is
+  not valid UTF-8 or holds a control character, the whole run is kept exactly
+  as it was written, spaces included.
+- A display name follows the same rule as the Subject, after the header is cut
+  into addresses, even when the sender put the encoded word between quotes.
+- A display name that holds special characters, a run kept encoded or repeated
+  spaces is stored as a quoted string, so it cannot add or hide a recipient and
+  is never decoded a second time. A display name written with a raw control
+  character is dropped and only the address is kept.
+- The local part of an address is quoted when it needs quotes, so the stored
+  address reads back as the same address: a forged `"x@shop.example, y"@bank.example`
+  stays one address.
+- An address header that the parser refuses, or that holds the reserved
+  character U+FDD0, is kept as raw text.
+- Address headers are stored in canonical form: `<a@b>` is stored as `a@b`,
+  and a group such as `Team: a@x;` is stored as the plain list `a@x`.
+- Attachment file names are not decoded as RFC 2231: the Gmail API already
+  returns the decoded `filename`.
+- Exclusions are decided on the addresses of the raw header, before it is
+  stored, and never on the names.
+- When you reply, a decoded Subject that looks like an encoded word is encoded
+  again, so the recipient reads the same text. A Subject that could not be
+  decoded is sent untouched, for the recipient to decode.
+
 ## Folders, states and writes
 
 `mail ls --folder` lists one folder: `inbox` (the default), `starred`,
@@ -322,8 +358,9 @@ still synchronised, except when the failure stops any pass: a rate limit (429),
 an expired sign-in, a spent budget or a cancelled pass.
 
 - `mail aliases` lists the addresses a draft may be sent from. Those under an
-  excluded domain are hidden. An alias that is not verified is listed and marked
-  as such, and cannot be chosen.
+  excluded domain are hidden. The exclusion looks at the address, not at the
+  display name, which is a setting of the mailbox owner. An alias that is not
+  verified is listed and marked as such, and cannot be chosen.
 - A draft with no From takes the default alias when one is verified and marked as
   default, and the mailbox address otherwise.
 - A From given to `mail draft` must be the mailbox address or a verified alias.
@@ -340,7 +377,9 @@ an expired sign-in, a spent budget or a cancelled pass.
   the pass budget. When the alias is no longer verified, nothing is sent: the
   message returns to the drafts with the refusal notice. A failed read keeps the
   message queued and retries it at the next attempt. A message that leaves from
-  the mailbox address needs no such read.
+  the mailbox address needs no such read. Writing a draft does need the stored
+  list, whatever its From: an unreadable `aliases.json` refuses the draft until
+  the next pass writes the file again.
 - For the external-recipient alert, a recipient is internal only when its domain
   is both the mailbox domain and the From domain. A message sent from an alias on
   another domain therefore flags every recipient as external, because no domain is
