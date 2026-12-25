@@ -21,7 +21,8 @@ included:
 2. **Listing.** When a listing is pending, the mailbox is listed with
    `includeSpamTrash=true` and each unknown message is fetched. The listing
    examines at most 5000 messages, and a message that arrives during a listing
-   is picked up by the next pass.
+   is picked up by the next pass. A new message takes two requests, headers then
+   content: a pass with a single request left does not start one.
 3. **Verification.** After a listing, or when the cursor was refused, each
    stored message is checked with `format=minimal`. Its labels are updated, and
    it is removed only when Gmail answers 404. A message is also removed when
@@ -252,7 +253,7 @@ and the message format at https://www.rfc-editor.org/rfc/rfc5322.
   (queued, sending, sent, uncertain, blocked, unreadable or returning to the
   draft), instants, recipients (To, Cc and Bcc) and subjects, and says so when
   the list is cut. A blocked message, whose draft names an excluded domain,
-  shows its identifier, state and instant only.
+  shows its identifier and state only.
 - A message that returns to the drafts (cancelled, refused, late, or resolved as
   `draft`) goes through a `returning` state: its draft is written back first,
   then its operator notice is raised, then its record is removed. A failure in
@@ -306,6 +307,44 @@ size of the message. A raw message above 35 MiB (36 700 160 bytes) is refused
 before it is queued, and the error names its size and the limit. That limit is
 the `users.messages.send.mediaUpload.maxSize` of the discovery document
 (https://gmail.googleapis.com/$discovery/rest?version=v1).
+
+## Send-as aliases
+
+Each sync pass reads the send-as addresses of the mailbox
+(`users.settings.sendAs.list`, https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.settings.sendAs/list)
+and keeps five fields only: the address, the display name, whether it is the
+primary address, whether it is the default one, and its verification status. The
+method is covered by the `gmail.modify` scope the connector already requests; the
+reference lists it among the scopes accepted for this method. The list is stored in
+`aliases.json`. Its read is one request of the pass budget. When it fails, the
+stored list is kept and the error is part of the pass result. The messages are
+still synchronised, except when the failure stops any pass: a rate limit (429),
+an expired sign-in, a spent budget or a cancelled pass.
+
+- `mail aliases` lists the addresses a draft may be sent from. Those under an
+  excluded domain are hidden. An alias that is not verified is listed and marked
+  as such, and cannot be chosen.
+- A draft with no From takes the default alias when one is verified and marked as
+  default, and the mailbox address otherwise.
+- A From given to `mail draft` must be the mailbox address or a verified alias.
+  Any other address is refused with a typed error, and so is an alias under an
+  excluded domain. Only the address you give is used: the display name is the one
+  Gmail holds for it, or none.
+- A reply takes as its From the first address among the From, To, Cc and Bcc of
+  the message that is the mailbox or one of its verified aliases. The
+  Delivered-To header is not stored, so a message received only through it is
+  answered from the default sender. Reply addresses never include the mailbox nor
+  its aliases: a reply to a message you sent goes to its recipients, and a reply
+  to a message sent to yourself alone has no recipient until you give one.
+- Before a message leaves from an alias, the alias list is read again, outside
+  the pass budget. When the alias is no longer verified, nothing is sent: the
+  message returns to the drafts with the refusal notice. A failed read keeps the
+  message queued and retries it at the next attempt. A message that leaves from
+  the mailbox address needs no such read.
+- For the external-recipient alert, a recipient is internal only when its domain
+  is both the mailbox domain and the From domain. A message sent from an alias on
+  another domain therefore flags every recipient as external, because no domain is
+  shared by the mailbox and the alias.
 
 ## Local search
 

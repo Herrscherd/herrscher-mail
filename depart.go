@@ -74,10 +74,34 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 		return a.settle(store, guard, record, err)
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	sendErr := guard.writeRemote(ctx, func() error {
-		return client.sendMessage(ctx, record.Draft.ThreadID, raw)
-	})
+	sendErr := a.departureSender(ctx, client, store, record)
+	if sendErr == nil {
+		sendErr = guard.writeRemote(ctx, func() error {
+			return client.sendMessage(ctx, record.Draft.ThreadID, raw)
+		})
+	}
 	return a.settle(store, guard, record, sendErr)
+}
+
+func (a *account) departureSender(ctx context.Context, client gmailClient, store *library, record outboxRecord) error {
+	own, err := a.sentFromOwn(record.Draft)
+	if err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	if own {
+		return nil
+	}
+	if err = refreshAliasesWith(ctx, client, store); err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	verified, err := a.senderVerified(record.Draft.From)
+	if err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	if !verified {
+		return errors.Join(errSendRefused, ErrSenderUnverified)
+	}
+	return nil
 }
 
 func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier string, now time.Time) (bool, error) {

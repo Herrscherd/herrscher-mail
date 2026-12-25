@@ -113,6 +113,11 @@ func newConnectorWith(files fileOps, client, forge *http.Client, api string, bac
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationAliases, Help: "mail.op.aliases", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, aliasList).WithText(aliasesText),
+		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
