@@ -99,7 +99,7 @@ func TestAnEncodedNameCannotHideOrForgeAnExcludedDomain(t *testing.T) {
 		{"excluded domain spelled in an encoded name", "=?UTF-8?Q?bank.example?= <jean@shop.example>", false},
 		{"address spelled inside an encoded quoted name", `=?UTF-8?Q?=22_=3Cx@bank.example=3E?= <jean@shop.example>`, false},
 		{"real excluded address behind an encoded name", "=?UTF-8?Q?Jean?= <jean@bank.example>", true},
-		{"unparseable header with an excluded address", "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@bank.example>", true},
+		{"unparseable header with an excluded address", "=?X-UNKNOWN?Q?a=E9b?= <x@bank.example>", true},
 		{"quoted local part that spells an excluded domain", `"x@bank.example, y"@shop.example`, false},
 		{"quoted local part that hides an excluded domain", `"x@shop.example, y"@bank.example`, true},
 	}
@@ -120,8 +120,21 @@ func TestAnEncodedWordWithAControlCharacterCannotAddALine(t *testing.T) {
 	message := gmailMessage("e1", "=?UTF-8?Q?Dupont=0A=2C_Jean?= <jean@shop.example>", "=?UTF-8?Q?a=0Ab?=", "corps", []string{"INBOX"}, syncWhen())
 	instance, _, config, _ := encodedMailbox(t, "", message)
 	items := listedSummaries(t, instance, config)
-	if len(items) != 1 || items[0].From != "jean@shop.example" || items[0].Subject != "=?UTF-8?Q?a=0Ab?=" {
-		t.Fatalf("listing = %+v, want the address alone and the subject kept encoded", items)
+	if len(items) != 1 || items[0].From != `"=?UTF-8?Q?Dupont=0A=2C_Jean?=" <jean@shop.example>` || items[0].Subject != "=?UTF-8?Q?a=0Ab?=" {
+		t.Fatalf("listing = %+v, want the name and the subject kept encoded", items)
+	}
+}
+
+func TestAReplyToANameThatCannotBeDecodedCanBeSent(t *testing.T) {
+	message := gmailMessage("e1", "=?UTF-8?Q?=80?= <jean@shop.example>", "Facture", "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "e1"})
+	formatted, err := formatAddresses(reply.To)
+	if err != nil {
+		t.Fatalf("reply to = %q cannot be sent: %v", reply.To, err)
+	}
+	if !slices.Equal(formatted.addresses, []string{"jean@shop.example"}) {
+		t.Fatalf("recipients = %v, want the sender alone", formatted.addresses)
 	}
 }
 
