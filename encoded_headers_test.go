@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/mail"
 	"slices"
+	"strings"
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -135,6 +136,28 @@ func TestAReplyToANameThatCannotBeDecodedCanBeSent(t *testing.T) {
 	}
 	if !slices.Equal(formatted.addresses, []string{"jean@shop.example"}) {
 		t.Fatalf("recipients = %v, want the sender alone", formatted.addresses)
+	}
+}
+
+func TestASubjectIsReadByTheRecipientAsItWasStored(t *testing.T) {
+	long := "=?UTF-8?Q?x?= " + strings.Repeat("long ASCII subject ", 12) + "end"
+	for subject, want := range map[string]string{
+		"Facture":                       "Facture",
+		"Facture électricité":           "Facture électricité",
+		"Re: =?UTF-8?Q?x?=":             "Re: =?UTF-8?Q?x?=",
+		"Re: =?UTF-8?Q?x?= é":           "Re: =?UTF-8?Q?x?= é",
+		"Re: =?X-UNKNOWN?Q?a=E9b?= fin": "Re: =?X-UNKNOWN?Q?a=E9b?= fin",
+		long:                            long,
+	} {
+		if got := decodeText(encodedSubject(subject)); got != want {
+			t.Errorf("the recipient reads %q, want %q", got, want)
+		}
+	}
+	if got := encodedSubject("Re: =?X-UNKNOWN?Q?a=E9b?="); got != "Re: =?X-UNKNOWN?Q?a=E9b?=" {
+		t.Errorf("undecodable subject sent as %q, want it untouched so the recipient can decode it", got)
+	}
+	if got := encodedSubject("Re: =?UTF-8?Q?x?="); got == "Re: =?UTF-8?Q?x?=" {
+		t.Errorf("subject %q sent as is, the recipient would decode it a second time", got)
 	}
 }
 

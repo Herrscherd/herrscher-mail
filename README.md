@@ -90,13 +90,17 @@ search, rules and replies all see the decoded text.
 - The local part of an address is quoted when it needs quotes, so the stored
   address reads back as the same address: a forged `"x@shop.example, y"@bank.example`
   stays one address.
-- An address header that the parser refuses is kept as raw text.
+- An address header that the parser refuses, or that holds the reserved
+  character U+FDD0, is kept as raw text.
 - Address headers are stored in canonical form: `<a@b>` is stored as `a@b`,
   and a group such as `Team: a@x;` is stored as the plain list `a@x`.
 - Attachment file names are not decoded as RFC 2231: the Gmail API already
   returns the decoded `filename`.
-- Exclusions are decided on the addresses, not on the names, so they are the
-  same as before.
+- Exclusions are decided on the addresses of the raw header, before it is
+  stored, and never on the names.
+- When you reply, a decoded Subject that looks like an encoded word is encoded
+  again, so the recipient reads the same text. A Subject that could not be
+  decoded is sent untouched, for the recipient to decode.
 
 ## Folders, states and writes
 

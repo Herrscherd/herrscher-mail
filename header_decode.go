@@ -29,6 +29,18 @@ var (
 	encodedWordOnly = regexp.MustCompile(`=\?[^?\s]+\?[QqBb]\?[^?\s]*\?=`)
 )
 
+func withStrictCharset(word string) string {
+	label, rest, _ := strings.Cut(strings.TrimPrefix(word, encodedWordOpen), "?")
+	label, _, _ = strings.Cut(label, "*")
+	switch strings.ToLower(label) {
+	case "us-ascii":
+		label = "ascii"
+	case "iso-8859-1":
+		label = "latin1"
+	}
+	return encodedWordOpen + label + "?" + rest
+}
+
 func strictCharsetReader(label string, input io.Reader) (io.Reader, error) {
 	reader, err := charset.NewReaderLabel(label, input)
 	if err != nil {
@@ -56,7 +68,7 @@ func decodeRun(run string) string {
 	words := encodedWordOnly.FindAllString(run, -1)
 	parts := make([]string, 0, len(words))
 	for _, word := range words {
-		text, err := decoder.Decode(word)
+		text, err := decoder.Decode(withStrictCharset(word))
 		if err != nil {
 			return run
 		}
