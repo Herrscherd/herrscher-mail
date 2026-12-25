@@ -439,3 +439,17 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 		t.Fatal("an identity still known was purged as retired")
 	}
 }
+
+func TestIMAPUIDValidityReturningToAnEarlierEpochKeepsItsEntry(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawFrom("alice@example.test", "One", "1"))
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	syncIMAP(t, a)
+	fake.setValidity(inbox, 2)
+	syncIMAP(t, a)
+	fake.setValidity(inbox, 1)
+	if _, found := bySubject(t, syncIMAP(t, a))["One"]; !found {
+		t.Fatal("a message whose UIDVALIDITY came back to an earlier epoch was dropped")
+	}
+}
