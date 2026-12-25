@@ -57,16 +57,9 @@ func sentMail(id, to, thread string, when time.Time) rawMessage {
 	return raw
 }
 
-func draftMail(id, thread string, when time.Time) rawMessage {
-	raw := gmailMessage(id, fakeAddress, "Brouillon "+id, "Bonjour", []string{gmailDraft}, when)
+func replyMail(id, thread string, when time.Time) rawMessage {
+	raw := gmailMessage(id, friendAddress, "Re: relance", "Merci", []string{gmailInbox}, when)
 	raw.ThreadID = thread
-	return raw
-}
-
-func replyMail(id, from, thread string, when time.Time, headers ...header) rawMessage {
-	raw := gmailMessage(id, from, "Re: relance", "Merci", []string{gmailInbox}, when)
-	raw.ThreadID = thread
-	raw.Payload.Headers = append(raw.Payload.Headers, headers...)
 	return raw
 }
 
@@ -275,7 +268,7 @@ func TestAReplyAfterTheNoticeWithdrawsIt(t *testing.T) {
 	if len(notices) != 1 {
 		t.Fatalf("notices = %+v, want the follow-up notice", notices)
 	}
-	fake.add(replyMail("r1", friendAddress, "thread-1", base.Add(time.Hour+3*followDay+time.Minute)))
+	fake.add(replyMail("r1", "thread-1", base.Add(time.Hour+3*followDay+time.Minute)))
 	now = base.Add(time.Hour + 4*followDay + time.Minute)
 	syncOK(t, connector, config, fake)
 	withdrawn := pendingNotices(t, connector, config)
@@ -303,7 +296,7 @@ func TestAnAcknowledgeClearsOnlyWhatNotifyGave(t *testing.T) {
 	if len(notices) != 1 || notices[0].Withdraw {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
-	fake.add(replyMail("r1", friendAddress, "thread-1", base.Add(time.Hour+4*followDay+time.Minute)))
+	fake.add(replyMail("r1", "thread-1", base.Add(time.Hour+4*followDay+time.Minute)))
 	now = now.Add(time.Minute)
 	syncOK(t, connector, config, fake)
 	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
@@ -414,8 +407,8 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := instance.Close(); err != nil {
-			t.Error(err)
+		if closeErr := instance.Close(); closeErr != nil {
+			t.Error(closeErr)
 		}
 	})
 	syncOK(t, connector, config, fake)
@@ -493,7 +486,7 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 	if listing.Entries[0].ID != "s000" {
 		t.Fatalf("first entry = %s, want the nearest due", listing.Entries[0].ID)
 	}
-	fake.add(replyMail("r0", friendAddress, "thread-s000", base.Add(followDay+time.Minute)))
+	fake.add(replyMail("r0", "thread-s000", base.Add(followDay+time.Minute)))
 	now = base.Add(followDay + 2*time.Minute)
 	syncOK(t, connector, config, fake)
 	after := followupListing(t, instance, config)
@@ -528,7 +521,7 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	starred := sentMail("s1", friendAddress, "thread-1", base)
 	starred.LabelIDs = append(starred.LabelIDs, "STARRED")
 	fake.add(starred)
-	fake.add(replyMail("r1", friendAddress, "thread-1", base.Add(time.Hour)))
+	fake.add(replyMail("r1", "thread-1", base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 1)
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
@@ -616,7 +609,7 @@ func TestTheFollowupOperationRefusesAMessageTheBoxDidNotSend(t *testing.T) {
 	now := base
 	fake := newFakeGmail()
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	fake.add(replyMail("r1", friendAddress, "thread-1", base.Add(time.Hour)))
+	fake.add(replyMail("r1", "thread-1", base.Add(time.Hour)))
 	syncOK(t, connector, config, fake)
 	_, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "r1", paramDelay: "1d"}))
 	if !errors.Is(err, ErrNotSentByBox) {

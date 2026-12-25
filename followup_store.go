@@ -113,12 +113,13 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 }
 
 func raiseFollowups(guard *mailboxGuard, lib *library, state *followState, plan followPlan, now time.Time) error {
-	for _, track := range plan.due(now, *state) {
-		notice := followupNotice(track)
+	due := plan.due(now, *state)
+	for position := range due {
+		notice := followupNotice(due[position])
 		if err := guard.replaceNotice(lib, notice); err != nil {
 			return err
 		}
-		state.Notified[track.message.ID] = notice.ID
+		state.Notified[due[position].message.ID] = notice.ID
 	}
 	return nil
 }

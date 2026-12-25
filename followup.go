@@ -242,7 +242,8 @@ func trackedSends(messages []Message, own ownership, state followState, setting 
 		latest[message.Thread] = message
 	}
 	var tracks []followTrack
-	for thread, sent := range latest {
+	for thread := range latest {
+		sent := latest[thread]
 		rule, covered := ruleCovering(ruled[thread], sent, state.Rules)
 		if delay, followed := followDelay(rule, covered, sent, state, setting); followed {
 			tracks = append(tracks, followTrack{message: sent, delay: delay, due: sent.Date.Add(delay)})
@@ -321,14 +322,14 @@ func (s *followState) prune(messages []Message) {
 	for index := range messages {
 		known[messages[index].ID] = true
 	}
-	for id := range s.Rules {
-		if !known[id] {
-			delete(s.Rules, id)
+	for identifier := range s.Rules {
+		if !known[identifier] {
+			delete(s.Rules, identifier)
 		}
 	}
-	for id := range s.Answered {
-		if !known[id] {
-			delete(s.Answered, id)
+	for identifier := range s.Answered {
+		if !known[identifier] {
+			delete(s.Answered, identifier)
 		}
 	}
 }
