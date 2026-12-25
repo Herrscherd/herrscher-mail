@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/mail"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -182,21 +181,7 @@ func allOption(call contracts.OperationCall) (bool, error) {
 }
 
 func (a *account) ownAddress() (string, error) {
-	if a.imap != nil {
-		return a.imap.address, nil
-	}
-	var state syncState
-	found, err := a.draftStore().readJSON(syncFile, &state)
-	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return "", nil
-	}
-	return state.Address, nil
+	return a.provider.ownAddress(a)
 }
 
 func replyInReplyTo(message Message) string {

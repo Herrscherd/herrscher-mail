@@ -131,11 +131,12 @@ func (c *imapConn) fetchSection(uid uint32, section, key string) (imapValue, boo
 	return imapValue{}, false, nil
 }
 
-func (c *imapConn) fetchFlags(since uint64) ([]imapFetch, error) {
-	if since == 0 {
-		return c.fetches("UID FETCH 1:* (UID FLAGS)")
+func (c *imapConn) fetchFlags(uids []uint32, since uint64) ([]imapFetch, error) {
+	command := fmt.Sprintf("UID FETCH %s (UID FLAGS)", uidSet(uids))
+	if since != 0 {
+		command = fmt.Sprintf("%s (CHANGEDSINCE %d)", command, since)
 	}
-	return c.fetches(fmt.Sprintf("UID FETCH 1:* (UID FLAGS) (CHANGEDSINCE %d)", since))
+	return c.fetches(command)
 }
 
 func (c *imapConn) fetches(command string) ([]imapFetch, error) {

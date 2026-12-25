@@ -141,7 +141,11 @@ func TestIMAPSTARTTLSMissingFromTheServerIsRefusedBeforeLogin(t *testing.T) {
 	fake := newFakeIMAP(t, false, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	a := imapAccount(t, imapConfig(t, fake, securitySTARTTLS, nil), fakeIMAPPassword)
-	if _, err := passIMAP(t, a); !errors.Is(err, ErrIMAPNoSTARTTLS) {
+	err := withWatchdog(t, fake, 3*time.Second, func() error {
+		_, passErr := passIMAP(t, a)
+		return passErr
+	})
+	if !errors.Is(err, ErrIMAPNoSTARTTLS) {
 		t.Fatalf("pass = %v, want ErrIMAPNoSTARTTLS", err)
 	}
 	if got := fake.sent("LOGIN"); got != 0 {

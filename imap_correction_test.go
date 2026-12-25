@@ -18,7 +18,7 @@ import (
 
 const imapShortTimeout = 300 * time.Millisecond
 
-func withWatchdog(t *testing.T, limit time.Duration, call func() error) error {
+func withWatchdog(t *testing.T, fake *fakeIMAP, limit time.Duration, call func() error) error {
 	t.Helper()
 	result := make(chan error, 1)
 	go func() { result <- call() }()
@@ -26,13 +26,17 @@ func withWatchdog(t *testing.T, limit time.Duration, call func() error) error {
 	case err := <-result:
 		return err
 	case <-time.After(limit):
-		t.Fatalf("the call did not return within %v", limit)
+		t.Fatalf("the call did not return within %v; last command received by the fake server: %s", limit, fake.lastCommand())
 		return nil
 	}
 }
 
+func imapSettingsOf(a *account) *imapSettings {
+	return &a.provider.(*imapProvider).settings
+}
+
 func shortTimeouts(a *account) {
-	a.imap.timeouts = imapTimeouts{handshake: imapShortTimeout, command: imapShortTimeout}
+	imapSettingsOf(a).timeouts = imapTimeouts{handshake: imapShortTimeout, command: imapShortTimeout}
 }
 
 func TestIMAPExclusionJudgesTheAddressesBeyondACutHeader(t *testing.T) {
@@ -194,8 +198,8 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	if got := bySubject(t, lib)["Flagged later"].LabelIDs; slices.Contains(got, gmailUnread) {
 		t.Fatalf("labels = %v after a flag change under a rewound modseq, want no UNREAD", got)
 	}
-	if got := fake.sent("UID FETCH 1:* (UID FLAGS) (CHANGEDSINCE 0)"); got != 0 {
-		t.Fatalf("CHANGEDSINCE 0 was sent %d times", got)
+	if got := fake.sent("UID FETCH 1:*"); got != 0 {
+		t.Fatalf("a flag fetch over 1:* was sent %d times", got)
 	}
 }
 
@@ -237,7 +241,7 @@ func TestIMAPHostileServerCannotSendEndlessLines(t *testing.T) {
 		}
 	}()
 	c := &imapConn{raw: client, conn: client, reader: bufio.NewReader(client), stop: func() bool { return true }, command: 5 * time.Second}
-	err := withWatchdog(t, 3*time.Second, func() error {
+	err := withWatchdog(t, nil, 3*time.Second, func() error {
 		_, runErr := c.run("NOOP")
 		return runErr
 	})
@@ -260,7 +264,7 @@ func TestIMAPSilentGreetingTimesOutAsANetworkError(t *testing.T) {
 	fake.setSilentGreeting(true)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	shortTimeouts(a)
-	err := withWatchdog(t, 3*time.Second, func() error {
+	err := withWatchdog(t, fake, 3*time.Second, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
 	})
@@ -274,8 +278,8 @@ func TestIMAPSilentCommandTimesOutAsANetworkError(t *testing.T) {
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	fake.setSilentOn("UID SEARCH")
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	a.imap.timeouts = imapTimeouts{handshake: time.Minute, command: imapShortTimeout}
-	err := withWatchdog(t, 3*time.Second, func() error {
+	imapSettingsOf(a).timeouts = imapTimeouts{handshake: time.Minute, command: imapShortTimeout}
+	err := withWatchdog(t, fake, 3*time.Second, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
 	})
@@ -414,7 +418,7 @@ func TestIMAPBodyIsFetchedWithPeek(t *testing.T) {
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	syncIMAP(t, a)
 	if got := fake.plainBodyFetches(); len(got) != 0 {
-		t.Fatalf("bodies fetched without PEEK for UIDs %v, want none: such a fetch sets \\Seen", got)
+		t.Errorf("bodies fetched without PEEK for UIDs %v, want none: such a fetch sets \\Seen", got)
 	}
 	if got := fake.bodiesFetched(); len(got) != 1 {
 		t.Fatalf("bodies fetched with PEEK = %v, want one", got)
@@ -447,7 +451,11 @@ func TestIMAPUIDValidityReturningToAnEarlierEpochKeepsItsEntry(t *testing.T) {
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	syncIMAP(t, a)
 	fake.setValidity(inbox, 2)
-	syncIMAP(t, a)
+	fake.setFailSearch(true)
+	if _, err := passIMAP(t, a); err == nil {
+		t.Fatal("pass with a refused SEARCH = nil, want an error")
+	}
+	fake.setFailSearch(false)
 	fake.setValidity(inbox, 1)
 	if _, found := bySubject(t, syncIMAP(t, a))["One"]; !found {
 		t.Fatal("a message whose UIDVALIDITY came back to an earlier epoch was dropped")

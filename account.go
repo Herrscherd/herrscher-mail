@@ -23,7 +23,7 @@ type account struct {
 	secrets    contracts.ConnectorSecrets
 	guards     *guardTable
 	files      fileOps
-	imap       *imapSettings
+	provider   provider
 }
 
 func (a *account) draftStore() *library {
@@ -42,13 +42,9 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
-	var imap *imapSettings
-	if config.Kind == kindIMAP {
-		settings, parseErr := parseIMAPSettings(config.Settings)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		imap = &settings
+	chosen, err := providerFor(config)
+	if err != nil {
+		return nil, err
 	}
 	return &account{
 		root:       filepath.Join(config.Dir, config.Instance.String()),
@@ -60,7 +56,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		secrets:    secrets,
 		guards:     guards,
 		files:      files,
-		imap:       imap,
+		provider:   chosen,
 	}, nil
 }
 
@@ -144,20 +140,7 @@ func (a *account) sync(ctx context.Context) error {
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) error {
-	if a.imap != nil {
-		return a.imapPass(ctx, lib)
-	}
-	token, err := a.accessToken(ctx)
-	if err != nil {
-		return err
-	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
-	if err != nil {
-		return err
-	}
-	gmailPass.between = between
-	return gmailPass.run(ctx)
+	return a.provider.pass(ctx, a, lib, between)
 }
 
 func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {

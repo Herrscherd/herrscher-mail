@@ -58,10 +58,12 @@ type fakeIMAP struct {
 	injectPlain   bool
 	echoPassword  bool
 	failSearch    bool
+	flagHook      func()
 	condstore     bool
 	modseq        uint64
 	folders       []*fakeIMAPFolder
 	commands      []string
+	connections   int
 	bodyUIDs      []uint32
 	plainBodyUIDs []uint32
 	headerCut     int
@@ -120,6 +122,9 @@ func (f *fakeIMAP) accept() {
 		if err != nil {
 			return
 		}
+		f.mu.Lock()
+		f.connections++
+		f.mu.Unlock()
 		go f.serve(conn)
 	}
 }
@@ -172,6 +177,21 @@ func (f *fakeIMAP) setFailSearch(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failSearch = on
+}
+
+func (f *fakeIMAP) setFlagHook(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.flagHook = hook
+}
+
+func (f *fakeIMAP) runFlagHook() {
+	f.mu.Lock()
+	hook := f.flagHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 func (f *fakeIMAP) setEchoPassword(on bool) {
@@ -247,6 +267,36 @@ func (f *fakeIMAP) sent(verb string) int {
 		}
 	}
 	return count
+}
+
+func (f *fakeIMAP) connected() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connections
+}
+
+func (f *fakeIMAP) lastCommand() string {
+	if f == nil {
+		return "none (no fake server)"
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.commands) == 0 {
+		return "none (no command received)"
+	}
+	return f.commands[len(f.commands)-1]
+}
+
+func (f *fakeIMAP) commandsContaining(part string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var found []string
+	for _, command := range f.commands {
+		if strings.Contains(command, part) {
+			found = append(found, command)
+		}
+	}
+	return found
 }
 
 func (f *fakeIMAP) plainBodyFetches() []uint32 {
@@ -457,6 +507,9 @@ func (s *fakeIMAPSession) search(tag string) {
 func (s *fakeIMAPSession) fetch(tag, args string) {
 	set, items, _ := strings.Cut(args, " ")
 	since, changed := parseChangedSince(items)
+	if changed {
+		s.fake.runFlagHook()
+	}
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
 	if changed && since == 0 {
@@ -487,11 +540,15 @@ func (s *fakeIMAPSession) writeRecord(out *strings.Builder, seq int, message *fa
 		header := addressFields(headerOf(message.raw))
 		fmt.Fprintf(out, " BODY[HEADER.FIELDS (FROM SENDER REPLY-TO TO CC BCC)]<0> {%d}\r\n%s", len(header), header)
 	}
-	if strings.Contains(items, "BODY[]") {
+	plain := strings.Contains(items, "BODY[]")
+	peek := strings.Contains(items, "BODY.PEEK[]")
+	if plain {
 		s.fake.plainBodyUIDs = append(s.fake.plainBodyUIDs, message.uid)
 	}
-	if strings.Contains(items, "BODY.PEEK[]") && !s.fake.noBody[message.uid] {
-		s.fake.bodyUIDs = append(s.fake.bodyUIDs, message.uid)
+	if (plain || peek) && !s.fake.noBody[message.uid] {
+		if peek {
+			s.fake.bodyUIDs = append(s.fake.bodyUIDs, message.uid)
+		}
 		body := message.raw
 		fmt.Fprintf(out, " BODY[]<0> {%d}\r\n%s", len(body), body)
 	}

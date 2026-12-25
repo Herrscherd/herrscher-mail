@@ -191,7 +191,7 @@ func (c *imapConn) login(user, password string) error {
 	if strings.ContainsAny(user+password, "\r\n\x00") {
 		return ErrIMAPSetting
 	}
-	if !asciiOnly(password) {
+	if !asciiOnly(user) || !asciiOnly(password) {
 		return ErrIMAPNonASCII
 	}
 	_, err := c.run("LOGIN " + quoteIMAP(user) + " " + quoteIMAP(password))

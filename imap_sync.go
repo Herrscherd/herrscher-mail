@@ -17,6 +17,7 @@ const (
 	imapPassMessages = 200
 	imapPassBytes    = 16 << 20
 	imapFetchBatch   = 50
+	imapFlagBatch    = 200
 	imapDateLayout   = "_2-Jan-2006 15:04:05 -0700"
 )
 
@@ -49,7 +50,7 @@ func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapCo
 	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard}
 }
 
-func (a *account) imapPass(ctx context.Context, lib *library) error {
+func (a *account) imapPass(ctx context.Context, lib *library, settings imapSettings) error {
 	if a.secrets == nil {
 		return ErrSignInExpired
 	}
@@ -57,15 +58,15 @@ func (a *account) imapPass(ctx context.Context, lib *library) error {
 	if err != nil {
 		return err
 	}
-	conn, err := dialIMAP(ctx, *a.imap)
+	conn, err := dialIMAP(ctx, settings)
 	if err != nil {
 		return err
 	}
 	defer conn.close()
-	if err := conn.login(a.imap.user, secret.Reveal()); err != nil {
+	if err := conn.login(settings.user, secret.Reveal()); err != nil {
 		return err
 	}
-	if err := newIMAPSync(lib, a.exclusions, a.imap.exclude, conn, a.guards.of(a.root)).run(ctx); err != nil {
+	if err := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root)).run(ctx); err != nil {
 		return err
 	}
 	conn.logout()
@@ -140,21 +141,24 @@ func (s *imapSync) dropAbsent(listed []imapFolderInfo) error {
 		if present[name] {
 			continue
 		}
-		if err := s.removeFolder(state); err != nil {
-			result = errors.Join(result, err)
-			continue
+		complete, err := s.removeFolder(state)
+		result = errors.Join(result, err)
+		if complete {
+			delete(s.state.Folders, name)
 		}
-		delete(s.state.Folders, name)
 	}
 	return errors.Join(result, s.save())
 }
 
-func (s *imapSync) removeFolder(state *imapFolder) error {
+func (s *imapSync) removeFolder(state *imapFolder) (bool, error) {
+	complete := true
 	var result error
 	for _, identity := range append(identitiesOf(state.Known), state.Retired...) {
-		result = errors.Join(result, s.settle(identity, s.lib.remove))
+		applied, err := s.remove(identity)
+		result = errors.Join(result, err)
+		complete = complete && applied && err == nil
 	}
-	return result
+	return complete, result
 }
 
 func (s *imapSync) loadState() error {
@@ -248,11 +252,10 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 	if err := s.fetchUnknown(info, state, window); err != nil {
 		return err
 	}
-	if !s.allHeld(state, window) {
-		return nil
-	}
-	if err := s.purgeRetired(state); err != nil {
-		return err
+	if s.allHeld(state, window) {
+		if err := s.purgeRetired(state); err != nil {
+			return err
+		}
 	}
 	if s.spent() {
 		return nil
@@ -280,7 +283,11 @@ func (s *imapSync) dropVanished(state *imapFolder, uids []uint32) error {
 			continue
 		}
 		if identity != "" {
-			result = errors.Join(result, s.settle(identity, s.lib.remove))
+			applied, err := s.remove(identity)
+			result = errors.Join(result, err)
+			if err != nil || !applied {
+				continue
+			}
 		}
 		delete(state.Known, uid)
 	}
@@ -403,52 +410,82 @@ func (s *imapSync) purgeRetired(state *imapFolder) error {
 	for _, identity := range state.Known {
 		current[identity] = true
 	}
+	var kept []string
 	var result error
 	for _, identity := range state.Retired {
 		if current[identity] {
 			continue
 		}
-		result = errors.Join(result, s.settle(identity, s.lib.remove))
+		applied, err := s.remove(identity)
+		result = errors.Join(result, err)
+		if err != nil || !applied {
+			kept = append(kept, identity)
+		}
 	}
-	if result != nil {
-		return result
-	}
-	state.Retired = nil
-	return nil
+	state.Retired = kept
+	return result
 }
 
 func (s *imapSync) refreshFlags(info imapFolderInfo, state *imapFolder, selection imapSelection) error {
 	if selection.modseq != 0 && selection.modseq == state.Modseq {
 		return nil
 	}
-	records, err := s.conn.fetchFlags(incrementalSince(state, selection))
-	if err != nil {
-		return err
-	}
-	for _, record := range records {
-		uid, ok := record.uid()
-		if !ok {
-			continue
-		}
-		identity := state.Known[uid]
-		if identity == "" {
-			continue
-		}
-		message, err := s.lib.get(identity)
+	since := incrementalSince(state, selection)
+	uids := knownUIDs(state)
+	complete := true
+	for start := 0; start < len(uids); start += imapFlagBatch {
+		batch := uids[start:min(start+imapFlagBatch, len(uids))]
+		records, err := s.conn.fetchFlags(batch, since)
 		if err != nil {
-			continue
-		}
-		labels := labelsFor(info, record.flags())
-		if slices.Equal(labels, message.LabelIDs) {
-			continue
-		}
-		updated := withLabels(message, labels)
-		if err := s.settle(identity, func(string) error { return s.lib.put(updated) }); err != nil {
 			return err
 		}
+		for _, record := range records {
+			applied, err := s.applyFlags(info, state, record)
+			if err != nil {
+				return err
+			}
+			complete = complete && applied
+		}
 	}
-	state.Modseq = selection.modseq
+	if complete {
+		state.Modseq = selection.modseq
+	}
 	return nil
+}
+
+func knownUIDs(state *imapFolder) []uint32 {
+	var uids []uint32
+	for uid, identity := range state.Known {
+		if identity != "" {
+			uids = append(uids, uid)
+		}
+	}
+	slices.Sort(uids)
+	return uids
+}
+
+func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record imapFetch) (bool, error) {
+	uid, ok := record.uid()
+	if !ok {
+		return true, nil
+	}
+	identity := state.Known[uid]
+	if identity == "" {
+		return true, nil
+	}
+	message, err := s.lib.get(identity)
+	if errors.Is(err, ErrNoMessage) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	labels := labelsFor(info, record.flags())
+	if slices.Equal(labels, message.LabelIDs) {
+		return true, nil
+	}
+	updated := withLabels(message, labels)
+	return s.guard.commit(identity, s.observed, func() error { return s.lib.put(updated) })
 }
 
 func incrementalSince(state *imapFolder, selection imapSelection) uint64 {
@@ -458,9 +495,8 @@ func incrementalSince(state *imapFolder, selection imapSelection) uint64 {
 	return state.Modseq
 }
 
-func (s *imapSync) settle(identity string, apply func(string) error) error {
-	_, err := s.guard.commit(identity, s.observed, func() error { return apply(identity) })
-	return err
+func (s *imapSync) remove(identity string) (bool, error) {
+	return s.guard.commit(identity, s.observed, func() error { return s.lib.remove(identity) })
 }
 
 func identitiesOf(known map[uint32]string) []string {
