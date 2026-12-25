@@ -2,8 +2,8 @@ package mail
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -113,12 +113,8 @@ func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 	if server.notMetadata.Load() != 0 {
 		t.Fatalf("the search read %d messages without format=metadata, want none", server.notMetadata.Load())
 	}
-	raw, err := json.Marshal(found)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "secret") {
-		t.Fatalf("the metadata carries body text: %s", raw)
+	if shown := fmt.Sprintf("%+v", found); strings.Contains(shown, "secret") {
+		t.Fatalf("the metadata carries body text: %s", shown)
 	}
 }
 
