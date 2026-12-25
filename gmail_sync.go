@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-const requestsPerPass = 500
+const (
+	requestsPerPass       = 500
+	requestsPerNewMessage = 2
+)
 
 var errBudgetSpent = errors.New("the request budget of this pass is spent")
 
@@ -125,6 +128,14 @@ func anyError(err error, match func(error) bool) bool {
 }
 
 func (s *gmailSync) pass(ctx context.Context) error {
+	aliasesErr := s.refreshAliases(ctx)
+	if stopsPass(ctx, aliasesErr) {
+		return aliasesErr
+	}
+	return errors.Join(aliasesErr, s.messages(ctx))
+}
+
+func (s *gmailSync) messages(ctx context.Context) error {
 	if err := s.refreshLabels(ctx); err != nil {
 		return err
 	}
@@ -425,6 +436,9 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	}
 	discard := func() error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
+	}
+	if !s.client.budget.covers(requestsPerNewMessage) {
+		return errBudgetSpent
 	}
 	metadata, err := s.client.metadata(ctx, identifier)
 	if isNotFound(err) {

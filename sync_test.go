@@ -60,6 +60,8 @@ type fakeGmail struct {
 	sendMode      string
 	held          chan struct{}
 	release       chan struct{}
+	sendAs        []map[string]any
+	sendAsFailing bool
 }
 
 type failure struct {
@@ -183,6 +185,8 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"historyId": f.historyID(), "emailAddress": fakeAddress})
 	case path == "/labels":
 		writeJSON(w, map[string]any{"labels": f.labels})
+	case path == "/settings/sendAs":
+		f.writeSendAs(w)
 	case path == "/messages":
 		f.writeList(w, r)
 	case path == "/history":
@@ -194,6 +198,18 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
+}
+
+func (f *fakeGmail) writeSendAs(w http.ResponseWriter) {
+	if f.sendAsFailing {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	entries := f.sendAs
+	if entries == nil {
+		entries = []map[string]any{{"sendAsEmail": fakeAddress, "isPrimary": true, "isDefault": true}}
+	}
+	writeJSON(w, map[string]any{"sendAs": entries})
 }
 
 func (f *fakeGmail) batchModify(w http.ResponseWriter, r *http.Request) {

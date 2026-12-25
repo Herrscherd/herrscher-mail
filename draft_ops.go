@@ -129,7 +129,13 @@ func (a *account) applyDraftFields(draft Draft, call contracts.OperationCall) (D
 			*target = value
 		}
 	}
-	setField(&draft.From, paramFrom)
+	if value, given := call.Value(paramFrom); given && value != "" {
+		sender, err := a.chooseSender(value)
+		if err != nil {
+			return Draft{}, err
+		}
+		draft.From = sender
+	}
 	setField(&draft.To, paramRecipients)
 	setField(&draft.Cc, paramCc)
 	setField(&draft.Bcc, paramBcc)
@@ -145,11 +151,11 @@ func (a *account) applyDraftFields(draft Draft, call contracts.OperationCall) (D
 		}
 	}
 	if draft.From == "" {
-		own, err := a.ownAddress()
+		sender, err := a.defaultSender()
 		if err != nil {
 			return Draft{}, err
 		}
-		draft.From = own
+		draft.From = sender
 	}
 	if err := draft.validate(); err != nil {
 		return Draft{}, err
@@ -222,18 +228,21 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 	draft.InReplyTo = replyInReplyTo(message)
 	draft.References = replyReferences(message)
 	draft.ThreadID = message.Thread
+	if senderErr := a.answerSender(draft, message, call); senderErr != nil {
+		return senderErr
+	}
+	selves, err := a.selfAddresses()
+	if err != nil {
+		return err
+	}
 	if !toGiven {
-		draft.To = replyRecipient(message)
+		draft.To = replyTarget(message, selves)
 	}
 	if !subjectGiven {
 		draft.Subject = replySubject(message.Subject)
 	}
 	if copiesCc {
-		own, err := a.ownAddress()
-		if err != nil {
-			return err
-		}
-		copies, err := withoutAddress(joinAddresses(message.To, message.Cc), own)
+		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, addressesIn(draft.To)...))
 		if err != nil {
 			return err
 		}
@@ -242,7 +251,50 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 	return nil
 }
 
-func withoutAddress(list, own string) (string, error) {
+func (a *account) answerSender(draft *Draft, message Message, call contracts.OperationCall) error {
+	if _, fromGiven := call.Value(paramFrom); fromGiven {
+		return nil
+	}
+	pick, err := a.replySender(message)
+	if err != nil || !pick.found {
+		return err
+	}
+	draft.From = pick.from
+	return nil
+}
+
+func replyTarget(message Message, selves []string) string {
+	target := replyRecipient(message)
+	if !slices.ContainsFunc(addressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
+		return target
+	}
+	kept, err := withoutAddresses(target, selves)
+	if err != nil {
+		return target
+	}
+	if kept != "" {
+		return kept
+	}
+	recipients, err := withoutAddresses(message.To, selves)
+	if err != nil {
+		return ""
+	}
+	return recipients
+}
+
+func addressesIn(list string) []string {
+	parsed, err := mail.ParseAddressList(list)
+	if err != nil {
+		return nil
+	}
+	addresses := make([]string, 0, len(parsed))
+	for _, address := range parsed {
+		addresses = append(addresses, address.Address)
+	}
+	return addresses
+}
+
+func withoutAddresses(list string, selves []string) (string, error) {
 	if strings.TrimSpace(list) == "" {
 		return "", nil
 	}
@@ -251,13 +303,24 @@ func withoutAddress(list, own string) (string, error) {
 		return "", ErrCopyRecipients
 	}
 	var kept []string
+	dropped := slices.Clone(selves)
 	for _, address := range addresses {
-		if own != "" && strings.EqualFold(address.Address, own) {
+		if isAddressOf(address.Address, dropped) {
 			continue
 		}
+		dropped = append(dropped, address.Address)
 		kept = append(kept, address.String())
 	}
 	return strings.Join(kept, ", "), nil
+}
+
+func isAddressOf(address string, selves []string) bool {
+	for _, self := range selves {
+		if strings.EqualFold(address, self) {
+			return true
+		}
+	}
+	return false
 }
 
 func replyRecipient(message Message) string {
