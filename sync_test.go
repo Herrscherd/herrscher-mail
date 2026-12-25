@@ -440,14 +440,14 @@ func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contra
 
 func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
-	return mailboxConfigWith(tb, fake, excluded, osFiles())
+	return mailboxConfigWith(tb, fake, excluded, osFiles(), time.Now)
 }
 
-func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnectorWith(files, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
+	connector := newConnectorWith(files, clock, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(tb), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},

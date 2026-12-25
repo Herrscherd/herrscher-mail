@@ -23,6 +23,7 @@ type account struct {
 	secrets     contracts.ConnectorSecrets
 	guards      *guardTable
 	files       fileOps
+	clock       func() time.Time
 	followDelay time.Duration
 }
 
@@ -34,7 +35,7 @@ func (a *account) openLibrary() (*library, error) {
 	return openLibraryWith(a.root, a.files)
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps, clock func() time.Time) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -56,6 +57,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		secrets:     secrets,
 		guards:      guards,
 		files:       files,
+		clock:       clock,
 		followDelay: followDelay,
 	}, nil
 }
@@ -135,10 +137,11 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	started := guard.now()
-	passStarted := followNow(ctx)
+	passStarted := a.clock()
 	complete, passErr := a.pass(ctx, lib, depart)
 	report := &syncReport{started: passStarted, failed: passErr != nil || !complete}
-	return errors.Join(departErr, passErr, a.tidy(guard, lib, started), a.followUp(guard, followNow(ctx), report))
+	followErr := a.followUp(guard, a.clock(), report)
+	return errors.Join(departErr, passErr, followErr, a.tidy(guard, lib, started))
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
@@ -180,7 +183,14 @@ func (a *account) evict(lib *library) error {
 	if err != nil {
 		return err
 	}
-	return lib.evict(a.capacity, dates)
+	followed, err := a.followProtected(lib)
+	if errors.Is(err, ErrFollowupsUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return lib.evict(a.capacity, mergeProtected(dates, followed))
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {

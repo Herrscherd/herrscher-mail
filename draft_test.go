@@ -127,7 +127,7 @@ func mailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, excluded ...
 	if len(excluded) > 0 {
 		setting = excluded[0]
 	}
-	connector, config := mailboxConfigWith(t, fake, setting, files)
+	connector, config := mailboxConfigWith(t, fake, setting, files, time.Now)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}

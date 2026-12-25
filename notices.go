@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,8 +36,18 @@ type noticeEntry struct {
 }
 
 type noticeState struct {
-	Pending []noticeEntry `json:"pending"`
-	Seen    []string      `json:"seen"`
+	Pending   []noticeEntry   `json:"pending"`
+	Seen      []string        `json:"seen"`
+	Delivered map[string]bool `json:"delivered,omitempty"`
+}
+
+func (s noticeState) deliveredAs(item noticeEntry) bool {
+	withdraw, delivered := s.Delivered[item.ID]
+	return delivered && withdraw == item.Withdraw
+}
+
+func removeNotice(pending []noticeEntry, id string) []noticeEntry {
+	return slices.DeleteFunc(pending, func(item noticeEntry) bool { return item.ID == id })
 }
 
 func lateNotice(record outboxRecord) noticeEntry {
@@ -112,6 +123,22 @@ func (l *library) raiseNotice(notice noticeEntry) error {
 	return l.writeJSON(noticesFile, state)
 }
 
+func (l *library) recordDelivered(pending []noticeEntry) error {
+	state, err := l.noticeState()
+	if err != nil {
+		return err
+	}
+	delivered := make(map[string]bool, len(pending))
+	for index := range pending {
+		delivered[pending[index].ID] = pending[index].Withdraw
+	}
+	if maps.Equal(delivered, state.Delivered) {
+		return nil
+	}
+	state.Delivered = delivered
+	return l.writeJSON(noticesFile, state)
+}
+
 func (l *library) acknowledgeNotices(ids []string) error {
 	state, err := l.noticeState()
 	if err != nil {
@@ -119,7 +146,7 @@ func (l *library) acknowledgeNotices(ids []string) error {
 	}
 	var pending []noticeEntry
 	for _, item := range state.Pending {
-		if slices.Contains(ids, item.ID) {
+		if slices.Contains(ids, item.ID) && state.deliveredAs(item) {
 			if strings.HasPrefix(item.ID, unreadablePrefix) {
 				state.Seen = append(state.Seen, item.ID)
 			}
@@ -157,8 +184,12 @@ func notifyOperator(guards *guardTable) func(context.Context, contracts.Connecto
 		guard := guards.of(root)
 		guard.noticeMu.Lock()
 		defer guard.noticeMu.Unlock()
-		state, err := draftStore(root).noticeState()
+		store := draftStore(root)
+		state, err := store.noticeState()
 		if err != nil {
+			return nil, err
+		}
+		if err := store.recordDelivered(state.Pending); err != nil {
 			return nil, err
 		}
 		notices := make([]contracts.OperatorNotice, 0, len(state.Pending))

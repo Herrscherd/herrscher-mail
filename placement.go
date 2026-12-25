@@ -49,6 +49,10 @@ func (m Message) hasID(labelID string) bool {
 	return slices.Contains(m.LabelIDs, labelID)
 }
 
+func (m Message) isSent() bool {
+	return m.hasID(gmailSent)
+}
+
 func (p placement) known(folder string) bool {
 	return slices.Contains(systemFolders(), folder) || p.userLabel(folder)
 }
@@ -82,7 +86,7 @@ func (p placement) in(message Message, folder string) bool {
 	case folderSnoozed:
 		return p.waiting(message)
 	case folderSent:
-		return message.hasID(gmailSent)
+		return message.isSent()
 	case folderDrafts:
 		return message.hasID(gmailDraft)
 	case folderArchive:
