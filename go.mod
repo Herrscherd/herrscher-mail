@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/Herrscherd/herrscher-contracts v0.127.0
+	github.com/Herrscherd/herrscher-mail/mailapi v0.1.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0
 )
@@ -19,3 +20,5 @@ require (
 	github.com/wk8/go-ordered-map/v2 v2.1.8 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/Herrscherd/herrscher-mail/mailapi => ./mailapi

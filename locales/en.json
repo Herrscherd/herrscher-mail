@@ -181,8 +181,8 @@
   },
   {
     "id": "mail.error.search_participant",
-    "description": "Error of a mail search naming no address",
-    "other": "a mail search names one or more participants, each an email address"
+    "description": "Error of a mail search naming a participant that is not an address",
+    "other": "a mail search names each participant by an email address"
   },
   {
     "id": "mail.read.attachment",
