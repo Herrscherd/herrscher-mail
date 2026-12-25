@@ -70,6 +70,10 @@ func (b *requestBudget) spend() error {
 	return nil
 }
 
+func (b *requestBudget) covers(requests int) bool {
+	return b == nil || b.left >= requests
+}
+
 type header struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`

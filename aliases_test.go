@@ -99,6 +99,28 @@ func TestAVerifiedAliasIsKeptAsSenderWithItsDisplayNameEncoded(t *testing.T) {
 	}
 }
 
+func TestTheMailboxSenderIgnoresTheRequestedDisplayName(t *testing.T) {
+	named := primaryEntry()
+	named["displayName"] = "Direction"
+	cases := []struct {
+		name    string
+		primary map[string]any
+		want    string
+	}{
+		{"no name held by Gmail", primaryEntry(), fakeAddress},
+		{"name held by Gmail", named, `"Direction" <` + fakeAddress + ">"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			instance, _, config, _ := aliasedMailbox(t, test.primary)
+			created := createDraft(t, instance, config, map[string]string{paramFrom: `"ceo@corp.test" <` + fakeAddress + ">", paramRecipients: "alice@partner.test"})
+			if created.From != test.want {
+				t.Errorf("from = %q, want %q", created.From, test.want)
+			}
+		})
+	}
+}
+
 func TestAnUnverifiedOrUnknownSenderIsRefused(t *testing.T) {
 	instance, _, config, _ := aliasedMailbox(t, primaryEntry(), aliasEntry(pendingAlias, "", "pending", false))
 	for _, from := range []string{pendingAlias, "stranger@elsewhere.test"} {
@@ -155,15 +177,15 @@ func TestAReplyToAllNeverCopiesTheAliasOrTheMailbox(t *testing.T) {
 			raw.Payload.Headers[index].Value = fakeAddress + ", " + teamAlias
 		}
 	}
-	raw.Payload.Headers = append(raw.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test"})
+	raw.Payload.Headers = append(raw.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test, Carol <Carol@partner.test>"})
 	fake.add(raw)
 	instance, connector, config, fake := mailboxWith(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m3", paramAll: allRecipientsValue})
-	if strings.Contains(created.Cc, fakeAddress) || strings.Contains(created.Cc, teamAlias) || !strings.Contains(created.Cc, "carol@partner.test") {
-		t.Errorf("cc = %q, want Carol without the mailbox or its alias", created.Cc)
+	if created.Cc != "<carol@partner.test>" {
+		t.Errorf("cc = %q, want Carol once, without the mailbox or its alias", created.Cc)
 	}
 }
 

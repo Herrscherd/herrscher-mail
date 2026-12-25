@@ -303,10 +303,12 @@ func withoutAddresses(list string, selves []string) (string, error) {
 		return "", ErrCopyRecipients
 	}
 	var kept []string
+	dropped := slices.Clone(selves)
 	for _, address := range addresses {
-		if isAddressOf(address.Address, selves) {
+		if isAddressOf(address.Address, dropped) {
 			continue
 		}
+		dropped = append(dropped, address.Address)
 		kept = append(kept, address.String())
 	}
 	return strings.Join(kept, ", "), nil

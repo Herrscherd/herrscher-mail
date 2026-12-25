@@ -9,7 +9,10 @@ import (
 	"strings"
 )
 
-const requestsPerPass = 500
+const (
+	requestsPerPass       = 500
+	requestsPerNewMessage = 2
+)
 
 var errBudgetSpent = errors.New("the request budget of this pass is spent")
 
@@ -433,6 +436,9 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	}
 	discard := func() error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
+	}
+	if !s.client.budget.covers(requestsPerNewMessage) {
+		return errBudgetSpent
 	}
 	metadata, err := s.client.metadata(ctx, identifier)
 	if isNotFound(err) {

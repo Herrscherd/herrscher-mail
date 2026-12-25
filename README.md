@@ -21,7 +21,8 @@ included:
 2. **Listing.** When a listing is pending, the mailbox is listed with
    `includeSpamTrash=true` and each unknown message is fetched. The listing
    examines at most 5000 messages, and a message that arrives during a listing
-   is picked up by the next pass.
+   is picked up by the next pass. A new message takes two requests, headers then
+   content: a pass with a single request left does not start one.
 3. **Verification.** After a listing, or when the cursor was refused, each
    stored message is checked with `format=minimal`. Its labels are updated, and
    it is removed only when Gmail answers 404. A message is also removed when
@@ -327,7 +328,8 @@ an expired sign-in, a spent budget or a cancelled pass.
   default, and the mailbox address otherwise.
 - A From given to `mail draft` must be the mailbox address or a verified alias.
   Any other address is refused with a typed error, and so is an alias under an
-  excluded domain.
+  excluded domain. Only the address you give is used: the display name is the one
+  Gmail holds for it, or none.
 - A reply takes as its From the first address among the From, To, Cc and Bcc of
   the message that is the mailbox or one of its verified aliases. The
   Delivered-To header is not stored, so a message received only through it is

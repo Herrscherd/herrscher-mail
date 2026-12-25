@@ -166,21 +166,14 @@ func (a *account) chooseSender(requested string) (string, error) {
 	if err != nil {
 		return "", ErrUnknownSender
 	}
-	own, err := a.isOwn(address.Address)
+	pick, err := a.senderFor(address.Address)
 	if err != nil {
 		return "", err
 	}
-	if own {
-		return requested, nil
-	}
-	alias, found, err := a.verifiedAlias(address.Address)
-	if err != nil {
-		return "", err
-	}
-	if !found {
+	if !pick.found {
 		return "", ErrUnknownSender
 	}
-	return alias.header(), nil
+	return pick.from, nil
 }
 
 func (a *account) defaultSender() (string, error) {
@@ -218,18 +211,18 @@ func (a *account) replySender(message Message) (senderPick, error) {
 }
 
 func (a *account) senderFor(address string) (senderPick, error) {
-	own, err := a.isOwn(address)
+	alias, verified, err := a.verifiedAlias(address)
 	if err != nil {
 		return senderPick{}, err
 	}
-	if own {
-		return senderPick{from: address, found: true}, nil
+	if verified {
+		return senderPick{from: alias.header(), found: true}, nil
 	}
-	alias, verified, err := a.verifiedAlias(address)
-	if err != nil || !verified {
+	own, err := a.isOwn(address)
+	if err != nil || !own {
 		return senderPick{}, err
 	}
-	return senderPick{from: alias.header(), found: true}, nil
+	return senderPick{from: address, found: true}, nil
 }
 
 func (a *account) senderVerified(from string) (bool, error) {
