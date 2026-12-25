@@ -15,6 +15,8 @@ import (
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
+const gmailGroupSyntax = "{|}"
+
 type metadataSearch struct {
 	api     string
 	http    *http.Client
@@ -81,7 +83,7 @@ func gmailCriteria(query mailapi.MailSearchQuery) (string, error) {
 	exchanged := make([]string, 0, len(query.Participants))
 	for _, participant := range query.Participants {
 		address, err := mail.ParseAddress(participant)
-		if err != nil || address.Address != participant {
+		if err != nil || address.Address != participant || strings.ContainsAny(participant, gmailGroupSyntax) {
 			return "", ErrSearchParticipant
 		}
 		exchanged = append(exchanged, fmt.Sprintf("from:%s to:%s cc:%s", participant, participant, participant))
