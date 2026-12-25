@@ -202,7 +202,7 @@ type senderPick struct {
 }
 
 func (a *account) replySender(message Message) (senderPick, error) {
-	for _, list := range []string{message.To, message.Cc, message.Bcc} {
+	for _, list := range []string{message.From, message.To, message.Cc, message.Bcc} {
 		received, parseErr := mail.ParseAddressList(list)
 		if parseErr != nil {
 			continue
@@ -239,6 +239,14 @@ func (a *account) senderVerified(from string) (bool, error) {
 	}
 	pick, err := a.senderFor(address)
 	return pick.found, err
+}
+
+func (a *account) sentFromOwn(draft Draft) (bool, error) {
+	address, parsed := senderAddress(draft.From)
+	if !parsed {
+		return false, nil
+	}
+	return a.isOwn(address)
 }
 
 func senderAddress(from string) (string, bool) {

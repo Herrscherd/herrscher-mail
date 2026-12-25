@@ -54,6 +54,7 @@ func TestTheSyncKeepsKnownAliasesWhenTheAliasReadFails(t *testing.T) {
 	fake.mu.Lock()
 	fake.sendAsFailing = true
 	fake.mu.Unlock()
+	fake.add(gmailMessage("m9", "Alice <alice@partner.test>", "Nouveau", "body", []string{"INBOX"}, syncWhen()))
 	if err := syncOnce(connector, config, fake); err == nil {
 		t.Fatal("a failed alias read is not visible in the pass result")
 	}
@@ -64,7 +65,7 @@ func TestTheSyncKeepsKnownAliasesWhenTheAliasReadFails(t *testing.T) {
 	if got := decoded[[]Alias](t, listed.Data); len(got) != 2 {
 		t.Fatalf("aliases = %+v, want the known aliases kept", got)
 	}
-	if !slices.Contains(fake.paths, "/users/me/labels") {
+	if !slices.Contains(storedIDs(t, config), "m9") {
 		t.Fatal("a failed alias read stopped the message sync")
 	}
 }
@@ -217,5 +218,68 @@ func TestAReplyNeverAddressesAnOwnAlias(t *testing.T) {
 	}
 	if strings.Contains(created.To, teamAlias) {
 		t.Errorf("to = %q, want the alias removed from the reply target", created.To)
+	}
+}
+
+func queuedFrom(t *testing.T, sender string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+	t.Helper()
+	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: sender, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "corps"})
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); err != nil {
+		t.Fatalf("send = %v", err)
+	}
+	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
+	fake.mu.Lock()
+	fake.sendAsFailing = true
+	fake.mu.Unlock()
+	return instance, connector, config, fake
+}
+
+func TestAMessageFromTheMailboxAddressLeavesWithoutReadingTheAliases(t *testing.T) {
+	_, connector, config, fake := queuedFrom(t, fakeAddress)
+	if err := syncOnce(connector, config, fake); err == nil {
+		t.Fatal("the failed alias read of the pass is not visible")
+	}
+	if fake.sendAttempts() != 1 {
+		t.Errorf("sends = %d, want the message sent although the aliases cannot be read", fake.sendAttempts())
+	}
+}
+
+func TestAMessageFromAnAliasStaysQueuedWhenTheAliasesCannotBeRead(t *testing.T) {
+	instance, connector, config, fake := queuedFrom(t, teamAlias)
+	if err := syncOnce(connector, config, fake); err == nil {
+		t.Fatal("the failed alias read is not visible")
+	}
+	if fake.sendAttempts() != 0 {
+		t.Errorf("sends = %d, want none from an alias that could not be checked", fake.sendAttempts())
+	}
+	listed, err := runDraftOp(t, instance, config, operationOutbox, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded[outboxListing](t, listed.Data); len(got.Entries) != 1 || got.Entries[0].State != outboxQueued {
+		t.Errorf("outbox = %+v, want the message still queued", got.Entries)
+	}
+}
+
+func TestAReplyToAMessageYouSentGoesToItsRecipientsFromTheSameAlias(t *testing.T) {
+	fake := newFakeGmail()
+	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	raw := messageTo(gmailMessage("m5", "Team <"+teamAlias+">", "Devis", "body", []string{"SENT"}, syncWhen()), "alice@partner.test")
+	raw.Payload.Headers = append(raw.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test, " + fakeAddress})
+	fake.add(raw)
+	instance, connector, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	created := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue})
+	if got := addressesIn(created.To); !slices.Equal(got, []string{"alice@partner.test"}) {
+		t.Errorf("to = %q, want the recipient of the message you sent", created.To)
+	}
+	if got := addressesIn(created.Cc); !slices.Equal(got, []string{"carol@partner.test"}) {
+		t.Errorf("cc = %q, want Carol alone", created.Cc)
+	}
+	if got := addressesIn(created.From); !slices.Equal(got, []string{teamAlias}) {
+		t.Errorf("from = %q, want the alias that sent the message", created.From)
 	}
 }

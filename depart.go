@@ -84,7 +84,14 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 }
 
 func (a *account) departureSender(ctx context.Context, client gmailClient, store *library, record outboxRecord) error {
-	if err := refreshAliasesWith(ctx, client, store); err != nil {
+	own, err := a.sentFromOwn(record.Draft)
+	if err != nil {
+		return errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	if own {
+		return nil
+	}
+	if err = refreshAliasesWith(ctx, client, store); err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	verified, err := a.senderVerified(record.Draft.From)

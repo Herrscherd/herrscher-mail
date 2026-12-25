@@ -190,8 +190,12 @@ func TestAListingSplitByTheBudgetNeverFetchesAnExaminedMessageAgain(t *testing.T
 	if got := len(storedIDs(t, config)); got != 240 {
 		t.Fatalf("stored %d messages, want 240", got)
 	}
+	excluded := slices.DeleteFunc(slices.Clone(fake.metadataFetch), func(id string) bool { return len(id) != 4 || !strings.HasPrefix(id, "b") })
+	if most := maxFetches(excluded); most != 1 {
+		t.Fatalf("an excluded message was examined %d times across passes, want 1", most)
+	}
 	if most := maxFetches(fake.metadataFetch); most > 2 {
-		t.Fatalf("a message was fetched %d times in metadata across passes", most)
+		t.Fatalf("a message cut from its content by the budget was examined %d times, want at most 2", most)
 	}
 	if most := maxFetches(fake.fullFetch); most > 1 {
 		t.Fatalf("a message was fetched %d times in full across passes", most)

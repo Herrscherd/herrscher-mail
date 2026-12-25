@@ -236,13 +236,13 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 		return err
 	}
 	if !toGiven {
-		draft.To = replyTarget(replyRecipient(message), selves)
+		draft.To = replyTarget(message, selves)
 	}
 	if !subjectGiven {
 		draft.Subject = replySubject(message.Subject)
 	}
 	if copiesCc {
-		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), selves)
+		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, addressesIn(draft.To)...))
 		if err != nil {
 			return err
 		}
@@ -263,16 +263,35 @@ func (a *account) answerSender(draft *Draft, message Message, call contracts.Ope
 	return nil
 }
 
-func replyTarget(target string, selves []string) string {
-	received, err := mail.ParseAddressList(target)
-	if err != nil || !slices.ContainsFunc(received, func(address *mail.Address) bool { return isAddressOf(address.Address, selves) }) {
+func replyTarget(message Message, selves []string) string {
+	target := replyRecipient(message)
+	if !slices.ContainsFunc(addressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
 		return target
 	}
 	kept, err := withoutAddresses(target, selves)
 	if err != nil {
 		return target
 	}
-	return kept
+	if kept != "" {
+		return kept
+	}
+	recipients, err := withoutAddresses(message.To, selves)
+	if err != nil {
+		return ""
+	}
+	return recipients
+}
+
+func addressesIn(list string) []string {
+	parsed, err := mail.ParseAddressList(list)
+	if err != nil {
+		return nil
+	}
+	addresses := make([]string, 0, len(parsed))
+	for _, address := range parsed {
+		addresses = append(addresses, address.Address)
+	}
+	return addresses
 }
 
 func withoutAddresses(list string, selves []string) (string, error) {

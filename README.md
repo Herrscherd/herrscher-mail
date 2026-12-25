@@ -316,25 +316,29 @@ primary address, whether it is the default one, and its verification status. The
 method is covered by the `gmail.modify` scope the connector already requests; the
 reference lists it among the scopes accepted for this method. The list is stored in
 `aliases.json`. Its read is one request of the pass budget. When it fails, the
-stored list is kept, the error is part of the pass result, and the messages are
-still synchronised.
+stored list is kept and the error is part of the pass result. The messages are
+still synchronised, except when the failure stops any pass: a rate limit (429),
+an expired sign-in, a spent budget or a cancelled pass.
 
 - `mail aliases` lists the addresses a draft may be sent from. Those under an
-  excluded domain are hidden, and so are the ones that cannot be chosen.
+  excluded domain are hidden. An alias that is not verified is listed and marked
+  as such, and cannot be chosen.
 - A draft with no From takes the default alias when one is verified and marked as
   default, and the mailbox address otherwise.
 - A From given to `mail draft` must be the mailbox address or a verified alias.
   Any other address is refused with a typed error, and so is an alias under an
   excluded domain.
-- A reply takes the From of the first address it was received at, among To, Cc
-  and Bcc, when that address is the mailbox or one of its verified aliases. The
+- A reply takes as its From the first address among the From, To, Cc and Bcc of
+  the message that is the mailbox or one of its verified aliases. The
   Delivered-To header is not stored, so a message received only through it is
   answered from the default sender. Reply addresses never include the mailbox nor
-  its aliases.
-- Before a message leaves, the alias list is read again. When its From is no
-  longer the mailbox address or a verified alias, nothing is sent: the message
-  returns to the drafts with the refusal notice. A failed read keeps the message
-  queued and retries it at the next attempt.
+  its aliases: a reply to a message you sent goes to its recipients, and a reply
+  to a message sent to yourself alone has no recipient until you give one.
+- Before a message leaves from an alias, the alias list is read again, outside
+  the pass budget. When the alias is no longer verified, nothing is sent: the
+  message returns to the drafts with the refusal notice. A failed read keeps the
+  message queued and retries it at the next attempt. A message that leaves from
+  the mailbox address needs no such read.
 - For the external-recipient alert, a recipient is internal only when its domain
   is both the mailbox domain and the From domain. A message sent from an alias on
   another domain therefore flags every recipient as external, because no domain is
