@@ -18,7 +18,7 @@ func TestDecodeTextReadsQAndBWordsInEveryKnownCharset(t *testing.T) {
 		"=?UTF-8?Q?=FF?=":                           "=?UTF-8?Q?=FF?=",
 		"=?UTF-8?B?!!!?= reste":                     "=?UTF-8?B?!!!?= reste",
 		"=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?=":        "ユスト",
-		"=?windows-1252?Q?Prix_=80_=96_l=92offre?=": "Prix € – l’offre",
+		"=?windows-1252?Q?Prix_=80_=85_l=92offre?=": "Prix € … l’offre",
 		"=?windows-1252?Q?a=81b?=":                  "=?windows-1252?Q?a=81b?=",
 		"=?Shift_JIS?B?g4aDWINn?= =?UTF-8?Q?!?=":    "ユスト!",
 		"=?EUC-KR?Q?a=FF?=":                         "=?EUC-KR?Q?a=FF?=",
