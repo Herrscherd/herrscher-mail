@@ -16,7 +16,7 @@ import (
 
 func TestIMAPFlagsAreFetchedForKnownUIDsInBatches(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
-	fake.setCondstore(true)
+	fake.setCondstore()
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	var last uint32
 	for index := range imapFlagBatch + 50 {
@@ -47,7 +47,7 @@ func TestIMAPFlagsAreFetchedForKnownUIDsInBatches(t *testing.T) {
 
 func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
-	fake.setCondstore(true)
+	fake.setCondstore()
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged once", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
@@ -115,7 +115,9 @@ func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	guard := newGuardTable(0).of(root)
 	s := newIMAPSync(lib, nil, "", nil, guard)
 	s.observed = guard.now()
-	guard.mutate([]string{"igone"}, func() error { return nil })
+	if err := guard.mutate([]string{"igone"}, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 
 	vanished := &imapFolder{Known: map[uint32]string{7: "igone"}}
 	if err := s.dropVanished(vanished, nil); err != nil {
@@ -199,12 +201,7 @@ func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
 		if slices.Contains(allowed, spec.Name) {
 			continue
 		}
-		call := contracts.OperationCall{Target: config.Instance, Values: map[string]string{}, Paths: map[string]contracts.ScopedPath{}}
-		fillRequiredParams(t, &call, spec)
-		_, err := instance.Run(t.Context(), spec.Name, call)
-		if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-			t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", spec.Name, err)
-		}
+		refuseWrite(t, instance, config.Instance, spec)
 	}
 	for _, name := range allowed {
 		if !slices.Contains(declared, name) {
@@ -222,13 +219,24 @@ func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
 	}
 }
 
+func refuseWrite(t *testing.T, instance *contracts.ConnectorInstance, target contracts.ConnectorName, spec contracts.OperationSpec) {
+	t.Helper()
+	call := contracts.OperationCall{Target: target, Values: make(map[string]string), Paths: make(map[string]contracts.ScopedPath)}
+	fillRequiredParams(t, &call, spec)
+	_, err := instance.Run(t.Context(), spec.Name, call)
+	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
+		t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", spec.Name, err)
+	}
+}
+
 func fillRequiredParams(t *testing.T, call *contracts.OperationCall, spec contracts.OperationSpec) {
 	t.Helper()
 	for _, param := range spec.Params {
-		if !param.Required || param.Role == contracts.ParamTarget {
+		if !param.Required {
 			continue
 		}
 		switch param.Role {
+		case contracts.ParamTarget:
 		case contracts.ParamScopedPath:
 			path, err := contracts.ParseScopedPath("INBOX")
 			if err != nil {
@@ -237,7 +245,7 @@ func fillRequiredParams(t *testing.T, call *contracts.OperationCall, spec contra
 			call.Paths[param.Name] = path
 		case contracts.ParamLocalSource:
 			t.Fatalf("%s needs a local source, which the table does not provide", spec.Name)
-		default:
+		case contracts.ParamLocalSink, contracts.ParamValue:
 			call.Values[param.Name] = "x"
 			if param.Name == paramUntil {
 				call.Values[param.Name] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)

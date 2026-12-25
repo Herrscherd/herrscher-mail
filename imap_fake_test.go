@@ -206,10 +206,10 @@ func (f *fakeIMAP) setInjectPlain(on bool) {
 	f.injectPlain = on
 }
 
-func (f *fakeIMAP) setCondstore(on bool) {
+func (f *fakeIMAP) setCondstore() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.condstore = on
+	f.condstore = true
 }
 
 func (f *fakeIMAP) dropFolder(name string) {

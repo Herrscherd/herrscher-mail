@@ -141,7 +141,7 @@ func TestIMAPSTARTTLSMissingFromTheServerIsRefusedBeforeLogin(t *testing.T) {
 	fake := newFakeIMAP(t, false, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	a := imapAccount(t, imapConfig(t, fake, securitySTARTTLS, nil), fakeIMAPPassword)
-	err := withWatchdog(t, fake, 3*time.Second, func() error {
+	err := withWatchdog(t, fake, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
 	})
@@ -319,7 +319,7 @@ func TestIMAPPassIsBoundedAndTheNextPassResumes(t *testing.T) {
 
 func TestIMAPFlagChangesAreRefreshedWithCondstore(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
-	fake.setCondstore(true)
+	fake.setCondstore()
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged later", "x"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)

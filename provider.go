@@ -16,13 +16,13 @@ type provider interface {
 
 type gmailProvider struct{}
 
-func (gmailProvider) pass(ctx context.Context, a *account, lib *library, between func()) error {
-	token, err := a.accessToken(ctx)
+func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, between func()) error {
+	token, err := acct.accessToken(ctx)
 	if err != nil {
 		return err
 	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root))
+	client := gmailClient{base: acct.api, http: acct.http, token: token, backoff: acct.backoff}
+	gmailPass, err := newGmailSync(lib, acct.exclusions, client, acct.guards.of(acct.root))
 	if err != nil {
 		return err
 	}
@@ -30,9 +30,9 @@ func (gmailProvider) pass(ctx context.Context, a *account, lib *library, between
 	return gmailPass.run(ctx)
 }
 
-func (gmailProvider) ownAddress(a *account) (string, error) {
+func (gmailProvider) ownAddress(acct *account) (string, error) {
 	var state syncState
-	found, err := a.draftStore().readJSON(syncFile, &state)
+	found, err := acct.draftStore().readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

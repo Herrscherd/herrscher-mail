@@ -18,8 +18,9 @@ import (
 
 const imapShortTimeout = 300 * time.Millisecond
 
-func withWatchdog(t *testing.T, fake *fakeIMAP, limit time.Duration, call func() error) error {
+func withWatchdog(t *testing.T, fake *fakeIMAP, call func() error) error {
 	t.Helper()
+	const limit = 3 * time.Second
 	result := make(chan error, 1)
 	go func() { result <- call() }()
 	select {
@@ -31,12 +32,18 @@ func withWatchdog(t *testing.T, fake *fakeIMAP, limit time.Duration, call func()
 	}
 }
 
-func imapSettingsOf(a *account) *imapSettings {
-	return &a.provider.(*imapProvider).settings
+func imapSettingsOf(t *testing.T, a *account) *imapSettings {
+	t.Helper()
+	provider, ok := a.provider.(*imapProvider)
+	if !ok {
+		t.Fatal("the account is not an IMAP account")
+	}
+	return &provider.settings
 }
 
-func shortTimeouts(a *account) {
-	imapSettingsOf(a).timeouts = imapTimeouts{handshake: imapShortTimeout, command: imapShortTimeout}
+func shortTimeouts(t *testing.T, a *account) {
+	t.Helper()
+	imapSettingsOf(t, a).timeouts = imapTimeouts{handshake: imapShortTimeout, command: imapShortTimeout}
 }
 
 func TestIMAPExclusionJudgesTheAddressesBeyondACutHeader(t *testing.T) {
@@ -185,7 +192,7 @@ func TestIMAPBodyMissingForAUIDIsSkippedNotStored(t *testing.T) {
 
 func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
-	fake.setCondstore(true)
+	fake.setCondstore()
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged later", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
@@ -241,7 +248,7 @@ func TestIMAPHostileServerCannotSendEndlessLines(t *testing.T) {
 		}
 	}()
 	c := &imapConn{raw: client, conn: client, reader: bufio.NewReader(client), stop: func() bool { return true }, command: 5 * time.Second}
-	err := withWatchdog(t, nil, 3*time.Second, func() error {
+	err := withWatchdog(t, nil, func() error {
 		_, runErr := c.run("NOOP")
 		return runErr
 	})
@@ -263,8 +270,8 @@ func TestIMAPSilentGreetingTimesOutAsANetworkError(t *testing.T) {
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	fake.setSilentGreeting(true)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	shortTimeouts(a)
-	err := withWatchdog(t, fake, 3*time.Second, func() error {
+	shortTimeouts(t, a)
+	err := withWatchdog(t, fake, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
 	})
@@ -278,8 +285,8 @@ func TestIMAPSilentCommandTimesOutAsANetworkError(t *testing.T) {
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	fake.setSilentOn("UID SEARCH")
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	imapSettingsOf(a).timeouts = imapTimeouts{handshake: time.Minute, command: imapShortTimeout}
-	err := withWatchdog(t, fake, 3*time.Second, func() error {
+	imapSettingsOf(t, a).timeouts = imapTimeouts{handshake: time.Minute, command: imapShortTimeout}
+	err := withWatchdog(t, fake, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
 	})
