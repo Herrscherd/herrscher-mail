@@ -552,31 +552,47 @@ fetched again and treated as handled, so no rule replays on it.
 ## Follow-ups
 
 The `followup` setting of a box (a delay such as `3d` or `72h`, empty for none)
-tracks every message the box sends to someone else. Messages sent before the
-setting was first seen are not tracked, and a message sent only to the box's own
-addresses is not tracked. The latest send of each thread is the tracked one.
+tracks the messages the box sends to someone else. A send is a message in the Sent
+folder: a draft is neither tracked nor an answer. Messages sent before the setting
+was first seen are not tracked, and a message sent only to the box's own addresses
+is not tracked. Only the latest send of each thread is tracked.
+
+The `followup` operation sets a rule on one send. The most recent rule posted on a
+send of a thread (`off` included) applies to the later sends of that thread until
+the next rule, so a rule on a send is a rule for the thread. A positive delay of at
+most one year sets the delay, `off` stops the tracking. A zero, negative or longer
+delay is refused, and so is a message the box did not send.
 
 A reply is a later message of the same thread, from an address that is not one of
-the box's addresses (aliases included), in any folder. Bounces (`multipart/report`,
-an empty sender, `mailer-daemon` or `postmaster`) and automatic replies
-(`Auto-Submitted` other than `no`) do not count. The tracking stops at the first
-reply.
+the box's addresses (aliases included), in any folder, and not a draft. Bounces
+(`multipart/report`, an empty sender, `mailer-daemon` or `postmaster`) and automatic
+replies (`Auto-Submitted` other than `no`) do not count. An answered send stays
+answered: its reply can be evicted from the local storage without raising a notice
+again.
 
 When the delay has passed without reply, one operator notice names the recipient,
 the subject and the delay. The notice is withdrawn when a reply arrives, when the
 tracking stops, or when the message is no longer stored. A new send in the same
 thread moves the tracking to that send. Nothing is ever sent to the recipient.
 
+Acknowledging a notice clears it only if the operator was given that exact notice:
+a withdrawal that was never delivered stays pending, and a notice raised again after
+its withdrawal was delivered stays pending until it is delivered and acknowledged.
+
 A notice is raised only after a complete successful pass whose start is at or after
 the due time: a failed or budget-limited pass, or one older than the due time,
 raises nothing. Messages with an excluded participant are hidden from the listing
-and never produce a notice.
+and never produce a notice. An exclusion added later withdraws the notices it
+covers at the next sync or follow-up change.
 
-The `followup` operation sets a rule for one tracked message: a positive delay of
-at most one year, or `off` to stop tracking it. A zero, negative or longer delay is
-refused, and so is a message the box did not send. The `followups` operation (read
-only) lists the tracked messages with their due date and state: waiting, unanswered,
-stale (the last complete sync is older than the due time) or answered.
+Eviction never removes an unanswered tracked send, so that its notice can still be
+raised. An unreadable follow-up file evicts nothing.
+
+The `followups` operation (read only) lists the open follow-ups only, that is the
+tracked sends without reply, nearest due first, with their due date and state:
+waiting, unanswered or stale (the last complete sync is older than the due time).
+The listing is bounded like the other listings: at most 200 entries, with the total
+and a line saying the listing was cut.
 
 The tracking state lives in `followups.json` in the box's local storage. A file that
 cannot be read is reported as an error and kept as it is; it is never deleted or

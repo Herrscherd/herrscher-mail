@@ -920,6 +920,11 @@
     "other": "no follow-up in {{.Mailbox}}"
   },
   {
+    "id": "mail.followups.truncated",
+    "description": "Last line of a follow-up listing cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} follow-ups"
+  },
+  {
     "id": "mail.followup.state.waiting",
     "description": "State of a follow-up whose delay has not passed",
     "other": "waiting"
@@ -933,11 +938,6 @@
     "id": "mail.followup.state.stale",
     "description": "State of a follow-up due but not checked since its due date",
     "other": "due, not checked yet"
-  },
-  {
-    "id": "mail.followup.state.answered",
-    "description": "State of a follow-up that got a reply",
-    "other": "answered"
   },
   {
     "id": "mail.error.bad_followup_delay",

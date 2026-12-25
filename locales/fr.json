@@ -920,6 +920,11 @@
     "other": "aucun suivi dans {{.Mailbox}}"
   },
   {
+    "id": "mail.followups.truncated",
+    "description": "Dernière ligne d'une liste de suivis coupée à sa borne",
+    "other": "{{.Shown}} suivis affichés sur {{.Total}}"
+  },
+  {
     "id": "mail.followup.state.waiting",
     "description": "État d'un suivi dont le délai n'est pas passé",
     "other": "en attente"
@@ -933,11 +938,6 @@
     "id": "mail.followup.state.stale",
     "description": "État d'un suivi échu dont la synchro n'a pas été vérifiée après l'échéance",
     "other": "échu, pas encore vérifié"
-  },
-  {
-    "id": "mail.followup.state.answered",
-    "description": "État d'un suivi qui a reçu une réponse",
-    "other": "répondu"
   },
   {
     "id": "mail.error.bad_followup_delay",
