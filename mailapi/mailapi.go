@@ -19,9 +19,11 @@ var (
 	ErrMailSearchLimit = errors.New("a mail search asks for between 1 and the maximum number of results")
 	// ErrMailSearchSubject reports a search without a normalized subject.
 	ErrMailSearchSubject = errors.New("a mail search needs a normalized subject")
+	// ErrMailSearchParticipants reports a search naming no participant.
+	ErrMailSearchParticipants = errors.New("a mail search names at least one participant")
 )
 
-// MailSearchQuery is a search for the metadata of mails exchanged with the given participants about a subject within a window.
+// MailSearchQuery is a search for the metadata of mails about a subject within a window, where at least one of the participants, each an email address, is the sender or a recipient.
 type MailSearchQuery struct {
 	Participants []string
 	Subject      string
@@ -33,6 +35,9 @@ type MailSearchQuery struct {
 
 // Validate reports whether the query can be run.
 func (q MailSearchQuery) Validate() error {
+	if len(q.Participants) == 0 {
+		return ErrMailSearchParticipants
+	}
 	if q.Subject == "" {
 		return ErrMailSearchSubject
 	}

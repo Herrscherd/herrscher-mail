@@ -15,6 +15,8 @@ import (
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
+const gmailGroupSyntax = "{|}"
+
 type metadataSearch struct {
 	api     string
 	http    *http.Client
@@ -78,22 +80,20 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 }
 
 func gmailCriteria(query mailapi.MailSearchQuery) (string, error) {
-	if len(query.Participants) == 0 {
-		return "", ErrSearchParticipant
+	exchanged := make([]string, 0, len(query.Participants))
+	for _, participant := range query.Participants {
+		address, err := mail.ParseAddress(participant)
+		if err != nil || address.Address != participant || strings.ContainsAny(participant, gmailGroupSyntax) {
+			return "", ErrSearchParticipant
+		}
+		exchanged = append(exchanged, fmt.Sprintf("from:%s to:%s cc:%s", participant, participant, participant))
 	}
-	terms := []string{
+	return strings.Join([]string{
 		fmt.Sprintf("after:%d", query.From.Unix()),
 		fmt.Sprintf("before:%d", query.To.Unix()),
 		"subject:\"" + strings.ReplaceAll(query.Subject, `"`, "") + "\"",
-	}
-	for _, participant := range query.Participants {
-		address, err := mail.ParseAddress(participant)
-		if err != nil || address.Address != participant {
-			return "", ErrSearchParticipant
-		}
-		terms = append(terms, fmt.Sprintf("{from:%s to:%s cc:%s}", participant, participant, participant))
-	}
-	return strings.Join(terms, " "), nil
+		"{" + strings.Join(exchanged, " ") + "}",
+	}, " "), nil
 }
 
 func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) ([]string, error) {
