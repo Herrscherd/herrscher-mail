@@ -65,6 +65,28 @@ following passes.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
 
+## Encoded headers
+
+The headers of a message are decoded once, when the message is stored. The
+Subject, the attachment file names and the display names of From, Sender,
+Reply-To, To, Cc and Bcc are read as RFC 2047 encoded words, so `mail ls`,
+search, rules and replies all see the decoded text.
+
+- Q and B encoded words are decoded in UTF-8, US-ASCII and ISO-8859-1. An
+  encoded word in any other charset is kept as it was written.
+- A decoded word that holds a control character, or that is not valid UTF-8,
+  is kept encoded.
+- A display name that holds special characters is stored as a quoted string,
+  so it cannot add or hide a recipient. A display name that holds a control
+  character is dropped and only the address is kept.
+- An address header that the parser refuses is kept as raw text.
+- Address headers are stored in canonical form: `<a@b>` is stored as `a@b`,
+  and a group such as `Team: a@x;` is stored as the plain list `a@x`.
+- Attachment file names are not decoded as RFC 2231: the Gmail API already
+  returns the decoded `filename`.
+- Exclusions are decided on the addresses, not on the names, so they are the
+  same as before.
+
 ## Folders, states and writes
 
 `mail ls --folder` lists one folder: `inbox` (the default), `starred`,
