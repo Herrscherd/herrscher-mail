@@ -19,10 +19,16 @@ func TestDecodeTextReadsQAndBWordsInUTF8AndLatin1(t *testing.T) {
 		"=?UTF-8?B?!!!?= reste":                  "=?UTF-8?B?!!!?= reste",
 		"=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?=":     "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?=",
 		"=?UTF-8?Q?a=0Ab?=":                      "=?UTF-8?Q?a=0Ab?=",
-		"=?UTF-8?Q?a=0Db?= =?UTF-8?Q?c?=":        "=?UTF-8?Q?a=0Db?=c",
+		"=?UTF-8?Q?a=0Db?= =?UTF-8?Q?c?=":        "=?UTF-8?Q?a=0Db?= =?UTF-8?Q?c?=",
 		"=?UTF-8?Q?=C2=85?=":                     "=?UTF-8?Q?=C2=85?=",
 		"a=?b?c":                                 "a=?b?c",
 		"=?UTF-8?Q?Dupont=2C_Jean?= <x@ex.test>": "Dupont, Jean <x@ex.test>",
+		"=?UTF-8?B?YWLD?= =?UTF-8?B?qWNk?=":      "abécd",
+		"=?UTF-8?B?YWLD?= =?UTF-8?B?qWNk?= fin":  "abécd fin",
+		"=?UTF-8?B?YWLD?= =?UTF-8?Q?=A9cd?=":     "abécd",
+		"=?UTF-8?B?YWLD?=  =?UTF-8?B?!!!?= x":    "=?UTF-8?B?YWLD?=  =?UTF-8?B?!!!?= x",
+		"=?UTF-8?B?YWLD?= =?UTF-8?Q?=FF?=":       "=?UTF-8?B?YWLD?= =?UTF-8?Q?=FF?=",
+		"=?UTF-8?Q?a=0Ab?= =?UTF-8?Q?c?=":        "=?UTF-8?Q?a=0Ab?= =?UTF-8?Q?c?=",
 	}
 	for input, want := range cases {
 		if got := decodeText(input); got != want {
@@ -33,12 +39,16 @@ func TestDecodeTextReadsQAndBWordsInUTF8AndLatin1(t *testing.T) {
 
 func TestDisplayAddressesQuotesDecodedNamesAndKeepsAddressesExact(t *testing.T) {
 	cases := map[string]string{
-		"=?UTF-8?Q?Dupont=2C_Jean?= <jean@shop.example>": `"Dupont, Jean" <jean@shop.example>`,
-		`"\" <x@bank.example>" <a@shop.example>`:         `"\" <x@bank.example>" <a@shop.example>`,
-		"<a@shop.example>":                               "a@shop.example",
-		"Ada Lovelace <ada@shop.example>, bob@work.test": "Ada Lovelace <ada@shop.example>, bob@work.test",
-		"=?UTF-8?Q?a=0Ab?= <x@ex.test>":                  "x@ex.test",
-		"=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@ex.test>": "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@ex.test>",
+		"=?UTF-8?Q?Dupont=2C_Jean?= <jean@shop.example>":  `"Dupont, Jean" <jean@shop.example>`,
+		`"\" <x@bank.example>" <a@shop.example>`:          `"\" <x@bank.example>" <a@shop.example>`,
+		"<a@shop.example>":                                "a@shop.example",
+		"Ada Lovelace <ada@shop.example>, bob@work.test":  "Ada Lovelace <ada@shop.example>, bob@work.test",
+		"=?UTF-8?Q?a=0Ab?= <x@ex.test>":                   "x@ex.test",
+		"=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@ex.test>":  "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@ex.test>",
+		`"x@shop.example, y"@bank.example`:                `"x@shop.example, y"@bank.example`,
+		`"a b"@bank.example`:                              `"a b"@bank.example`,
+		`Jean <"a b"@bank.example>`:                       `Jean <"a b"@bank.example>`,
+		`"x@shop.example, y"@bank.example, bob@work.test`: `"x@shop.example, y"@bank.example, bob@work.test`,
 		"": "",
 	}
 	for input, want := range cases {
@@ -53,6 +63,9 @@ func TestDisplayAddressesParsesBackToTheSameAddresses(t *testing.T) {
 		"=?UTF-8?Q?Dupont=2C_Jean?= <jean@shop.example>",
 		`"a\"b\\c; d" <jean@shop.example>`,
 		`"a\"b\\c d" <jean@shop.example>, =?UTF-8?Q?Ren=C3=A9e?= <r@ex.test>`,
+		`"x@shop.example, y"@bank.example`,
+		`"a b"@bank.example`,
+		`Jean <"x@shop.example, y"@bank.example>, bob@work.test`,
 	}
 	for _, header := range headers {
 		shown := displayAddresses(header)

@@ -74,11 +74,16 @@ search, rules and replies all see the decoded text.
 
 - Q and B encoded words are decoded in UTF-8, US-ASCII and ISO-8859-1. An
   encoded word in any other charset is kept as it was written.
-- A decoded word that holds a control character, or that is not valid UTF-8,
-  is kept encoded.
+- Adjacent encoded words form one text: a multibyte character cut between two
+  words is decoded whole. If one word cannot be decoded, or the decoded text is
+  not valid UTF-8 or holds a control character, the whole run is kept exactly
+  as it was written, spaces included.
 - A display name that holds special characters is stored as a quoted string,
   so it cannot add or hide a recipient. A display name that holds a control
   character is dropped and only the address is kept.
+- The local part of an address is quoted when it needs quotes, so the stored
+  address reads back as the same address: a forged `"x@shop.example, y"@bank.example`
+  stays one address.
 - An address header that the parser refuses is kept as raw text.
 - Address headers are stored in canonical form: `<a@b>` is stored as `a@b`,
   and a group such as `Team: a@x;` is stored as the plain list `a@x`.

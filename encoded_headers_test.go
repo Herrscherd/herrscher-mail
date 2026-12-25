@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/base64"
+	"net/mail"
 	"slices"
 	"testing"
 
@@ -99,6 +100,8 @@ func TestAnEncodedNameCannotHideOrForgeAnExcludedDomain(t *testing.T) {
 		{"address spelled inside an encoded quoted name", `=?UTF-8?Q?=22_=3Cx@bank.example=3E?= <jean@shop.example>`, false},
 		{"real excluded address behind an encoded name", "=?UTF-8?Q?Jean?= <jean@bank.example>", true},
 		{"unparseable header with an excluded address", "=?ISO-2022-JP?B?GyRCJWYlOSVIGyhC?= <x@bank.example>", true},
+		{"quoted local part that spells an excluded domain", `"x@bank.example, y"@shop.example`, false},
+		{"quoted local part that hides an excluded domain", `"x@shop.example, y"@bank.example`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,5 +122,39 @@ func TestAnEncodedWordWithAControlCharacterCannotAddALine(t *testing.T) {
 	items := listedSummaries(t, instance, config)
 	if len(items) != 1 || items[0].From != "jean@shop.example" || items[0].Subject != "=?UTF-8?Q?a=0Ab?=" {
 		t.Fatalf("listing = %+v, want the address alone and the subject kept encoded", items)
+	}
+}
+
+func TestAForgedReplyToKeepsOneRecipient(t *testing.T) {
+	message := gmailMessage("e1", encodedDupont, "Facture", "corps", []string{"INBOX"}, syncWhen())
+	message.Payload.Headers = append(message.Payload.Headers, header{Name: "Reply-To", Value: `"x@shop.example, y"@bank.example`})
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "e1"})
+	want, err := mail.ParseAddressList(`"x@shop.example, y"@bank.example`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := mail.ParseAddressList(reply.To)
+	if err != nil || len(got) != 1 || got[0].Address != want[0].Address {
+		t.Fatalf("reply to = %q (%v), want the single forged address %q", reply.To, err, want[0].Address)
+	}
+}
+
+func TestASplitEncodedWordIsDecodedAcrossTheSpace(t *testing.T) {
+	message := gmailMessage("e1", "=?UTF-8?B?YWLD?= =?UTF-8?B?qWNk?= <jean@shop.example>", "=?UTF-8?B?YWLD?= =?UTF-8?Q?=A9cd?=", "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	items := listedSummaries(t, instance, config)
+	if len(items) != 1 || items[0].From != "abécd <jean@shop.example>" || items[0].Subject != "abécd" {
+		t.Fatalf("listing = %+v, want the split words decoded as one text", items)
+	}
+}
+
+func TestAnEncodedRunWithAFailedWordIsKeptAsWritten(t *testing.T) {
+	subject := "=?UTF-8?B?YWLD?=  =?UTF-8?B?!!!?= fin"
+	message := gmailMessage("e1", encodedDupont, subject, "corps", []string{"INBOX"}, syncWhen())
+	instance, _, config, _ := encodedMailbox(t, "", message)
+	items := listedSummaries(t, instance, config)
+	if len(items) != 1 || items[0].Subject != subject {
+		t.Fatalf("listing = %+v, want the subject kept byte for byte", items)
 	}
 }

@@ -25,17 +25,17 @@ func decodeText(text string) string {
 
 func decodeRun(run string) string {
 	words := encodedWordOnly.FindAllString(run, -1)
-	decoded := make([]string, 0, len(words))
+	parts := make([]string, 0, len(words))
 	for _, word := range words {
-		decoded = append(decoded, decodeWord(word))
+		text, err := new(mime.WordDecoder).Decode(word)
+		if err != nil {
+			return run
+		}
+		parts = append(parts, text)
 	}
-	return strings.Join(decoded, "")
-}
-
-func decodeWord(word string) string {
-	text, err := new(mime.WordDecoder).Decode(word)
-	if err != nil || !utf8.ValidString(text) || hasControl(text) {
-		return word
+	text := strings.Join(parts, "")
+	if !utf8.ValidString(text) || hasControl(text) {
+		return run
 	}
 	return text
 }
@@ -53,13 +53,14 @@ func displayAddresses(header string) string {
 }
 
 func displayAddress(address *mail.Address) string {
+	spec := (&mail.Address{Address: address.Address}).String()
 	switch name := address.Name; {
 	case name == "" || hasControl(name):
-		return address.Address
+		return spec[1 : len(spec)-1]
 	case strings.ContainsAny(name, nameSpecials):
-		return quotedName(name) + " <" + address.Address + ">"
+		return quotedName(name) + " " + spec
 	default:
-		return name + " <" + address.Address + ">"
+		return name + " " + spec
 	}
 }
 
