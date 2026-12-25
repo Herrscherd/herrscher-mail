@@ -202,8 +202,8 @@ func TestTheRuleOfAThreadCoversItsLaterSends(t *testing.T) {
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 5*followDay {
 		t.Fatalf("tracks after a 5d rule on the thread = %+v, want the later send under 5d", tracks)
 	}
-	if tracks := trackedSends([]Message{first, later}, own, state(map[string]followRule{"t": {Off: true}}), 3*followDay); len(tracks) != 0 {
-		t.Fatalf("tracks after an off rule on the thread = %+v, want none", tracks)
+	if off := trackedSends([]Message{first, later}, own, state(map[string]followRule{"t": {Off: true}}), 3*followDay); len(off) != 0 {
+		t.Fatalf("tracks after an off rule on the thread = %+v, want none", off)
 	}
 	tracks = trackedSends([]Message{first, later}, own, state(map[string]followRule{"other": {Off: true}}), 3*followDay)
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 3*followDay {
@@ -492,7 +492,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 		t.Fatal(err)
 	}
 	after := pendingNotices(t, connector, excluding)
-	if _, ok := withdrawalOf(after, bankNotice.ID); !ok {
+	if !hasWithdrawal(after, bankNotice.ID) {
 		t.Fatalf("notices after the exclusion = %+v, want the bank notice withdrawn", after)
 	}
 	if friendNotice, found := noticeFor(after, friendAddress); !found || friendNotice.Withdraw {
@@ -509,13 +509,10 @@ func noticeFor(notices []contracts.OperatorNotice, recipient string) (contracts.
 	return contracts.OperatorNotice{}, false
 }
 
-func withdrawalOf(notices []contracts.OperatorNotice, id string) (contracts.OperatorNotice, bool) {
-	for index := range notices {
-		if notices[index].Withdraw && notices[index].ID == id {
-			return notices[index], true
-		}
-	}
-	return contracts.OperatorNotice{}, false
+func hasWithdrawal(notices []contracts.OperatorNotice, id string) bool {
+	return slices.ContainsFunc(notices, func(notice contracts.OperatorNotice) bool {
+		return notice.Withdraw && notice.ID == id
+	})
 }
 
 func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
@@ -766,38 +763,46 @@ func TestTheRuleOfAThreadSurvivesTheEvictionOfItsSend(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			base := syncWhen()
-			now := base
-			fake := newFakeGmail()
-			fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-			a := evictionAccount(t, fake, followClock(&now), 10)
-			if err := a.sync(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: tc.rule})); err != nil {
-				t.Fatal(err)
-			}
-			fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(2*time.Hour)))
-			fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{gmailInbox}, base.Add(3*time.Hour)))
-			now = base.Add(3 * time.Hour)
-			a.capacity = 2
-			if err := a.sync(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if lib, err := a.openLibrary(); err != nil || hasMessage(lib.list(), "s1") || !hasMessage(lib.list(), "s2") {
-				t.Fatalf("stored after eviction: s1 kept, s2 lost, err %v, want s1 evicted and s2 kept", err)
-			}
-			now = base.Add(2*time.Hour + 4*followDay)
-			if err := a.sync(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			assertFollowedState(t, a, tc.kept, "s2", base.Add(2*time.Hour+tc.delay), tc.delay)
-			now = base.Add(2*time.Hour + 6*followDay)
-			if err := a.sync(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			assertFollowedState(t, a, tc.kept, "s2", base.Add(2*time.Hour+tc.delay), tc.delay)
+			assertRuleSurvivesEviction(t, tc.rule, tc.delay, tc.kept)
 		})
+	}
+}
+
+func assertRuleSurvivesEviction(t *testing.T, rule string, delay time.Duration, kept bool) {
+	t.Helper()
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
+	a := evictionAccount(t, fake, followClock(&now), 10)
+	syncAt(t, a, &now, base)
+	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: rule})); err != nil {
+		t.Fatal(err)
+	}
+	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(2*time.Hour)))
+	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{gmailInbox}, base.Add(3*time.Hour)))
+	a.capacity = 2
+	syncAt(t, a, &now, base.Add(3*time.Hour))
+	assertOnlyLaterSendStored(t, a)
+	syncAt(t, a, &now, base.Add(2*time.Hour+4*followDay))
+	assertFollowedState(t, a, kept, "s2", base.Add(2*time.Hour+delay), delay)
+	syncAt(t, a, &now, base.Add(2*time.Hour+6*followDay))
+	assertFollowedState(t, a, kept, "s2", base.Add(2*time.Hour+delay), delay)
+}
+
+func syncAt(t *testing.T, a *account, now *time.Time, at time.Time) {
+	t.Helper()
+	*now = at
+	if err := a.sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertOnlyLaterSendStored(t *testing.T, a *account) {
+	t.Helper()
+	lib, err := a.openLibrary()
+	if err != nil || hasMessage(lib.list(), "s1") || !hasMessage(lib.list(), "s2") {
+		t.Fatalf("stored after eviction: err %v, want s1 evicted and s2 kept", err)
 	}
 }
 
@@ -885,54 +890,65 @@ func assertFollowedState(t *testing.T, a *account, followed bool, identifier str
 	}
 }
 
+type replyCase struct {
+	from    string
+	prepare func(*fakeGmail)
+	mutate  func(rawMessage) rawMessage
+}
+
 func TestARepliesThatAreNotAnswersKeepTheNoticeWhetherOrNotTheBodyIsReadable(t *testing.T) {
-	cases := map[string]struct {
-		from   string
-		alias  bool
-		unread bool
-		mutate func(rawMessage) rawMessage
-	}{
-		"an alias of the box":           {from: aliasAddress, alias: true, mutate: identityMessage},
-		"a bounce":                      {from: "Mail Delivery <mailer-daemon@mail.example>", mutate: reportMessage},
-		"an automatic reply":            {from: friendAddress, mutate: autoMessage},
-		"an unreadable automatic reply": {from: friendAddress, unread: true, mutate: autoMessage},
-		"an unreadable bounce":          {from: "mailer-daemon@mail.example", unread: true, mutate: reportMessage},
+	cases := map[string]replyCase{
+		"an alias of the box":           {from: aliasAddress, prepare: useAliasAddress, mutate: identityMessage},
+		"a bounce":                      {from: "Mail Delivery <mailer-daemon@mail.example>", prepare: noPreparation, mutate: reportMessage},
+		"an automatic reply":            {from: friendAddress, prepare: noPreparation, mutate: autoMessage},
+		"an unreadable automatic reply": {from: friendAddress, prepare: poisonReply, mutate: autoMessage},
+		"an unreadable bounce":          {from: "mailer-daemon@mail.example", prepare: poisonReply, mutate: reportMessage},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			base := syncWhen()
-			now := base
-			fake := newFakeGmail()
-			if tc.alias {
-				fake.sendAs = []map[string]any{primaryEntry(), aliasEntry(aliasAddress, "Alias", "accepted", false)}
-			}
-			connector, config, instance := followMailbox(t, fake, followClock(&now))
-			syncOK(t, connector, config, fake)
-			fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-			now = base.Add(time.Hour + 4*followDay)
-			syncOK(t, connector, config, fake)
-			raised, found := noticeFor(pendingNotices(t, connector, config), friendAddress)
-			if !found {
-				t.Fatal("no follow-up notice raised at the delay")
-			}
-			fake.add(tc.mutate(replyMail("r1", "thread-1", tc.from, base.Add(time.Hour+4*followDay+time.Minute))))
-			if tc.unread {
-				fake.poisoned["r1"] = "full"
-			}
-			now = base.Add(time.Hour + 4*followDay + 2*time.Minute)
-			syncOK(t, connector, config, fake)
-			after := pendingNotices(t, connector, config)
-			if kept, ok := noticeFor(after, friendAddress); !ok || kept.ID != raised.ID {
-				t.Fatalf("notices after the reply = %+v, want the notice %s still raised", after, raised.ID)
-			}
-			if _, withdrawn := withdrawalOf(after, raised.ID); withdrawn {
-				t.Fatalf("notices after the reply = %+v, want no withdrawal", after)
-			}
-			if listing := followupListing(t, instance, config); len(listing.Entries) != 1 || listing.Entries[0].ID != "s1" {
-				t.Fatalf("follow-ups after the reply = %+v, want s1 still listed", listing.Entries)
-			}
+			assertReplyKeepsNotice(t, tc)
 		})
 	}
+}
+
+func assertReplyKeepsNotice(t *testing.T, tc replyCase) {
+	t.Helper()
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	tc.prepare(fake)
+	connector, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, connector, config, fake)
+	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
+	now = base.Add(time.Hour + 4*followDay)
+	syncOK(t, connector, config, fake)
+	raised, found := noticeFor(pendingNotices(t, connector, config), friendAddress)
+	if !found {
+		t.Fatal("no follow-up notice raised at the delay")
+	}
+	fake.add(tc.mutate(replyMail("r1", "thread-1", tc.from, base.Add(time.Hour+4*followDay+time.Minute))))
+	now = base.Add(time.Hour + 4*followDay + 2*time.Minute)
+	syncOK(t, connector, config, fake)
+	after := pendingNotices(t, connector, config)
+	if kept, ok := noticeFor(after, friendAddress); !ok || kept.ID != raised.ID {
+		t.Fatalf("notices after the reply = %+v, want the notice %s still raised", after, raised.ID)
+	}
+	if hasWithdrawal(after, raised.ID) {
+		t.Fatalf("notices after the reply = %+v, want no withdrawal", after)
+	}
+	if listing := followupListing(t, instance, config); len(listing.Entries) != 1 || listing.Entries[0].ID != "s1" {
+		t.Fatalf("follow-ups after the reply = %+v, want s1 still listed", listing.Entries)
+	}
+}
+
+func useAliasAddress(fake *fakeGmail) {
+	fake.sendAs = []map[string]any{primaryEntry(), aliasEntry(aliasAddress, "Alias", "accepted", false)}
+}
+
+func noPreparation(*fakeGmail) {}
+
+func poisonReply(fake *fakeGmail) {
+	fake.poisoned["r1"] = "full"
 }
 
 func identityMessage(raw rawMessage) rawMessage { return raw }

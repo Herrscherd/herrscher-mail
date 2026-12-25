@@ -210,19 +210,20 @@ func followDelay(rule followRule, ruled bool, sent Message, state followState, s
 }
 
 func trackedSends(messages []Message, own ownership, state followState, setting time.Duration) []followTrack {
-	latest := make(map[string]Message)
+	latest := make(map[string]int)
 	for position := range messages {
-		message := messages[position]
-		if !own.sentToOthers(message) {
+		if !own.sentToOthers(messages[position]) {
 			continue
 		}
-		if current, found := latest[message.Thread]; found && !message.Date.After(current.Date) {
+		thread := messages[position].Thread
+		if current, found := latest[thread]; found && !messages[position].Date.After(messages[current].Date) {
 			continue
 		}
-		latest[message.Thread] = message
+		latest[thread] = position
 	}
 	var tracks []followTrack
-	for thread, sent := range latest {
+	for thread, position := range latest {
+		sent := messages[position]
 		rule, ruled := state.Rules[thread]
 		if delay, followed := followDelay(rule, ruled, sent, state, setting); followed {
 			tracks = append(tracks, followTrack{message: sent, delay: delay, due: sent.Date.Add(delay)})
