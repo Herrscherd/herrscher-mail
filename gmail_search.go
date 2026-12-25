@@ -66,9 +66,6 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 		if err != nil {
 			return nil, err
 		}
-		if query.Thread != "" && raw.ThreadID != query.Thread {
-			continue
-		}
 		if excluded.excludes(raw.addresses()...) {
 			continue
 		}
@@ -123,7 +120,6 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 func (m rawMessage) metadataResult() mailapi.MailMetadata {
 	return mailapi.MailMetadata{
 		ID:         m.ID,
-		Thread:     m.ThreadID,
 		Subject:    decodeText(m.headerValue(headerSubject)),
 		From:       firstAddress(m.headerValue(headerFrom)),
 		Recipients: recipientAddresses(m.headerValue(headerTo), m.headerValue(headerCc)),
