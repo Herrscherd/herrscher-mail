@@ -47,23 +47,23 @@ func headerFields(identity string, header textproto.MIMEHeader, labels []string,
 	field := func(name string) string {
 		return strings.Join(header.Values(name), ", ")
 	}
-	date, err := mail.ParseDate(field("Date"))
+	date, err := mail.ParseDate(field(mimetext.HeaderDate))
 	if err != nil {
 		date = internal
 	}
 	message := Message{
 		ID:         identity,
-		Thread:     threadOf(identity, field("References"), field("In-Reply-To"), field("Message-Id")),
-		From:       field("From"),
-		Sender:     field("Sender"),
-		ReplyTo:    field("Reply-To"),
-		To:         field("To"),
-		Cc:         field("Cc"),
-		Bcc:        field("Bcc"),
-		Subject:    field("Subject"),
-		MessageID:  field("Message-Id"),
-		InReplyTo:  field("In-Reply-To"),
-		References: field("References"),
+		Thread:     threadOf(identity, field(mimetext.HeaderReferences), field(mimetext.HeaderInReplyTo), field(mimetext.HeaderMessageID)),
+		From:       field(mimetext.HeaderFrom),
+		Sender:     field(mimetext.HeaderSender),
+		ReplyTo:    field(mimetext.HeaderReplyTo),
+		To:         field(mimetext.HeaderTo),
+		Cc:         field(mimetext.HeaderCc),
+		Bcc:        field(mimetext.HeaderBcc),
+		Subject:    field(mimetext.HeaderSubject),
+		MessageID:  field(mimetext.HeaderMessageID),
+		InReplyTo:  field(mimetext.HeaderInReplyTo),
+		References: field(mimetext.HeaderReferences),
 		Date:       date.UTC(),
 
 		AutoSubmitted: field(mimetext.HeaderAutoSubmitted),

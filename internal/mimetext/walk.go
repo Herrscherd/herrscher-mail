@@ -64,7 +64,7 @@ func ReadEntity(raw []byte) (textproto.MIMEHeader, io.Reader, error) {
 
 // MediaType returns the media type declared by the Content-Type header, or an empty string when it cannot be read.
 func MediaType(header textproto.MIMEHeader) string {
-	mediaType, _, err := mime.ParseMediaType(header.Get("Content-Type"))
+	mediaType, _, err := mime.ParseMediaType(header.Get(headerContentType))
 	if err != nil {
 		return ""
 	}
@@ -86,14 +86,14 @@ func (w *mimeWalk) walk(header textproto.MIMEHeader, body io.Reader, path string
 	if depth > mimeMaxDepth {
 		return errMIMEBroken
 	}
-	mediaType, params, err := mime.ParseMediaType(header.Get("Content-Type"))
+	mediaType, params, err := mime.ParseMediaType(header.Get(headerContentType))
 	if err != nil || mediaType == "" {
 		mediaType, params = "text/plain", nil
 	}
 	if strings.HasPrefix(mediaType, "multipart/") {
 		return w.multipart(params["boundary"], body, path, depth)
 	}
-	decoded := transferDecoded(header.Get("Content-Transfer-Encoding"), body)
+	decoded := transferDecoded(header.Get(headerTransfer), body)
 	name := partName(header, params)
 	if isAttachment(header, name) {
 		return w.attach(path, name, mediaType, decoded)
@@ -204,7 +204,7 @@ func transferDecoded(encoding string, body io.Reader) io.Reader {
 }
 
 func partName(header textproto.MIMEHeader, typeParams map[string]string) string {
-	if _, params, err := mime.ParseMediaType(header.Get("Content-Disposition")); err == nil && params["filename"] != "" {
+	if _, params, err := mime.ParseMediaType(header.Get(headerDisposition)); err == nil && params["filename"] != "" {
 		return DecodeText(params["filename"])
 	}
 	if name := typeParams["name"]; name != "" {
@@ -214,7 +214,7 @@ func partName(header textproto.MIMEHeader, typeParams map[string]string) string 
 }
 
 func isAttachment(header textproto.MIMEHeader, name string) bool {
-	return strings.EqualFold(dispositionType(header.Get("Content-Disposition")), "attachment") || name != ""
+	return strings.EqualFold(dispositionType(header.Get(headerDisposition)), "attachment") || name != ""
 }
 
 func dispositionType(value string) string {
