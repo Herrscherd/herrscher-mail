@@ -984,3 +984,68 @@ func TestAnUnparsableCopyListIsRefusedAsCopyRecipients(t *testing.T) {
 		t.Fatalf("copies of an unparsable recipient list = %v, want ErrCopyRecipients", err)
 	}
 }
+
+func TestAGivenEmptyFieldClearsAndAnAbsentOneKeeps(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	created := createDraft(t, instance, config, map[string]string{paramSubject: "hello", paramBody: "text"})
+	kept, err := writeDraft(t, instance, config, map[string]string{paramID: created.ID, paramBody: "edited"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Subject != "hello" {
+		t.Errorf("subject after an edit without it = %q, want it kept", kept.Subject)
+	}
+	cleared, err := writeDraft(t, instance, config, map[string]string{paramID: created.ID, paramSubject: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Subject != "" {
+		t.Errorf("subject after an empty value = %q, want it cleared", cleared.Subject)
+	}
+	if cleared.Body != "edited" {
+		t.Errorf("body after an edit of another field = %q, want it kept", cleared.Body)
+	}
+}
+
+func TestReplyToAllNeverCopiesTheOperatorOrTheSender(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	crowd := gmailMessage("m8", "Alice <alice@partner.test>", "Crowd", "body", []string{"INBOX"}, syncWhen())
+	crowd.Payload.Headers[1].Value = "me@example.test, bob@partner.test"
+	crowd.Payload.Headers = append(crowd.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test"})
+	fake.add(crowd)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m8", paramAll: allRecipientsValue})
+	if reply.Cc != "<bob@partner.test>, <carol@partner.test>" {
+		t.Errorf("copies of a reply to all = %q, want the other recipients only", reply.Cc)
+	}
+}
+
+func TestAReplyToAMessageWeSentTargetsItsRecipients(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	sent := gmailMessage("m6", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
+	sent.Payload.Headers[1].Value = "bob@partner.test"
+	fake.add(sent)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m6"})
+	if reply.To != "<bob@partner.test>" {
+		t.Errorf("reply to a message we sent = %q, want its recipient and not ourselves", reply.To)
+	}
+}
+
+func TestReplyToAllToTheRecipientOfAMessageWeSentDoesNotCopyIt(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	sent := gmailMessage("m5", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
+	sent.Payload.Headers[1].Value = "bob@partner.test, carol@partner.test"
+	fake.add(sent)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})
+	if reply.Cc != "<carol@partner.test>" {
+		t.Errorf("copies = %q, want the other recipient without the addressed one", reply.Cc)
+	}
+}

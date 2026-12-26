@@ -51,25 +51,64 @@ func requireDraftsFolder(call contracts.OperationCall) error {
 	return nil
 }
 
+type given struct {
+	value string
+	ok    bool
+}
+
+type draftEdit struct {
+	id, from, to, cc, bcc, subject, body, reply, all given
+}
+
+func readDraftEdit(call contracts.OperationCall) draftEdit {
+	read := func(name string) given {
+		value, ok := call.Value(name)
+		return given{value: value, ok: ok}
+	}
+	return draftEdit{
+		id: read(paramID), from: read(paramFrom), to: read(paramRecipients), cc: read(paramCc),
+		bcc: read(paramBcc), subject: read(paramSubject), body: read(paramBody), reply: read(paramReply), all: read(paramAll),
+	}
+}
+
+func (e draftEdit) everyone() (bool, error) {
+	if !e.all.ok {
+		return false, nil
+	}
+	if e.all.value != allRecipientsValue {
+		return false, ErrBadChoice
+	}
+	if !e.reply.ok {
+		return false, ErrAllNeedsReply
+	}
+	return true, nil
+}
+
+func setGiven(target *string, value given) {
+	if value.ok {
+		*target = value.value
+	}
+}
+
 func draftWrite(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	draft, err := box.writeDraft(call)
+	draft, err := box.writeDraft(readDraftEdit(call))
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	return contracts.OperationOutput{Data: draft}, nil
 }
 
-func (a *account) writeDraft(call contracts.OperationCall) (mailbox.Draft, error) {
-	identifier, given := call.Value(paramID)
-	if !given || identifier == "" {
+func (a *account) writeDraft(edit draftEdit) (mailbox.Draft, error) {
+	identifier, existing := edit.id.value, edit.id.ok && edit.id.value != ""
+	if !existing {
 		fresh, err := newDraftID()
 		if err != nil {
 			return mailbox.Draft{}, err
 		}
-		identifier, given = fresh, false
+		identifier = fresh
 	}
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.Draft{}, ErrNoDraft
@@ -80,12 +119,12 @@ func (a *account) writeDraft(call contracts.OperationCall) (mailbox.Draft, error
 	var result mailbox.Draft
 	err := a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		store := a.draftStore()
-		draft, err := a.draftToWrite(store, identifier, given)
+		draft, err := a.draftToWrite(store, identifier, existing)
 		if err != nil {
 			return err
 		}
 		store.SweepAttachments(identifier, draft)
-		draft, err = a.applyDraftFields(draft, call)
+		draft, err = a.applyDraftFields(draft, edit)
 		if err != nil {
 			return err
 		}
@@ -124,30 +163,25 @@ func (a *account) visibleDraft(store *library, identifier string) (mailbox.Draft
 	return draft, nil
 }
 
-func (a *account) applyDraftFields(draft mailbox.Draft, call contracts.OperationCall) (mailbox.Draft, error) {
-	setField := func(target *string, name string) {
-		if value, given := call.Value(name); given {
-			*target = value
-		}
-	}
-	if value, given := call.Value(paramFrom); given && value != "" {
-		sender, err := a.chooseSender(value)
+func (a *account) applyDraftFields(draft mailbox.Draft, edit draftEdit) (mailbox.Draft, error) {
+	if edit.from.ok && edit.from.value != "" {
+		sender, err := a.chooseSender(edit.from.value)
 		if err != nil {
 			return mailbox.Draft{}, err
 		}
 		draft.From = sender
 	}
-	setField(&draft.To, paramRecipients)
-	setField(&draft.Cc, paramCc)
-	setField(&draft.Bcc, paramBcc)
-	setField(&draft.Subject, paramSubject)
-	setField(&draft.Body, paramBody)
-	everyone, err := allOption(call)
+	setGiven(&draft.To, edit.to)
+	setGiven(&draft.Cc, edit.cc)
+	setGiven(&draft.Bcc, edit.bcc)
+	setGiven(&draft.Subject, edit.subject)
+	setGiven(&draft.Body, edit.body)
+	everyone, err := edit.everyone()
 	if err != nil {
 		return mailbox.Draft{}, err
 	}
-	if reply, given := call.Value(paramReply); given {
-		if err := a.answer(&draft, reply, everyone, call); err != nil {
+	if edit.reply.ok {
+		if err := a.answer(&draft, edit.reply.value, everyone, edit); err != nil {
 			return mailbox.Draft{}, err
 		}
 	}
@@ -168,51 +202,34 @@ func (a *account) applyDraftFields(draft mailbox.Draft, call contracts.Operation
 	return draft, nil
 }
 
-func allOption(call contracts.OperationCall) (bool, error) {
-	value, given := call.Value(paramAll)
-	if !given {
-		return false, nil
-	}
-	if value != allRecipientsValue {
-		return false, ErrBadChoice
-	}
-	if _, replying := call.Value(paramReply); !replying {
-		return false, ErrAllNeedsReply
-	}
-	return true, nil
-}
-
 func (a *account) ownAddress() (string, error) {
 	return a.provider.ownAddress(a)
 }
 
-func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool, call contracts.OperationCall) error {
+func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool, edit draftEdit) error {
 	message, err := a.message(identifier)
 	if err != nil {
 		return err
 	}
-	_, toGiven := call.Value(paramRecipients)
-	_, subjectGiven := call.Value(paramSubject)
-	_, ccGiven := call.Value(paramCc)
-	copiesCc := everyone && !ccGiven
-	if message.AddressesCut && (!toGiven || copiesCc) {
+	copiesCc := everyone && !edit.cc.ok
+	if message.AddressesCut && (!edit.to.ok || copiesCc) {
 		return ErrCopyRecipients
 	}
 	draft.ReplyTo = message.ID
 	draft.InReplyTo = mailbox.InReplyTo(message)
 	draft.References = mailbox.References(message)
 	draft.ThreadID = message.Thread
-	if senderErr := a.answerSender(draft, message, call); senderErr != nil {
+	if senderErr := a.answerSender(draft, message, edit); senderErr != nil {
 		return senderErr
 	}
 	selves, err := a.selfAddresses()
 	if err != nil {
 		return err
 	}
-	if !toGiven {
+	if !edit.to.ok {
 		draft.To = mailbox.Target(message, selves)
 	}
-	if !subjectGiven {
+	if !edit.subject.ok {
 		draft.Subject = mailbox.Subject(message.Subject)
 	}
 	if copiesCc {
@@ -225,8 +242,8 @@ func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool,
 	return nil
 }
 
-func (a *account) answerSender(draft *mailbox.Draft, message mailbox.Message, call contracts.OperationCall) error {
-	if _, fromGiven := call.Value(paramFrom); fromGiven {
+func (a *account) answerSender(draft *mailbox.Draft, message mailbox.Message, edit draftEdit) error {
+	if edit.from.ok {
 		return nil
 	}
 	pick, err := a.replySender(message)
