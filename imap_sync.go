@@ -252,7 +252,7 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 	if err := s.fetchUnknown(info, state, window); err != nil {
 		return err
 	}
-	if s.allHeld(state, window) {
+	if len(window) == len(uids) && s.allHeld(state, window) {
 		if err := s.purgeRetired(state); err != nil {
 			return err
 		}

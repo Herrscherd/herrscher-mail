@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -454,6 +455,60 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	if !lib.has(identity) {
 		t.Fatal("an identity still known was purged as retired")
 	}
+}
+
+func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *testing.T) {
+	for _, room := range []int{0, 1} {
+		t.Run(fmt.Sprintf("room for %d of 2", room), func(t *testing.T) {
+			fake := newFakeIMAP(t, true, false)
+			fake.addFolder("INBOX", `\HasNoChildren`)
+			archive := fake.addFolder("Archive", `\HasNoChildren`)
+			fake.add(archive, fakeRawFrom("alice@example.test", "One", "1"))
+			fake.add(archive, fakeRawFrom("alice@example.test", "Two", "2"))
+			config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+			a := imapAccount(t, config, fakeIMAPPassword)
+			before := syncIMAP(t, a).identifiers()
+
+			fake.setValidity(archive, 2)
+			narrow := narrowIMAPPass(t, a, config, maxStoredMessages-room)
+			for _, identity := range before {
+				if !narrow.has(identity) {
+					t.Fatalf("entry %s was removed, want it kept: the folder was not wholly re-read", identity)
+				}
+			}
+
+			after := syncIMAP(t, a).identifiers()
+			if len(after) != 2 || slices.ContainsFunc(after, func(identity string) bool { return slices.Contains(before, identity) }) {
+				t.Fatalf("entries after a whole re-read = %v, want two new ones and none of %v", after, before)
+			}
+		})
+	}
+}
+
+func narrowIMAPPass(t *testing.T, a *account, config contracts.ConnectorConfig, examined int) *library {
+	t.Helper()
+	settings, err := parseIMAPSettings(config.Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dialIMAP(t.Context(), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.close()
+	if err := conn.login(settings.user, fakeIMAPPassword); err != nil {
+		t.Fatal(err)
+	}
+	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root))
+	mailbox.examined = examined
+	if err := mailbox.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return lib
 }
 
 func TestIMAPUIDValidityReturningToAnEarlierEpochKeepsItsEntry(t *testing.T) {
