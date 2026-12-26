@@ -278,7 +278,7 @@ func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 	if !s.library.Has(event.id) {
 		return nil
 	}
-	if slices.Contains(event.labelIDs, gmailInbox) {
+	if slices.Contains(event.labelIDs, mailbox.InboxLabel) {
 		waiting, err := s.waits(event.id)
 		if err != nil {
 			return err

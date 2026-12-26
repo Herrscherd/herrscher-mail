@@ -121,7 +121,7 @@ func metaOf(t *testing.T, instance *contracts.ConnectorInstance, config contract
 
 func TestSearchRefusesACallWithNoWordAndNoFilter(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	for _, values := range []map[string]string{nil, {paramQuery: `   ""  `}, {paramFolder: folderInbox}} {
+	for _, values := range []map[string]string{nil, {paramQuery: `   ""  `}, {paramFolder: mailbox.FolderInbox}} {
 		if _, err := runSearch(t, instance, config, values); !errors.Is(err, ErrEmptySearch) {
 			t.Fatalf("search %v: error %v, want ErrEmptySearch", values, err)
 		}
@@ -177,8 +177,8 @@ func TestSearchFiltersByFlagsFolderAndDates(t *testing.T) {
 	expectIDs(t, instance, config, map[string]string{paramUnread: "false"}, "s1", "s3", "s4", "s5")
 	expectIDs(t, instance, config, map[string]string{paramFrom: "BOB@work"}, "s2")
 	expectIDs(t, instance, config, map[string]string{paramAttachment: "true"}, "s4")
-	expectIDs(t, instance, config, map[string]string{paramAttachment: "false", paramFolder: folderInbox}, "s1", "s2", "s3")
-	expectIDs(t, instance, config, map[string]string{paramQuery: "budget", paramFolder: folderTrash}, "s5")
+	expectIDs(t, instance, config, map[string]string{paramAttachment: "false", paramFolder: mailbox.FolderInbox}, "s1", "s2", "s3")
+	expectIDs(t, instance, config, map[string]string{paramQuery: "budget", paramFolder: mailbox.FolderTrash}, "s5")
 	expectIDs(t, instance, config, map[string]string{paramQuery: "budget", paramFolder: "Projets"})
 	expectIDs(t, instance, config, map[string]string{paramSince: syncWhen().Add(-time.Hour).Format(time.RFC3339)}, "s1", "s2")
 	expectIDs(t, instance, config, map[string]string{paramUntil: syncWhen().Add(-time.Hour).Format(time.RFC3339)}, "s3", "s4", "s5")
@@ -354,7 +354,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
 	box := account{root: root}
-	request := searchRequest{query: queryOf(t, "budget"), folder: folderAll, limit: 3}
+	request := searchRequest{query: queryOf(t, "budget"), folder: mailbox.FolderAll, limit: 3}
 	matched, err := box.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("a search filled by its first window read further: %v", err)
@@ -406,7 +406,7 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 		mailbox.Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
 	)
 	makeMessageUnreadable(t, lib.Root(), "secret")
-	request := searchRequest{query: queryOf(t, "budget"), folder: folderAll, limit: 10}
+	request := searchRequest{query: queryOf(t, "budget"), folder: mailbox.FolderAll, limit: 10}
 	excluding := account{root: lib.Root(), exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
@@ -432,7 +432,7 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
 	}
 	lib := storeMessages(t, messages...)
-	request := searchRequest{query: queryOf(t, "ОТЧЕТ"), folder: folderAll, limit: ListMessages}
+	request := searchRequest{query: queryOf(t, "ОТЧЕТ"), folder: mailbox.FolderAll, limit: ListMessages}
 	matched, err := (&account{root: lib.Root(), files: disk.OSFiles()}).search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatal(err)

@@ -49,13 +49,13 @@ func (b *imapFollowBox) replyRaw(from, extra, contentType string) string {
 	return threadedRaw(from, fakeIMAPUser, "<"+from+">", "References: "+imapSentRoot+"\r\n"+extra, contentType, b.sentAt.Add(time.Hour))
 }
 
-func (b *imapFollowBox) followNotices(t *testing.T) []noticeEntry {
+func (b *imapFollowBox) followNotices(t *testing.T) []mailbox.Notice {
 	t.Helper()
-	state, err := syncIMAP(t, b.account).noticeState()
+	state, err := syncIMAP(t, b.account).Notices()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(state.Pending, func(notice noticeEntry) bool { return notice.Key != keyNoticeFollowup })
+	return slices.DeleteFunc(state.Pending, func(notice mailbox.Notice) bool { return notice.Key != keyNoticeFollowup })
 }
 
 func TestIMAPSendWithoutAPersonalReplyRaisesANoticeThatAReplyWithdraws(t *testing.T) {
@@ -72,7 +72,7 @@ func TestIMAPSendWithoutAPersonalReplyRaisesANoticeThatAReplyWithdraws(t *testin
 		t.Fatalf("notices after a bounce and an automatic reply = %+v, want one follow-up notice", notices)
 	}
 	box.fake.add(box.inbox, box.replyRaw(friendAddress, "", imapPlainType))
-	if left := box.followNotices(t); slices.ContainsFunc(left, func(notice noticeEntry) bool { return !notice.Withdraw }) {
+	if left := box.followNotices(t); slices.ContainsFunc(left, func(notice mailbox.Notice) bool { return !notice.Withdraw }) {
 		t.Fatalf("notices after the reply = %+v, want none standing", left)
 	}
 }
@@ -106,7 +106,9 @@ func TestIMAPSendFromAnAliasIsTracked(t *testing.T) {
 	box := newIMAPFollowBox(t, "other@example.test, Contact@Example.test")
 	box.fake.add(box.sent, threadedRaw(imapAlias, "bob@partner.test", "<alias@example.test>", "", imapPlainType, box.sentAt), imapFlagSeen)
 	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
-	if notices := box.followNotices(t); !slices.ContainsFunc(notices, func(notice noticeEntry) bool { return !notice.Withdraw && notice.Params[paramTo] == "bob@partner.test" }) {
+	if notices := box.followNotices(t); !slices.ContainsFunc(notices, func(notice mailbox.Notice) bool {
+		return !notice.Withdraw && notice.Params[paramTo] == "bob@partner.test"
+	}) {
 		t.Fatalf("notices = %+v, want one for the send that left from an alias", notices)
 	}
 	if _, err := box.account.chooseSender(imapAlias); !errors.Is(err, ErrUnknownSender) {

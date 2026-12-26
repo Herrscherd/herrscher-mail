@@ -18,7 +18,7 @@ func BenchmarkFollowupPass(b *testing.B) {
 			messages = append(messages, sentFrom("s"+strconv.Itoa(index), thread, when))
 			continue
 		}
-		messages = append(messages, mailbox.Message{ID: "r" + strconv.Itoa(index), Thread: thread, From: friendAddress, Date: when, LabelIDs: []string{gmailInbox}})
+		messages = append(messages, mailbox.Message{ID: "r" + strconv.Itoa(index), Thread: thread, From: friendAddress, Date: when, LabelIDs: []string{mailbox.InboxLabel}})
 	}
 	state := mailbox.FollowState{
 		Activated: base,

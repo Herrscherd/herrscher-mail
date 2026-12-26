@@ -16,6 +16,9 @@ const (
 	StarredLabel = "STARRED"
 	SentLabel    = "SENT"
 	DraftLabel   = "DRAFT"
+	InboxLabel   = "INBOX"
+	TrashLabel   = "TRASH"
+	SpamLabel    = "SPAM"
 )
 
 // Label is a tag a message can carry, such as an inbox or a user folder.

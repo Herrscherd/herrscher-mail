@@ -49,7 +49,7 @@ func TestAListingReadsOneLinePerMessageAndMarksTheUnread(t *testing.T) {
 func TestAListingLineShowsTheStatesOfTheMessage(t *testing.T) {
 	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	text, err := listText(testView(t, []summary{
-		{ID: "0a", From: "a@shop.example", Subject: "Colis", Date: when, Unread: true, States: []string{stateUnread, stateInbox}},
+		{ID: "0a", From: "a@shop.example", Subject: "Colis", Date: when, Unread: true, States: []string{"unread", "inbox"}},
 	}, nil))
 	if err != nil {
 		t.Fatal(err)

@@ -28,7 +28,7 @@ func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *tes
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, err := instance.Run(context.Background(), operationSnooze, call)
 	if !errors.Is(err, ErrSnoozesUnreadable) || !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("snooze with an unreadable dates file = %v, want ErrSnoozesUnreadable and ErrConnectorUnsent", err)
@@ -36,7 +36,7 @@ func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *tes
 	if modifyCount(fake) != before {
 		t.Error("a snooze was sent to Gmail although its date could not be stored")
 	}
-	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+	if !slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) {
 		t.Error("the remote message left the inbox although the snooze was refused")
 	}
 }
@@ -48,8 +48,8 @@ func TestARefusedSnoozeRestoresTheDateItReplaced(t *testing.T) {
 		folder string
 		prior  time.Time
 	}{
-		{name: "the message had a date", folder: folderSnoozed, prior: prior},
-		{name: "the message had no date", folder: folderInbox},
+		{name: "the message had a date", folder: mailbox.FolderSnoozed, prior: prior},
+		{name: "the message had no date", folder: mailbox.FolderInbox},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAnAmbiguousSnoozeKeepsItsDateAndAnswersTheError(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
 	until := inOneHour()
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
 	}
@@ -96,7 +96,7 @@ func TestAnAmbiguousSnoozeKeepsItsDateAndAnswersTheError(t *testing.T) {
 
 func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestAMoveIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *testi
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: folderArchive})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: mailbox.FolderArchive})
 	_, err := instance.Run(context.Background(), operationMove, call)
 	if !errors.Is(err, ErrSnoozesUnreadable) {
 		t.Fatalf("move with an unreadable dates file = %v, want ErrSnoozesUnreadable", err)

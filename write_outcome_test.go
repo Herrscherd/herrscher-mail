@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
@@ -129,7 +131,7 @@ func TestAWriteWithoutAnAccessTokenIsReportedAsUnsent(t *testing.T) {
 			t.Error(closeErr)
 		}
 	})
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	_, err = instance.Run(context.Background(), operationMark, call)
 	if !errors.Is(err, errVault) || !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Errorf("a write without a token = %v, want the vault error and ErrConnectorUnsent", err)

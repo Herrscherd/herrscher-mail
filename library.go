@@ -47,7 +47,7 @@ func (l *library) Put(message mailbox.Message) error {
 	if err := l.Store.Put(message); err != nil {
 		return storeRefusal(err)
 	}
-	if slices.Contains(message.LabelIDs, gmailInbox) {
+	if slices.Contains(message.LabelIDs, mailbox.InboxLabel) {
 		return l.forgetWaiting(message.ID)
 	}
 	return nil

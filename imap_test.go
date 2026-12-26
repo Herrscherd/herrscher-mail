@@ -81,7 +81,7 @@ func TestIMAPPassStoresLabelsUnreadStarredAndSpecialUse(t *testing.T) {
 	if len(messages) != 4 {
 		t.Fatalf("stored %d messages, want 4 (the \\Noselect folder is not read)", len(messages))
 	}
-	if got := messages["Bienvenue"].LabelIDs; !slices.Contains(got, gmailInbox) || !slices.Contains(got, mailbox.UnreadLabel) || slices.Contains(got, mailbox.StarredLabel) {
+	if got := messages["Bienvenue"].LabelIDs; !slices.Contains(got, mailbox.InboxLabel) || !slices.Contains(got, mailbox.UnreadLabel) || slices.Contains(got, mailbox.StarredLabel) {
 		t.Fatalf("labels of an unread INBOX message = %v, want INBOX and UNREAD only", got)
 	}
 	if got := messages["Lu"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
@@ -236,7 +236,7 @@ func TestIMAPCopyKeepsOneEntryPerFolderAndMoveRemovesTheSource(t *testing.T) {
 		t.Fatalf("entries after the move = %d, want the source removed and the copies kept", got)
 	}
 	for _, message := range lib.List() {
-		if slices.Contains(message.LabelIDs, gmailInbox) {
+		if slices.Contains(message.LabelIDs, mailbox.InboxLabel) {
 			t.Fatalf("message %s still in INBOX after its source was moved away", message.ID)
 		}
 	}

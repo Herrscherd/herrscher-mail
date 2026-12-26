@@ -70,7 +70,8 @@ func (e badParamError) MessageParams() map[string]any {
 
 func searchOperation() contracts.Operation[*account] {
 	params := append([]contracts.OperationParam{mailboxParam()}, conditionParams()...)
-	params = append(params,
+	params = append(
+		params,
 		contracts.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
 		contracts.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
 	)
@@ -119,7 +120,7 @@ func (a *account) lookup(ctx context.Context, request searchRequest) (lookupResu
 	if places.unreadable != nil {
 		return lookupResult{}, places.unreadable
 	}
-	if !places.known(request.folder) {
+	if !places.Known(request.folder) {
 		return lookupResult{}, ErrUnknownFolder
 	}
 	matched, err := a.search(ctx, lib, request, places)
@@ -141,7 +142,7 @@ func valueOf(call contracts.OperationCall, name string) string {
 func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 	request := searchRequest{folder: valueOf(call, paramFolder)}
 	if request.folder == "" {
-		request.folder = folderAll
+		request.folder = mailbox.FolderAll
 	}
 	query, err := mailbox.NewQuery(valueOf(call, paramQuery), valueOf(call, paramFrom), valueOf(call, paramTo))
 	if err != nil {
@@ -239,7 +240,7 @@ type examined struct {
 func (a *account) search(ctx context.Context, lib *library, request searchRequest, places placement) ([]mailbox.Message, error) {
 	matched := make([]mailbox.Message, 0, request.limit+1)
 	candidates := slices.DeleteFunc(lib.List(), func(entry mailbox.Message) bool {
-		return !places.in(entry, request.folder) || !request.query.Filters(entry)
+		return !places.In(entry, request.folder) || !request.query.Filters(entry)
 	})
 	readers := request.readers()
 	for window := range slices.Chunk(candidates, searchWindow) {

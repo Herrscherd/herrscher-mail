@@ -69,7 +69,7 @@ func (l *library) releaseDecisionFor(identifier string, now time.Time) (mailbox.
 	case err != nil:
 		return mailbox.SnoozeWait, err
 	}
-	return mailbox.DueAction(message, gmailTrash, gmailSpam), nil
+	return mailbox.DueAction(message, mailbox.TrashLabel, mailbox.SpamLabel), nil
 }
 
 func (l *library) dropIndex() error {

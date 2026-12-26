@@ -45,7 +45,7 @@ func unsent(err error) error {
 }
 
 func requireDraftsFolder(call contracts.OperationCall) error {
-	if call.Path(paramFolder).String() != folderDrafts {
+	if call.Path(paramFolder).String() != mailbox.FolderDrafts {
 		return ErrUnknownFolder
 	}
 	return nil

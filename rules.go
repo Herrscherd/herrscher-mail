@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -17,7 +16,6 @@ import (
 )
 
 const (
-	rulesFile           = "rules.json"
 	operationRules      = "rules"
 	operationRuleSet    = "rule-set"
 	operationRuleRemove = "rule-remove"
@@ -74,22 +72,11 @@ func ruleSetParams() []contracts.OperationParam {
 }
 
 func (l *library) rules() ([]mailbox.Rule, error) {
-	var stored []mailbox.Rule
-	_, err := l.ReadJSON(rulesFile, &stored)
+	stored, err := l.Rules()
 	if errors.Is(err, disk.ErrCorrupt) {
 		return nil, ErrRulesUnreadable
 	}
 	return stored, err
-}
-
-func (l *library) saveRules(stored []mailbox.Rule) error {
-	if len(stored) == 0 {
-		return l.RemoveFile(rulesFile)
-	}
-	if err := os.MkdirAll(l.Root(), disk.DirMode); err != nil {
-		return err
-	}
-	return l.WriteJSON(rulesFile, stored)
 }
 
 func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -131,7 +118,7 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 		if upsertErr != nil {
 			return ruleRefusal(upsertErr)
 		}
-		return lib.saveRules(stored)
+		return lib.SaveRules(stored)
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -160,7 +147,7 @@ func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (
 		if index < 0 {
 			return ErrRuleNotFound
 		}
-		return errors.Join(lib.saveRules(slices.Delete(stored, index, index+1)), lib.forgetRule(name))
+		return errors.Join(lib.SaveRules(slices.Delete(stored, index, index+1)), lib.forgetRule(name))
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err

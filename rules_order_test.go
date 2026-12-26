@@ -202,7 +202,7 @@ func TestRuleDoesNotReplayAfterALocalWriteFailure(t *testing.T) {
 	if !slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the batch did not reach Gmail before the local failure")
 	}
-	gate.fake.relabel("n1", []string{gmailInbox})
+	gate.fake.relabel("n1", []string{mailbox.InboxLabel})
 	gate.arm(nil, nil)
 	if err := syncOnce(connector, config, gate.fake); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestRuleOperatorEditWaitsForTheRulesPass(t *testing.T) {
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	operatorCall := editCall(t, config, folderInbox, map[string]string{paramIDs: "n1", paramTo: choiceUnstarred})
+	operatorCall := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "n1", paramTo: choiceUnstarred})
 	var operatorErr error
 	finished := make(chan struct{})
 	gate.arm(func(r *http.Request) int {
@@ -288,13 +288,13 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 		{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}},
 		{Name: "friend", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Plan"}, Actions: []string{"label:Projets"}},
 	}
-	if err = lib.saveRules(rules); err != nil {
+	if err = lib.SaveRules(rules); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{mailbox.InboxLabel}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.Put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{mailbox.InboxLabel}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())
@@ -356,14 +356,14 @@ func TestRuleBatchOfUnknownOutcomeIsNotReplayedAndWarnsTheOperator(t *testing.T)
 		if !isBatchRequest(r) {
 			return 0
 		}
-		gate.fake.relabel("n1", []string{gmailInbox, mailbox.StarredLabel})
+		gate.fake.relabel("n1", []string{mailbox.InboxLabel, mailbox.StarredLabel})
 		return http.StatusInternalServerError
 	}, nil)
 	if err := syncOnce(connector, config, gate.fake); err == nil {
 		t.Fatal("a batch whose outcome is unknown left no error in the pass")
 	}
 	sent := gate.batches.Load()
-	gate.fake.relabel("n1", []string{gmailInbox})
+	gate.fake.relabel("n1", []string{mailbox.InboxLabel})
 	gate.arm(nil, nil)
 	if err := syncOnce(connector, config, gate.fake); err != nil {
 		t.Fatal(err)
@@ -416,7 +416,7 @@ func TestBudgetSpentIsNotAPassErrorAndResumes(t *testing.T) {
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	for index := range 600 {
-		fake.add(gmailMessage(fmt.Sprintf("b%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture().Add(time.Duration(index)*time.Minute)))
+		fake.add(gmailMessage(fmt.Sprintf("b%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
 	_, connector, config := builtMailbox(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {

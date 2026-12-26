@@ -73,7 +73,7 @@ func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mai
 }
 
 func rulesFolders() mailbox.Folders {
-	return mailbox.Folders{Inbox: gmailInbox, Trash: gmailTrash, Spam: gmailSpam}
+	return mailbox.Folders{Inbox: mailbox.InboxLabel, Trash: mailbox.TrashLabel, Spam: mailbox.SpamLabel}
 }
 
 func (s *gmailSync) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {

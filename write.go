@@ -100,14 +100,14 @@ func moveEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) 
 
 func moveChange(destination string) (mailbox.Change, bool) {
 	switch destination {
-	case folderInbox:
-		return mailbox.Change{Add: []string{gmailInbox}, Remove: []string{gmailTrash, gmailSpam}, ClearSnooze: true}, true
-	case folderArchive:
-		return mailbox.ArchiveChange(gmailInbox), true
-	case folderTrash:
-		return mailbox.TrashChange(gmailInbox, gmailTrash), true
-	case folderSpam:
-		return mailbox.Change{Add: []string{gmailSpam}, Remove: []string{gmailInbox}, ClearSnooze: true}, true
+	case mailbox.FolderInbox:
+		return mailbox.Change{Add: []string{mailbox.InboxLabel}, Remove: []string{mailbox.TrashLabel, mailbox.SpamLabel}, ClearSnooze: true}, true
+	case mailbox.FolderArchive:
+		return mailbox.ArchiveChange(mailbox.InboxLabel), true
+	case mailbox.FolderTrash:
+		return mailbox.TrashChange(mailbox.InboxLabel, mailbox.TrashLabel), true
+	case mailbox.FolderSpam:
+		return mailbox.Change{Add: []string{mailbox.SpamLabel}, Remove: []string{mailbox.InboxLabel}, ClearSnooze: true}, true
 	}
 	return mailbox.Change{}, false
 }
@@ -123,7 +123,7 @@ func snoozeEdit(now func() time.Time) editPlan {
 		if !until.After(now()) {
 			return mailbox.Change{}, ErrSnoozeNotFuture
 		}
-		return mailbox.Change{Remove: []string{gmailInbox}, Until: until}, nil
+		return mailbox.Change{Remove: []string{mailbox.InboxLabel}, Until: until}, nil
 	}
 }
 
@@ -160,7 +160,7 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 		if a.exclusions.ExcludesMessage(message) {
 			return ErrNoMessage
 		}
-		if !layout.in(message, folder) {
+		if !layout.In(message, folder) {
 			return ErrNotInFolder
 		}
 	}
@@ -192,10 +192,10 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 	if err != nil {
 		return err
 	}
-	if !layout.known(folder) {
+	if !layout.Known(folder) {
 		return ErrUnknownFolder
 	}
-	if folder == folderSnoozed && layout.unreadable != nil {
+	if folder == mailbox.FolderSnoozed && layout.unreadable != nil {
 		return layout.unreadable
 	}
 	err = a.checkMembers(lib, layout, folder, ids)
@@ -323,7 +323,7 @@ func folders(_ context.Context, box *account, _ contracts.OperationCall) (contra
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: folderCounts(messages, layout)}, nil
+	return contracts.OperationOutput{Data: mailbox.FolderCounts(messages, layout.Placement)}, nil
 }
 
 func writeOperations() []contracts.Operation[*account] {

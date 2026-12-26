@@ -62,7 +62,7 @@ func draftCall(t *testing.T, config contracts.ConnectorConfig, values map[string
 	return contracts.OperationCall{
 		Target: config.Instance,
 		Values: values,
-		Paths:  map[string]contracts.ScopedPath{paramFolder: mustPath(t, folderDrafts)},
+		Paths:  map[string]contracts.ScopedPath{paramFolder: mustPath(t, mailbox.FolderDrafts)},
 	}
 }
 

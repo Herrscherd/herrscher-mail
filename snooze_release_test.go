@@ -87,7 +87,7 @@ func discardStored(t *testing.T, config contracts.ConnectorConfig, id string) {
 
 func assertReleased(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, id string) {
 	t.Helper()
-	if !slices.Contains(fake.labelsOf(id), gmailInbox) {
+	if !slices.Contains(fake.labelsOf(id), mailbox.InboxLabel) {
 		t.Errorf("labels of %s = %v, want INBOX", id, fake.labelsOf(id))
 	}
 	if _, found := dateOf(t, config, id); found {
@@ -121,7 +121,7 @@ func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	reads := map[string]map[string]string{
-		operationLs:      {paramFolder: folderInbox},
+		operationLs:      {paramFolder: mailbox.FolderInbox},
 		operationRead:    {paramID: "0a1"},
 		operationFolders: {},
 	}
@@ -135,7 +135,7 @@ func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 
 func TestAReminderOfATrashedMessageIsDropped(t *testing.T) {
 	fake, _, connector, config := writeMailbox(t)
-	fake.relabel("0d4", []string{gmailTrash})
+	fake.relabel("0d4", []string{mailbox.TrashLabel})
 	setDate(t, config, "0d4", time.Now().Add(-time.Minute))
 	before := modifyCount(fake)
 	if err := syncOnce(connector, config, fake); err != nil {
@@ -199,7 +199,7 @@ func TestADateSetWhileASyncHoldsAStaleAnswerSurvives(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- syncOnce(connector, config, fake) }()
 	<-held.reached
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, snoozeErr := instance.Run(context.Background(), operationSnooze, call)
 	close(held.resume)
 	if err := <-done; err != nil {
@@ -211,7 +211,7 @@ func TestADateSetWhileASyncHoldsAStaleAnswerSurvives(t *testing.T) {
 	if _, found := dateOf(t, config, "0a1"); !found {
 		t.Error("the sync erased the date the operator set while it ran")
 	}
-	if slices.Contains(storedMessage(t, config, "0a1").LabelIDs, gmailInbox) {
+	if slices.Contains(storedMessage(t, config, "0a1").LabelIDs, mailbox.InboxLabel) {
 		t.Error("the stale answer put the snoozed message back in the inbox")
 	}
 }
@@ -220,7 +220,7 @@ func TestAnAmbiguousSnoozeConfirmsADateDroppedMeanwhile(t *testing.T) {
 	fake, _, _, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
 	held, _, instance := heldMailbox(t, fake, config, "/messages/batchModify")
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	done := make(chan error, 1)
 	go func() {
 		_, err := instance.Run(context.Background(), operationSnooze, call)

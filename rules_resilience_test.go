@@ -20,13 +20,13 @@ func TestRuleErrorSurvivesAnImportInProgress(t *testing.T) {
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
 	for index := range 600 {
-		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture().Add(time.Duration(index)*time.Minute)))
+		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
 	instance, connector, config := builtMailbox(t, fake)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	corruptFile(t, config, rulesFile)
+	corruptFile(t, config, disk.RulesFile)
 	err := syncOnce(connector, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {
 		t.Fatalf("sync during an import returned %v, want the unreadable rules file reported", err)
@@ -39,8 +39,8 @@ func TestCorruptRulesFileDoesNotBlockArrival(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	corruptFile(t, config, rulesFile)
-	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture()))
+	corruptFile(t, config, disk.RulesFile)
+	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
 	err := syncOnce(connector, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {
 		t.Errorf("sync returned %v, want the unreadable rules file reported", err)
@@ -57,7 +57,7 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 	}
 	ruleSync(t, connector, config, fake)
 	corruptFile(t, config, storedHorizonFile)
-	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture()))
+	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
 	err := syncOnce(connector, config, fake)
 	if err == nil {
 		t.Error("sync with an unreadable horizon reported nothing while the box has rules")
@@ -76,7 +76,7 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 func TestCorruptHorizonWithoutRulesIsSilent(t *testing.T) {
 	fake, _, connector, config := ruleMailbox(t)
 	corruptFile(t, config, storedHorizonFile)
-	fake.add(gmailMessage("m9", "Friend <friend@mail.example>", "Plan", "On se voit", []string{gmailInbox}, ruleFuture()))
+	fake.add(gmailMessage("m9", "Friend <friend@mail.example>", "Plan", "On se voit", []string{mailbox.InboxLabel}, ruleFuture()))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Errorf("sync of a box without rules reported %v", err)
 	}
@@ -91,7 +91,7 @@ func TestEvictionWritesTheHorizonBeforeRemoving(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"old1", "old2", "recent"} {
-		if err = lib.Put(mailbox.Message{ID: id, Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
+		if err = lib.Put(mailbox.Message{ID: id, Subject: "Colis", LabelIDs: []string{mailbox.InboxLabel}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
 	}
