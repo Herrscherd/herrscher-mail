@@ -274,11 +274,14 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 	now := base
 	fake := newFakeGmail()
 	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
-	subject := strings.Repeat("<", mailbox.MaxFieldBytes)
-	body := strings.Repeat("<", 64<<10)
+	subject := strings.Repeat("\x01", mailbox.MaxFieldBytes)
+	name := strings.Repeat("\x01", mailbox.MaxFieldBytes)
 	for index := range maxThreadMessages {
-		raw := gmailMessage(messageIDAt(index), friendAddress, subject, body, []string{mailbox.InboxLabel}, base.Add(time.Duration(index+1)*time.Minute))
+		raw := gmailMessage(messageIDAt(index), friendAddress, subject, "", []string{mailbox.InboxLabel}, base.Add(time.Duration(index+1)*time.Minute))
 		raw.ThreadID = digestThread
+		for range mailbox.MaxAttachments {
+			raw.Payload.Parts = append(raw.Payload.Parts, messagePart{MimeType: "application/octet-stream", Filename: name, Body: partBody{Size: 1}})
+		}
 		fake.add(raw)
 	}
 	syncOK(t, connector, config, fake)
@@ -289,6 +292,9 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 	}
 	if listing.Truncated || len(listing.Messages) != maxThreadMessages {
 		t.Fatalf("thread = %d messages, truncated %v, want %d whole", len(listing.Messages), listing.Truncated, maxThreadMessages)
+	}
+	if attachments := len(listing.Messages[0].Attachments); attachments != mailbox.MaxAttachments {
+		t.Fatalf("attachments of the first message = %d, want %d: the listing does not carry the heavy part", attachments, mailbox.MaxAttachments)
 	}
 	encoded, err := json.Marshal(listing)
 	if err != nil || len(encoded) > threadDataBytes {
