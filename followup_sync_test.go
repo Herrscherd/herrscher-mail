@@ -25,8 +25,8 @@ type steppedProvider struct {
 	step func(run func() (bool, error)) (bool, error)
 }
 
-func (p steppedProvider) pass(ctx context.Context, a *account, lib *library, between func()) (bool, error) {
-	return p.step(func() (bool, error) { return p.provider.pass(ctx, a, lib, between) })
+func (p steppedProvider) pass(ctx context.Context, lib *library, between func()) (bool, error) {
+	return p.step(func() (bool, error) { return p.provider.pass(ctx, lib, between) })
 }
 
 type agedSend struct {

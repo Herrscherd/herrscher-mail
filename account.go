@@ -20,7 +20,6 @@ const httpTimeout = 60 * time.Second
 type account struct {
 	root        string
 	capacity    int
-	examinable  int
 	exclusions  mailbox.Exclusions
 	api         string
 	http        *http.Client
@@ -31,6 +30,7 @@ type account struct {
 	clock       func() time.Time
 	followDelay time.Duration
 	provider    provider
+	courier     courier
 }
 
 func (a *account) draftStore() *library {
@@ -53,14 +53,23 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := providerFor(config)
+	root := filepath.Join(config.Dir, config.Instance.String())
+	courier := gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets}
+	chosen, err := providerFor(config, providerDeps{
+		root:       root,
+		exclusions: excluded,
+		guards:     guards,
+		clock:      clock,
+		examinable: maxStoredMessages,
+		secrets:    secrets,
+		courier:    courier,
+	})
 	if err != nil {
 		return nil, err
 	}
 	return &account{
-		root:        filepath.Join(config.Dir, config.Instance.String()),
+		root:        root,
 		capacity:    maxStoredMessages,
-		examinable:  maxStoredMessages,
 		exclusions:  excluded,
 		api:         api,
 		http:        client,
@@ -71,14 +80,19 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		clock:       clock,
 		followDelay: followDelay,
 		provider:    chosen,
+		courier:     courier,
 	}, nil
 }
 
 func (a *account) accessToken(ctx context.Context) (string, error) {
-	if a.secrets == nil {
+	return accessTokenFrom(ctx, a.secrets)
+}
+
+func accessTokenFrom(ctx context.Context, secrets contracts.ConnectorSecrets) (string, error) {
+	if secrets == nil {
 		return "", ErrSignInExpired
 	}
-	secret, err := a.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
 		return "", err
 	}
@@ -132,10 +146,10 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	store := a.draftStore()
+	box := a.outbox()
 	var departErr error
 	depart := func() {
-		departErr = errors.Join(departErr, guard.reportDeparture(a.departDue(ctx, store, guard), time.Now()))
+		departErr = errors.Join(departErr, guard.reportDeparture(box.departDue(ctx), time.Now()))
 	}
 	depart()
 	if !guard.remoteDue(time.Now()) {
@@ -160,7 +174,7 @@ func (a *account) sync(ctx context.Context) error {
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
-	return a.provider.pass(ctx, a, lib, between)
+	return a.provider.pass(ctx, lib, between)
 }
 
 func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {

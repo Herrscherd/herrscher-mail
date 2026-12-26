@@ -7,32 +7,31 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
-	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 var errBuildMessage = errors.New("the stored message cannot be built")
 
-func (a *account) departDue(ctx context.Context, store *library, guard *mailboxGuard) error {
-	index, err := store.OutgoingIDs()
+func (o *outbox) departDue(ctx context.Context) error {
+	index, err := o.store.OutgoingIDs()
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, name := range index.Names {
-		errs = append(errs, guard.raise(store, unreadableNotice(name)))
+		errs = append(errs, o.guard.raise(o.store, unreadableNotice(name)))
 	}
-	errs = append(errs, guard.pruneSeen(store, index.Names))
+	errs = append(errs, o.guard.pruneSeen(o.store, index.Names))
 	for _, identifier := range index.IDs {
-		errs = append(errs, a.departOne(ctx, store, guard, identifier))
+		errs = append(errs, o.departOne(ctx, identifier))
 	}
 	return errors.Join(errs...)
 }
 
-func (a *account) departOne(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
-	record, err := store.Outgoing(identifier)
+func (o *outbox) departOne(ctx context.Context, identifier string) error {
+	record, err := o.store.Outgoing(identifier)
 	if errors.Is(err, ErrUnreadableOutbox) {
-		return guard.raise(store, unreadableNotice(identifier))
+		return o.guard.raise(o.store, unreadableNotice(identifier))
 	}
 	if err != nil {
 		return err
@@ -40,85 +39,84 @@ func (a *account) departOne(ctx context.Context, store *library, guard *mailboxG
 	now := time.Now()
 	switch record.Next(now) {
 	case mailbox.StepDepart:
-		return a.depart(ctx, store, guard, identifier)
+		return o.depart(ctx, identifier)
 	case mailbox.StepSettleStale:
-		return a.settleStale(store, guard, identifier)
+		return o.settleStale(identifier)
 	case mailbox.StepFinishReturn:
-		return a.completeReturn(store, guard, identifier)
+		return o.completeReturn(identifier)
 	case mailbox.StepTidy:
-		return a.tidySent(store, guard, record, now)
+		return o.tidySent(record, now)
 	case mailbox.StepWait:
 	}
 	return nil
 }
 
-func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuard, identifier string) error {
-	due, err := a.dueOutgoing(store, guard, identifier, time.Now())
+func (o *outbox) depart(ctx context.Context, identifier string) error {
+	due, err := o.dueOutgoing(identifier, time.Now())
 	if err != nil || !due {
 		return err
 	}
-	token, err := a.accessToken(ctx)
+	link, err := o.courier.dial(ctx)
 	if err != nil {
-		return errors.Join(err, guard.mutate([]string{identifier}, func() error {
-			guard.deferRetryLocked(identifier, time.Now())
+		return errors.Join(err, o.guard.mutate([]string{identifier}, func() error {
+			o.guard.deferRetryLocked(identifier, time.Now())
 			return nil
 		}))
 	}
-	record, claimed, err := a.claim(store, guard, identifier, time.Now())
+	record, claimed, err := o.claim(identifier, time.Now())
 	if err != nil || !claimed {
 		return err
 	}
-	raw, err := a.outgoingBytes(store, record, time.Now())
+	raw, err := o.outgoingBytes(record, time.Now())
 	if err != nil {
-		return a.settle(store, guard, record, err)
+		return o.settle(record, err)
 	}
-	client := newRemote(a.api, a.http, token, a.backoff)
-	sendErr := a.departureSender(ctx, client, store, record)
+	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
-		sendErr = guard.writeRemote(ctx, func() error {
-			return client.SendMessage(ctx, record.Draft.ThreadID, raw)
+		sendErr = o.guard.writeRemote(ctx, func() error {
+			return link.send(ctx, record.Draft.ThreadID, raw)
 		})
 	}
-	return a.settle(store, guard, record, sendErr)
+	return o.settle(record, sendErr)
 }
 
-func (a *account) departureSender(ctx context.Context, client remote, store *library, record mailbox.Outgoing) error {
-	own, err := a.sentFromOwn(record.Draft)
+func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
+	own, err := o.box.sentFromOwn(record.Draft)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	if own {
 		return nil
 	}
-	if err = refreshAliasesWith(ctx, client, store); err != nil {
+	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	verified, err := a.senderVerified(record.Draft.From)
+	verified, err := o.box.senderVerified(record.Draft.From)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	if !verified {
-		return errors.Join(gmail.ErrSendRefused, ErrSenderUnverified)
+		return errors.Join(errSendRefused, ErrSenderUnverified)
 	}
 	return nil
 }
 
-func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier string, now time.Time) (bool, error) {
+func (o *outbox) dueOutgoing(identifier string, now time.Time) (bool, error) {
 	due := false
-	err := guard.mutate([]string{identifier}, func() error {
-		current, err := store.Outgoing(identifier)
+	err := o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		switch current.Departure(now, current.Draft.ExcludedBy(a.exclusions), guard.retryWaitsLocked(identifier, now)) {
+		switch current.Departure(now, current.Draft.ExcludedBy(o.exclusions), o.guard.retryWaitsLocked(identifier, now)) {
 		case mailbox.DepartureBlock:
-			return a.block(store, guard, current)
+			return o.block(current)
 		case mailbox.DepartureReturnLate:
 			notice := lateNotice(current)
-			return a.returnRecord(store, guard, current, &notice)
+			return o.returnRecord(current, &notice)
 		case mailbox.DepartureSend:
 			due = true
 		case mailbox.DepartureHold:
@@ -128,11 +126,11 @@ func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier st
 	return due, err
 }
 
-func (a *account) claim(store *library, guard *mailboxGuard, identifier string, now time.Time) (mailbox.Outgoing, bool, error) {
+func (o *outbox) claim(identifier string, now time.Time) (mailbox.Outgoing, bool, error) {
 	var record mailbox.Outgoing
 	claimed := false
-	err := guard.mutate([]string{identifier}, func() error {
-		current, err := store.Outgoing(identifier)
+	err := o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
@@ -142,15 +140,15 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if current.Next(now) != mailbox.StepDepart {
 			return nil
 		}
-		if err := store.RemoveDraft(identifier); err != nil {
+		if err := o.store.RemoveDraft(identifier); err != nil {
 			return err
 		}
 		queued := current
 		current = current.Claim(now)
-		if err := store.SaveOutgoing(current); err != nil {
-			return errors.Join(err, store.SaveOutgoing(queued))
+		if err := o.store.SaveOutgoing(current); err != nil {
+			return errors.Join(err, o.store.SaveOutgoing(queued))
 		}
-		delete(guard.retryAt, identifier)
+		delete(o.guard.retryAt, identifier)
 		record = current
 		claimed = true
 		return nil
@@ -158,36 +156,36 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 	return record, claimed, err
 }
 
-func (a *account) settle(store *library, guard *mailboxGuard, record mailbox.Outgoing, sendErr error) error {
-	return guard.mutate([]string{record.ID}, func() error {
+func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
+	return o.guard.mutate([]string{record.ID}, func() error {
 		now := time.Now().UTC()
 		switch {
 		case sendErr == nil:
-			if err := store.SaveOutgoing(record.MarkSent(now)); err != nil {
+			if err := o.store.SaveOutgoing(record.MarkSent(now)); err != nil {
 				return err
 			}
-			return store.DiscardDraft(record.ID)
+			return o.store.DiscardDraft(record.ID)
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
-			return a.returnRecord(store, guard, record, &notice)
-		case errors.Is(sendErr, gmail.ErrSendRefused):
+			return o.returnRecord(record, &notice)
+		case errors.Is(sendErr, errSendRefused):
 			notice := refusedNotice(record)
-			return a.returnRecord(store, guard, record, &notice)
+			return o.returnRecord(record, &notice)
 		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
-			guard.deferRetryLocked(record.ID, now)
-			return store.SaveOutgoing(record.Requeue(now))
+			o.guard.deferRetryLocked(record.ID, now)
+			return o.store.SaveOutgoing(record.Requeue(now))
 		default:
-			if err := store.SaveOutgoing(record.MarkUncertain(now)); err != nil {
+			if err := o.store.SaveOutgoing(record.MarkUncertain(now)); err != nil {
 				return err
 			}
-			return guard.raise(store, uncertainNotice(record))
+			return o.guard.raise(o.store, uncertainNotice(record))
 		}
 	})
 }
 
-func (a *account) settleStale(store *library, guard *mailboxGuard, identifier string) error {
-	return guard.mutate([]string{identifier}, func() error {
-		current, err := store.Outgoing(identifier)
+func (o *outbox) settleStale(identifier string) error {
+	return o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
@@ -199,45 +197,45 @@ func (a *account) settleStale(store *library, guard *mailboxGuard, identifier st
 			return nil
 		}
 		current = current.MarkUncertain(now)
-		if err := store.SaveOutgoing(current); err != nil {
+		if err := o.store.SaveOutgoing(current); err != nil {
 			return err
 		}
-		return guard.raise(store, uncertainNotice(current))
+		return o.guard.raise(o.store, uncertainNotice(current))
 	})
 }
 
-func (a *account) block(store *library, guard *mailboxGuard, record mailbox.Outgoing) error {
+func (o *outbox) block(record mailbox.Outgoing) error {
 	record = record.MarkBlocked(time.Now())
-	if err := store.SaveOutgoing(record); err != nil {
+	if err := o.store.SaveOutgoing(record); err != nil {
 		return err
 	}
-	return guard.raise(store, blockedNotice(record))
+	return o.guard.raise(o.store, blockedNotice(record))
 }
 
-func (a *account) tidySent(store *library, guard *mailboxGuard, record mailbox.Outgoing, now time.Time) error {
-	return guard.mutate([]string{record.ID}, func() error {
-		if err := store.DiscardDraft(record.ID); err != nil {
+func (o *outbox) tidySent(record mailbox.Outgoing, now time.Time) error {
+	return o.guard.mutate([]string{record.ID}, func() error {
+		if err := o.store.DiscardDraft(record.ID); err != nil {
 			return err
 		}
 		if record.Expired(now) {
-			return store.RemoveOutgoing(record.ID)
+			return o.store.RemoveOutgoing(record.ID)
 		}
 		return nil
 	})
 }
 
-func (a *account) returnRecord(store *library, guard *mailboxGuard, record mailbox.Outgoing, notice *mailbox.Notice) error {
-	returning, err := a.beginReturn(store, record, notice)
+func (o *outbox) returnRecord(record mailbox.Outgoing, notice *mailbox.Notice) error {
+	returning, err := o.beginReturn(record, notice)
 	if err != nil {
 		return err
 	}
-	return a.finishPending(store, guard, returning)
+	return o.finishPending(returning)
 }
 
-func (a *account) beginReturn(store *library, record mailbox.Outgoing, notice *mailbox.Notice) (mailbox.Outgoing, error) {
+func (o *outbox) beginReturn(record mailbox.Outgoing, notice *mailbox.Notice) (mailbox.Outgoing, error) {
 	returning := record.Return(notice, time.Now())
-	if err := store.SaveOutgoing(returning); err != nil {
-		stored, loadErr := store.Outgoing(record.ID)
+	if err := o.store.SaveOutgoing(returning); err != nil {
+		stored, loadErr := o.store.Outgoing(record.ID)
 		if loadErr == nil && stored.State == mailbox.OutgoingReturning {
 			return mailbox.Outgoing{}, returnPendingError{cause: err}
 		}
@@ -246,16 +244,16 @@ func (a *account) beginReturn(store *library, record mailbox.Outgoing, notice *m
 	return returning, nil
 }
 
-func (a *account) finishPending(store *library, guard *mailboxGuard, record mailbox.Outgoing) error {
-	if err := a.finishReturn(store, guard, record); err != nil {
+func (o *outbox) finishPending(record mailbox.Outgoing) error {
+	if err := o.finishReturn(record); err != nil {
 		return returnPendingError{cause: err}
 	}
 	return nil
 }
 
-func (a *account) completeReturn(store *library, guard *mailboxGuard, identifier string) error {
-	return guard.mutate([]string{identifier}, func() error {
-		record, err := store.Outgoing(identifier)
+func (o *outbox) completeReturn(identifier string) error {
+	return o.guard.mutate([]string{identifier}, func() error {
+		record, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
@@ -265,38 +263,38 @@ func (a *account) completeReturn(store *library, guard *mailboxGuard, identifier
 		if record.State != mailbox.OutgoingReturning {
 			return nil
 		}
-		return a.finishPending(store, guard, record)
+		return o.finishPending(record)
 	})
 }
 
-func (a *account) finishReturn(store *library, guard *mailboxGuard, record mailbox.Outgoing) error {
-	if err := restoreDraft(store, record); err != nil {
+func (o *outbox) finishReturn(record mailbox.Outgoing) error {
+	if err := o.restoreDraft(record); err != nil {
 		return err
 	}
 	if record.Notice != nil {
-		if err := guard.raise(store, *record.Notice); err != nil {
+		if err := o.guard.raise(o.store, *record.Notice); err != nil {
 			return err
 		}
 	}
-	return store.RemoveOutgoing(record.ID)
+	return o.store.RemoveOutgoing(record.ID)
 }
 
-func restoreDraft(store *library, record mailbox.Outgoing) error {
-	present, err := store.HasDraft(record.ID)
+func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
+	present, err := o.store.HasDraft(record.ID)
 	if err != nil || present {
 		return err
 	}
-	return store.SaveDraft(record.Draft)
+	return o.store.SaveDraft(record.Draft)
 }
 
-func (a *account) outgoingBytes(store *library, record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
-	attachments, err := store.ReadAttachments(record.ID, record.Draft.Attachments)
+func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
+	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
 	if err != nil {
-		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
 	if err != nil {
-		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	return message.Data, nil
 }

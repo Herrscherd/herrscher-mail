@@ -56,20 +56,24 @@ func (a Alias) header() string {
 }
 
 func (s *gmailSync) refreshAliases(ctx context.Context) error {
-	return refreshAliasesWith(ctx, s.client, s.library)
+	return refreshAliasesWith(ctx, gmailTransport{client: s.client}, s.library)
 }
 
-func refreshAliasesWith(ctx context.Context, client remote, lib *library) error {
-	entries, err := client.SendAs(ctx)
+func refreshAliasesWith(ctx context.Context, sender transport, lib *library) error {
+	aliases, err := sender.sendAs(ctx)
 	if err != nil {
 		return err
 	}
-	return lib.WriteJSON(aliasesFile, aliasesOf(entries))
+	return lib.WriteJSON(aliasesFile, aliases)
 }
 
 func (a *account) knownAliases() ([]Alias, error) {
+	return knownAliasesIn(a.draftStore())
+}
+
+func knownAliasesIn(lib *library) ([]Alias, error) {
 	var aliases []Alias
-	_, err := a.draftStore().ReadJSON(aliasesFile, &aliases)
+	_, err := lib.ReadJSON(aliasesFile, &aliases)
 	if errors.Is(err, disk.ErrCorrupt) {
 		return nil, ErrUnreadableAliases
 	}
@@ -118,26 +122,7 @@ func (a *account) verifiedAlias(address string) (Alias, bool, error) {
 }
 
 func (a *account) selfAddresses() ([]string, error) {
-	return a.provider.selfAddresses(a)
-}
-
-func (g gmailProvider) selfAddresses(acct *account) ([]string, error) {
-	own, err := g.ownAddress(acct)
-	if err != nil {
-		return nil, err
-	}
-	known, err := acct.knownAliases()
-	if err != nil {
-		return nil, err
-	}
-	addresses := make([]string, 0, len(known)+1)
-	if own != "" {
-		addresses = append(addresses, own)
-	}
-	for _, alias := range known {
-		addresses = append(addresses, alias.Address)
-	}
-	return addresses, nil
+	return a.provider.selfAddresses(a.draftStore())
 }
 
 func (a *account) isOwn(address string) (bool, error) {

@@ -34,6 +34,15 @@ func withWatchdog(t *testing.T, fake *fakeIMAP, call func() error) error {
 	}
 }
 
+func setExaminable(t *testing.T, a *account, examinable int) {
+	t.Helper()
+	provider, ok := a.provider.(*imapProvider)
+	if !ok {
+		t.Fatal("the account is not an IMAP account")
+	}
+	provider.examinable = examinable
+}
+
 func imapSettingsOf(t *testing.T, a *account) *imapSettings {
 	t.Helper()
 	provider, ok := a.provider.(*imapProvider)
@@ -418,7 +427,7 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *test
 			before := syncIMAP(t, a).Identifiers()
 
 			fake.setValidity(archive, 2)
-			a.examinable = room
+			setExaminable(t, a, room)
 			narrow := syncIMAP(t, a)
 			for _, identity := range before {
 				if !narrow.Has(identity) {
@@ -426,7 +435,7 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *test
 				}
 			}
 
-			a.examinable = maxStoredMessages
+			setExaminable(t, a, maxStoredMessages)
 			after := syncIMAP(t, a).Identifiers()
 			if len(after) != 2 || slices.ContainsFunc(after, func(identity string) bool { return slices.Contains(before, identity) }) {
 				t.Fatalf("entries after a whole re-read = %v, want two new ones and none of %v", after, before)
