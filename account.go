@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const httpTimeout = 60 * time.Second
@@ -17,7 +19,7 @@ type account struct {
 	root        string
 	capacity    int
 	examinable  int
-	exclusions  exclusions
+	exclusions  mailbox.Exclusions
 	api         string
 	http        *http.Client
 	backoff     time.Duration
@@ -85,30 +87,30 @@ func defaultClient() *http.Client {
 	return &http.Client{Timeout: httpTimeout}
 }
 
-func (a *account) visible() ([]Message, error) {
+func (a *account) visible() ([]mailbox.Message, error) {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return nil, err
 	}
-	return a.exclusions.keep(lib.list()), nil
+	return a.exclusions.Keep(lib.list()), nil
 }
 
-func (a *account) message(identifier string) (Message, error) {
+func (a *account) message(identifier string) (mailbox.Message, error) {
 	lib, err := a.openLibrary()
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	message, err := lib.get(identifier)
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
-	if a.exclusions.excludesMessage(message) {
-		return Message{}, ErrNoMessage
+	if a.exclusions.ExcludesMessage(message) {
+		return mailbox.Message{}, ErrNoMessage
 	}
 	return message, nil
 }
 
-func (a *account) labelList() ([]Label, error) {
+func (a *account) labelList() ([]mailbox.Label, error) {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return nil, err
@@ -170,7 +172,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 			}
 			current = fresh
 		}
-		localErr := errors.Join(current.dropWhere(a.exclusions.excludesMessage), a.evict(current))
+		localErr := errors.Join(current.dropWhere(a.exclusions.ExcludesMessage), a.evict(current))
 		return errors.Join(localErr, a.closePass(current, changedByOperator))
 	})
 }

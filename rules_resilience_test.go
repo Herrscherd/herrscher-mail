@@ -11,11 +11,13 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestRuleErrorSurvivesAnImportInProgress(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
+	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
@@ -62,7 +64,7 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 	if !slices.Contains(storedIDs(t, config), "m9") {
 		t.Fatal("a message did not arrive because the horizon file is unreadable")
 	}
-	if got := fake.labelsOf("m9"); slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("m9"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of m9 = %v, an arriving message with an unreadable horizon is closed, no rule replays", got)
 	}
 	if !storedMessage(t, config, "m9").RulesClosed {
@@ -88,7 +90,7 @@ func TestEvictionWritesTheHorizonBeforeRemoving(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"old1", "old2", "recent"} {
-		if err = lib.put(Message{ID: id, Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
+		if err = lib.put(mailbox.Message{ID: id, Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -137,7 +139,7 @@ func TestRuleSetDocumentedExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("n1"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the documented rule-set call must star it", got)
 	}
 }

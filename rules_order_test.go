@@ -15,6 +15,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type gatedGmail struct {
@@ -86,7 +88,7 @@ func gatedMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInstance,
 }
 
 func seedRuleMessages(fake *fakeGmail) {
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
@@ -132,7 +134,7 @@ func TestRuleRetriesAfterARefusedBatch(t *testing.T) {
 	if err := syncOnce(connector, config, gate.fake); err == nil {
 		t.Fatal("a refused batch left no error in the pass")
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the refused batch starred n1 remotely")
 	}
 	if message := storedMessage(t, config, "n1"); len(message.RulesSeen) != 0 || len(message.RulesMatched) != 0 {
@@ -142,7 +144,7 @@ func TestRuleRetriesAfterARefusedBatch(t *testing.T) {
 	if err := syncOnce(connector, config, gate.fake); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if !slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the next pass did not star n1 remotely")
 	}
 	if message := storedMessage(t, config, "n1"); !message.Starred {
@@ -174,7 +176,7 @@ func TestRuleKeepsItsMarkWhenTheRefusalCannotBeUndone(t *testing.T) {
 	if got := gate.batches.Load(); got != 1 {
 		t.Fatalf("%d batch requests across two passes, want 1: the kept mark must stop the replay", got)
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the rule replayed on n1 after its mark could not be removed")
 	}
 	if message := storedMessage(t, config, "n1"); !slices.Contains(message.RulesSeen, "shop") {
@@ -197,7 +199,7 @@ func TestRuleDoesNotReplayAfterALocalWriteFailure(t *testing.T) {
 		t.Fatal("a local write failure left no error in the pass")
 	}
 	gate.local.clear()
-	if !slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if !slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the batch did not reach Gmail before the local failure")
 	}
 	gate.fake.relabel("n1", []string{gmailInbox})
@@ -208,7 +210,7 @@ func TestRuleDoesNotReplayAfterALocalWriteFailure(t *testing.T) {
 	if got := gate.batches.Load(); got != 1 {
 		t.Fatalf("%d batch requests, want 1: a message marked before its batch is not sent again", got)
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the next pass replayed the star after the operator removed it")
 	}
 }
@@ -226,7 +228,7 @@ func TestRuleSendsNothingWhenTheMarkCannotBeWritten(t *testing.T) {
 	if got := gate.batches.Load(); got != 0 {
 		t.Fatalf("%d batch requests with no mark written, want none", got)
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("n1 was starred remotely without its mark")
 	}
 }
@@ -265,7 +267,7 @@ func TestRuleOperatorEditWaitsForTheRulesPass(t *testing.T) {
 	if operatorErr != nil {
 		t.Fatal(operatorErr)
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the operator's unstar lost to the rule remotely")
 	}
 	if message := storedMessage(t, config, "n1"); message.Starred {
@@ -289,15 +291,15 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	if err = lib.saveRules(rules); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
-	syncer, err := newGmailSync(lib, nil, client, guard, time.Now)
+	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +356,7 @@ func TestRuleBatchOfUnknownOutcomeIsNotReplayedAndWarnsTheOperator(t *testing.T)
 		if !isBatchRequest(r) {
 			return 0
 		}
-		gate.fake.relabel("n1", []string{gmailInbox, gmailStarred})
+		gate.fake.relabel("n1", []string{gmailInbox, mailbox.StarredLabel})
 		return http.StatusInternalServerError
 	}, nil)
 	if err := syncOnce(connector, config, gate.fake); err == nil {
@@ -369,7 +371,7 @@ func TestRuleBatchOfUnknownOutcomeIsNotReplayedAndWarnsTheOperator(t *testing.T)
 	if got := gate.batches.Load(); got != sent {
 		t.Fatalf("the next pass sent %d more batches, want a batch of unknown outcome never replayed", got-sent)
 	}
-	if slices.Contains(gate.fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(gate.fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the next pass restored the star the operator removed")
 	}
 	notices := pendingNotices(t, connector, config)
@@ -412,7 +414,7 @@ func TestForbiddenRuleBatchStopsOnlyTheRules(t *testing.T) {
 
 func TestBudgetSpentIsNotAPassErrorAndResumes(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
+	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("b%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}

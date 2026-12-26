@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const imapSentUID = 1
@@ -52,13 +54,13 @@ func (b *imapFollowBox) renumberSent(t *testing.T, how renumbering, check func(s
 	}
 }
 
-func (b *imapFollowBox) questions(t *testing.T) []Message {
+func (b *imapFollowBox) questions(t *testing.T) []mailbox.Message {
 	t.Helper()
 	lib, err := b.account.openLibrary()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(lib.list(), func(message Message) bool { return message.MessageID != imapSentRoot })
+	return slices.DeleteFunc(lib.list(), func(message mailbox.Message) bool { return message.MessageID != imapSentRoot })
 }
 
 func (b *imapFollowBox) leaveOnlyARetiredCopy(t *testing.T) {
@@ -227,7 +229,7 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 
 func liveOnly(identifiers ...string) followScope {
 	scope := threeDayScope()
-	scope.live = func(message Message) bool { return slices.Contains(identifiers, message.ID) }
+	scope.live = func(message mailbox.Message) bool { return slices.Contains(identifiers, message.ID) }
 	return scope
 }
 
@@ -239,13 +241,13 @@ func TestARetiredCopyTakesPartInTheChoiceOfTheLatestSend(t *testing.T) {
 	again := latest
 	again.ID = "again"
 	cases := map[string]struct {
-		messages []Message
+		messages []mailbox.Message
 		live     string
 		open     int
 	}{
-		"latest retired, older live": {messages: []Message{latest, older}, live: "older", open: 0},
-		"live copy listed first":     {messages: []Message{again, latest, older}, live: "again", open: 1},
-		"live copy listed last":      {messages: []Message{older, latest, again}, live: "again", open: 1},
+		"latest retired, older live": {messages: []mailbox.Message{latest, older}, live: "older", open: 0},
+		"live copy listed first":     {messages: []mailbox.Message{again, latest, older}, live: "again", open: 1},
+		"live copy listed last":      {messages: []mailbox.Message{older, latest, again}, live: "again", open: 1},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -261,8 +263,8 @@ func TestARetiredCopyOfAReplyStillAnswers(t *testing.T) {
 	base := syncWhen()
 	state := followState{Activated: base.Add(-time.Hour)}
 	sent := sentFrom("sent", "t", friendAddress, base)
-	reply := Message{ID: "reply", Thread: "t", From: friendAddress, Date: base.Add(time.Hour)}
-	plan := planFollowups([]Message{sent, reply}, state, liveOnly("sent"))
+	reply := mailbox.Message{ID: "reply", Thread: "t", From: friendAddress, Date: base.Add(time.Hour)}
+	plan := planFollowups([]mailbox.Message{sent, reply}, state, liveOnly("sent"))
 	if len(plan.open) != 0 || !slices.Equal(plan.answered, []string{"sent"}) {
 		t.Fatalf("plan = %+v, want the send answered by the retired copy of the reply", plan)
 	}

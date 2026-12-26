@@ -10,6 +10,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -47,9 +49,9 @@ func syncIMAP(t *testing.T, a *account) *library {
 	return lib
 }
 
-func bySubject(t *testing.T, lib *library) map[string]Message {
+func bySubject(t *testing.T, lib *library) map[string]mailbox.Message {
 	t.Helper()
-	messages := make(map[string]Message)
+	messages := make(map[string]mailbox.Message)
 	listed := lib.list()
 	for index := range listed {
 		messages[listed[index].Subject] = listed[index]
@@ -78,23 +80,23 @@ func TestIMAPPassStoresLabelsUnreadStarredAndSpecialUse(t *testing.T) {
 	if len(messages) != 4 {
 		t.Fatalf("stored %d messages, want 4 (the \\Noselect folder is not read)", len(messages))
 	}
-	if got := messages["Bienvenue"].LabelIDs; !slices.Contains(got, gmailInbox) || !slices.Contains(got, gmailUnread) || slices.Contains(got, gmailStarred) {
+	if got := messages["Bienvenue"].LabelIDs; !slices.Contains(got, gmailInbox) || !slices.Contains(got, mailbox.UnreadLabel) || slices.Contains(got, mailbox.StarredLabel) {
 		t.Fatalf("labels of an unread INBOX message = %v, want INBOX and UNREAD only", got)
 	}
-	if got := messages["Lu"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := messages["Lu"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels of a seen message = %v, want no UNREAD", got)
 	}
-	if got := messages["Envoyé"].LabelIDs; !slices.Contains(got, gmailSent) || !slices.Contains(got, gmailStarred) || slices.Contains(got, gmailUnread) {
+	if got := messages["Envoyé"].LabelIDs; !slices.Contains(got, gmailSent) || !slices.Contains(got, mailbox.StarredLabel) || slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels of a flagged Sent message = %v, want SENT and STARRED", got)
 	}
 	if got := messages["Projet"].LabelIDs; !slices.Equal(got, []string{"folder:Projets &AOk-"}) {
 		t.Fatalf("labels of a user folder message = %v, want its folder label", got)
 	}
-	var labels []Label
+	var labels []mailbox.Label
 	if _, err := lib.readJSON(labelsFile, &labels); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(labels, func(label Label) bool {
+	if !slices.ContainsFunc(labels, func(label mailbox.Label) bool {
 		return label.ID == "folder:Projets &AOk-" && label.Name == "Projets é" && label.Type == "user"
 	}) {
 		t.Fatalf("labels = %+v, want the user folder decoded as Projets é", labels)
@@ -323,12 +325,12 @@ func TestIMAPFlagChangesAreRefreshedWithCondstore(t *testing.T) {
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged later", "x"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	if got := bySubject(t, syncIMAP(t, a))["Flagged later"].LabelIDs; !slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Flagged later"].LabelIDs; !slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels before the change = %v, want UNREAD", got)
 	}
 
 	fake.setFlags(inbox, uid, imapFlagSeen)
-	if got := bySubject(t, syncIMAP(t, a))["Flagged later"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Flagged later"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels after the \\Seen change = %v, want UNREAD removed", got)
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"unicode"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -94,12 +96,12 @@ func searchOperation() contracts.Operation[*account] {
 	}, searchMessages).WithText(searchText)
 }
 
-func searchMessages(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func searchMessages(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	request, err := parseSearch(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	found, err := mailbox.lookup(ctx, request)
+	found, err := box.lookup(ctx, request)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -107,7 +109,7 @@ func searchMessages(ctx context.Context, mailbox *account, call contracts.Operat
 }
 
 type lookupResult struct {
-	matched   []Message
+	matched   []mailbox.Message
 	places    placement
 	truncated bool
 }
@@ -311,14 +313,14 @@ func limitOf(call contracts.OperationCall) (int, error) {
 }
 
 type examined struct {
-	message Message
+	message mailbox.Message
 	matches bool
 	err     error
 }
 
-func (a *account) search(ctx context.Context, lib *library, request searchRequest, places placement) ([]Message, error) {
-	matched := make([]Message, 0, request.limit+1)
-	candidates := slices.DeleteFunc(lib.list(), func(entry Message) bool {
+func (a *account) search(ctx context.Context, lib *library, request searchRequest, places placement) ([]mailbox.Message, error) {
+	matched := make([]mailbox.Message, 0, request.limit+1)
+	candidates := slices.DeleteFunc(lib.list(), func(entry mailbox.Message) bool {
 		return !places.in(entry, request.folder) || !request.filters(entry)
 	})
 	readers := request.readers()
@@ -351,7 +353,7 @@ func (r *searchRequest) readers() []searchRequest {
 	return readers
 }
 
-func (a *account) examineAll(lib *library, readers []searchRequest, window []Message) []examined {
+func (a *account) examineAll(lib *library, readers []searchRequest, window []mailbox.Message) []examined {
 	outcomes := make([]examined, len(window))
 	var group sync.WaitGroup
 	for reader := range readers {
@@ -365,50 +367,50 @@ func (a *account) examineAll(lib *library, readers []searchRequest, window []Mes
 	return outcomes
 }
 
-func (a *account) examine(lib *library, request *searchRequest, entry Message) examined {
+func (a *account) examine(lib *library, request *searchRequest, entry mailbox.Message) examined {
 	message, err := lib.load(entry.ID)
-	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.excludesMessage(entry)) {
+	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.ExcludesMessage(entry)) {
 		return examined{}
 	}
 	if err != nil {
 		return examined{err: err}
 	}
-	if a.exclusions.excludesMessage(message) || !request.matches(message) {
+	if a.exclusions.ExcludesMessage(message) || !request.matches(message) {
 		return examined{}
 	}
 	return examined{message: message, matches: true}
 }
 
-func (r *searchRequest) matches(message Message) bool {
+func (r *searchRequest) matches(message mailbox.Message) bool {
 	return r.filters(message) && r.wordsIn(message)
 }
 
-func (r *searchRequest) filters(message Message) bool {
+func (r *searchRequest) filters(message mailbox.Message) bool {
 	return r.dated(message) && r.flagged(message) && r.correspondents(message)
 }
 
-func (r *searchRequest) dated(message Message) bool {
+func (r *searchRequest) dated(message mailbox.Message) bool {
 	if r.since.set && message.Date.Before(r.since.value) {
 		return false
 	}
 	return !r.until.set || message.Date.Before(r.until.value)
 }
 
-func (r *searchRequest) flagged(message Message) bool {
+func (r *searchRequest) flagged(message mailbox.Message) bool {
 	if r.unread.set && message.Unread != r.unread.value {
 		return false
 	}
 	return !r.attachment.set || (len(message.Attachments) > 0) == r.attachment.value
 }
 
-func (r *searchRequest) correspondents(message Message) bool {
+func (r *searchRequest) correspondents(message mailbox.Message) bool {
 	if r.from != "" && !strings.Contains(r.folds.text(message.From+" "+message.Sender), r.from) {
 		return false
 	}
 	return r.to == "" || strings.Contains(r.folds.text(message.To+" "+message.Cc+" "+message.Bcc), r.to)
 }
 
-func (r *searchRequest) wordsIn(message Message) bool {
+func (r *searchRequest) wordsIn(message mailbox.Message) bool {
 	if len(r.terms) == 0 {
 		return true
 	}
@@ -421,8 +423,8 @@ func (r *searchRequest) wordsIn(message Message) bool {
 	return true
 }
 
-func (r *searchRequest) corpusOf(message Message) string {
-	parts := append([]string{message.Subject}, message.addresses()...)
+func (r *searchRequest) corpusOf(message mailbox.Message) string {
+	parts := append([]string{message.Subject}, message.Addresses()...)
 	parts = append(parts, message.Body)
 	for _, attachment := range message.Attachments {
 		parts = append(parts, attachment.Name)
@@ -430,7 +432,7 @@ func (r *searchRequest) corpusOf(message Message) string {
 	return r.folds.text(strings.Join(parts, corpusSeparator))
 }
 
-func (r *searchRequest) excerpt(message Message) string {
+func (r *searchRequest) excerpt(message mailbox.Message) string {
 	for _, field := range []string{message.Body, message.Subject} {
 		if excerpt := r.folds.excerpt(field, r.terms); excerpt != "" {
 			return excerpt

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -100,7 +102,7 @@ func (a *account) visibleAliases() ([]Alias, error) {
 	}
 	kept := make([]Alias, 0, len(known))
 	for _, alias := range known {
-		if !a.exclusions.excludes(alias.Address) {
+		if !a.exclusions.Excludes(alias.Address) {
 			kept = append(kept, alias)
 		}
 	}
@@ -198,7 +200,7 @@ type senderPick struct {
 	found bool
 }
 
-func (a *account) replySender(message Message) (senderPick, error) {
+func (a *account) replySender(message mailbox.Message) (senderPick, error) {
 	for _, list := range []string{message.From, message.To, message.Cc, message.Bcc} {
 		received, parseErr := mail.ParseAddressList(list)
 		if parseErr != nil {
@@ -254,8 +256,8 @@ func senderAddress(from string) (string, bool) {
 	return address.Address, true
 }
 
-func aliasList(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := mailbox.visibleAliases()
+func aliasList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, err := box.visibleAliases()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

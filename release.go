@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func (s *gmailSync) release(ctx context.Context) error {
@@ -81,7 +83,7 @@ func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	if err != nil || decision != releaseNow {
 		return err
 	}
-	err = s.client.batchModify(ctx, modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{gmailInbox, gmailUnread}})
+	err = s.client.batchModify(ctx, modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{gmailInbox, mailbox.UnreadLabel}})
 	switch {
 	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
@@ -115,6 +117,6 @@ func (s *gmailSync) putReleased(identifier string) error {
 	if hasAnyLabel(message, gmailTrash, gmailSpam) {
 		return s.library.forgetSnoozes(identifier)
 	}
-	released := change{add: []string{gmailInbox, gmailUnread}}
-	return s.library.put(withLabels(message, released.apply(message.LabelIDs)))
+	released := change{add: []string{gmailInbox, mailbox.UnreadLabel}}
+	return s.library.put(mailbox.WithLabels(message, released.apply(message.LabelIDs)))
 }

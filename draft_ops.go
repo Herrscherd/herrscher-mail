@@ -11,6 +11,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type draftSummary struct {
@@ -49,11 +51,11 @@ func requireDraftsFolder(call contracts.OperationCall) error {
 	return nil
 }
 
-func draftWrite(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftWrite(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	draft, err := mailbox.writeDraft(call)
+	draft, err := box.writeDraft(call)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -69,7 +71,7 @@ func (a *account) writeDraft(call contracts.OperationCall) (Draft, error) {
 		}
 		identifier, given = fresh, false
 	}
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
 	if err := a.completeReturn(a.draftStore(), a.guards.of(a.root), identifier); err != nil {
@@ -184,7 +186,7 @@ func (a *account) ownAddress() (string, error) {
 	return a.provider.ownAddress(a)
 }
 
-func replyInReplyTo(message Message) string {
+func replyInReplyTo(message mailbox.Message) string {
 	inReplyTo := strings.TrimSpace(message.MessageID)
 	if !messageReference.MatchString(inReplyTo) {
 		return ""
@@ -192,7 +194,7 @@ func replyInReplyTo(message Message) string {
 	return inReplyTo
 }
 
-func replyReferences(message Message) string {
+func replyReferences(message mailbox.Message) string {
 	chain := identifiersIn(message.References)
 	if inReplyTo := replyInReplyTo(message); inReplyTo != "" {
 		chain = append(chain, inReplyTo)
@@ -239,7 +241,7 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 	return nil
 }
 
-func (a *account) answerSender(draft *Draft, message Message, call contracts.OperationCall) error {
+func (a *account) answerSender(draft *Draft, message mailbox.Message, call contracts.OperationCall) error {
 	if _, fromGiven := call.Value(paramFrom); fromGiven {
 		return nil
 	}
@@ -251,7 +253,7 @@ func (a *account) answerSender(draft *Draft, message Message, call contracts.Ope
 	return nil
 }
 
-func replyTarget(message Message, selves []string) string {
+func replyTarget(message mailbox.Message, selves []string) string {
 	target := replyRecipient(message)
 	if !slices.ContainsFunc(addressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
 		return target
@@ -311,7 +313,7 @@ func isAddressOf(address string, selves []string) bool {
 	return false
 }
 
-func replyRecipient(message Message) string {
+func replyRecipient(message mailbox.Message) string {
 	if message.ReplyTo != "" {
 		return message.ReplyTo
 	}
@@ -335,8 +337,8 @@ func joinAddresses(parts ...string) string {
 	return strings.Join(kept, ", ")
 }
 
-func drafts(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, unreadable, err := mailbox.visibleDrafts()
+func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, unreadable, err := box.visibleDrafts()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -385,16 +387,16 @@ func (a *account) visibleDrafts() ([]Draft, []string, error) {
 	return kept, unreadable, nil
 }
 
-func draftRead(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftRead(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	draft, err := mailbox.visibleDraft(mailbox.draftStore(), identifier)
+	draft, err := box.visibleDraft(box.draftStore(), identifier)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: draft}, nil
 }
 
-func attach(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func attach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -404,7 +406,7 @@ func attach(_ context.Context, mailbox *account, call contracts.OperationCall) (
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := mailbox.attachFile(identifier, name, source)
+	draft, err := box.attachFile(identifier, name, source)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -420,7 +422,7 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 	if err != nil {
 		return Draft{}, err
 	}
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return Draft{}, ErrNoDraft
 	}
 	store := a.draftStore()
@@ -471,13 +473,13 @@ func (a *account) placeAttachment(store *library, identifier, name, staged strin
 	return draft, nil
 }
 
-func detach(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func detach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := mailbox.detachFile(identifier, name)
+	draft, err := box.detachFile(identifier, name)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -510,12 +512,12 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 }
 
 func discard(open func(*account) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		if err := requireDraftsFolder(call); err != nil {
 			return contracts.OperationOutput{}, unsent(err)
 		}
 		identifier, _ := call.Value(paramID)
-		if err := mailbox.discardDraft(open(mailbox), identifier); err != nil {
+		if err := box.discardDraft(open(box), identifier); err != nil {
 			return contracts.OperationOutput{}, err
 		}
 		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
@@ -523,7 +525,7 @@ func discard(open func(*account) *library) func(context.Context, *account, contr
 }
 
 func (a *account) discardDraft(store *library, identifier string) error {
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoDraft)
 	}
 	if err := a.completeReturn(store, a.guards.of(a.root), identifier); err != nil {

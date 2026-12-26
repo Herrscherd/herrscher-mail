@@ -15,6 +15,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func syncedMailbox(t *testing.T, count int) (*fakeGmail, *contracts.Connector, contracts.ConnectorConfig, []string) {
@@ -41,9 +43,9 @@ func maxFetches(fetched []string) int {
 func TestAnUnreadableMinimalAnswerDoesNotStopTheOtherMessages(t *testing.T) {
 	fake, connector, config, ids := syncedMailbox(t, 4)
 	fake.poisoned[ids[0]] = "minimal"
-	fake.relabel(ids[0], []string{"INBOX", gmailStarred})
+	fake.relabel(ids[0], []string{"INBOX", mailbox.StarredLabel})
 	fake.vanish(ids[1])
-	fake.relabel(ids[2], []string{"INBOX", gmailStarred})
+	fake.relabel(ids[2], []string{"INBOX", mailbox.StarredLabel})
 	fake.expireCursors()
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
@@ -104,7 +106,7 @@ func TestAPersistentServerErrorOnOneMessageNeverBlocksTheOthers(t *testing.T) {
 		fake, connector, config, ids := syncedMailbox(t, 2)
 		fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 		fake.unavailable[ids[0]] = true
-		fake.relabel(ids[1], []string{"INBOX", gmailStarred})
+		fake.relabel(ids[1], []string{"INBOX", mailbox.StarredLabel})
 		fake.expireCursors()
 		if err := syncOnce(connector, config, fake); err == nil {
 			t.Fatalf("the pass completed although %s answered 500 during verification", ids[0])

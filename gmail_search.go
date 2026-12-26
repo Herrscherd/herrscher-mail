@@ -72,7 +72,7 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 		if err != nil {
 			return nil, err
 		}
-		if excluded.excludes(raw.addresses()...) {
+		if excluded.Excludes(raw.addresses()...) {
 			continue
 		}
 		found = append(found, raw.metadataResult())

@@ -6,6 +6,8 @@ import (
 	"os"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type provider interface {
@@ -13,7 +15,7 @@ type provider interface {
 	ownAddress(a *account) (string, error)
 	selfAddresses(a *account) ([]string, error)
 	writable() bool
-	liveCopies(lib *library) (func(Message) bool, error)
+	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 }
 
 type gmailProvider struct{}
@@ -52,8 +54,8 @@ func (gmailProvider) writable() bool {
 	return true
 }
 
-func (gmailProvider) liveCopies(*library) (func(Message) bool, error) {
-	return func(Message) bool { return true }, nil
+func (gmailProvider) liveCopies(*library) (func(mailbox.Message) bool, error) {
+	return func(mailbox.Message) bool { return true }, nil
 }
 
 type imapProvider struct {
@@ -76,7 +78,7 @@ func (p *imapProvider) writable() bool {
 	return false
 }
 
-func (p *imapProvider) liveCopies(lib *library) (func(Message) bool, error) {
+func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, error) {
 	state, err := lib.imapState()
 	if err != nil {
 		return nil, err
@@ -87,7 +89,7 @@ func (p *imapProvider) liveCopies(lib *library) (func(Message) bool, error) {
 			known[identity] = true
 		}
 	}
-	return func(message Message) bool { return known[message.ID] }, nil
+	return func(message mailbox.Message) bool { return known[message.ID] }, nil
 }
 
 func providerFor(config contracts.ConnectorConfig) (provider, error) {

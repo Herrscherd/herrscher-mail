@@ -19,6 +19,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -38,7 +40,7 @@ type fakeEvent struct {
 type fakeGmail struct {
 	mu            sync.Mutex
 	token         string
-	labels        []Label
+	labels        []mailbox.Label
 	order         []string
 	messages      map[string]rawMessage
 	events        []fakeEvent
@@ -485,7 +487,7 @@ func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
 	return ids
 }
 
-func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) Message {
+func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) mailbox.Message {
 	t.Helper()
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
@@ -566,7 +568,7 @@ func TestADeletionEventRemovesTheMessageLocally(t *testing.T) {
 
 func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 	fake := newFakeGmail()
-	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", gmailUnread}, syncWhen()))
+	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", mailbox.UnreadLabel}, syncWhen()))
 	ids := []string{"0a1"}
 	connector, config := mailboxConfig(t, fake)
 	if err := syncOnce(connector, config, fake); err != nil {
@@ -575,7 +577,7 @@ func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 	if !storedMessage(t, config, ids[0]).Unread {
 		t.Fatal("a message labelled UNREAD at first sync is not unread")
 	}
-	fake.relabel(ids[0], []string{"INBOX", gmailStarred})
+	fake.relabel(ids[0], []string{"INBOX", mailbox.StarredLabel})
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -681,7 +683,7 @@ func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *contracts.Connector
 		}
 	}
 	fake.remove(ids[0])
-	fake.relabel(ids[1], []string{"INBOX", gmailStarred})
+	fake.relabel(ids[1], []string{"INBOX", mailbox.StarredLabel})
 	for index := range 3 {
 		fake.add(gmailMessage(fmt.Sprintf("%x", 0x80+index), "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen().Add(time.Duration(index)*time.Minute)))
 	}

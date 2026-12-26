@@ -12,6 +12,8 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -57,13 +59,13 @@ type checkResult struct {
 }
 
 func check(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		identifier, _ := call.Value(paramID)
-		draft, err := mailbox.visibleDraft(mailbox.draftStore(), identifier)
+		draft, err := box.visibleDraft(box.draftStore(), identifier)
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}
-		own, err := mailbox.ownAddress()
+		own, err := box.ownAddress()
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}
@@ -140,14 +142,14 @@ func externalAlerts(draft Draft, own string) []alert {
 	if own == "" {
 		return []alert{{Code: alertOwnUnknown}}
 	}
-	ownDomain := domainOf(own)
+	ownDomain := mailbox.DomainOf(own)
 	senderDomain := ownDomain
 	if draft.From != "" {
-		senderDomain = domainOf(draft.From)
+		senderDomain = mailbox.DomainOf(draft.From)
 	}
 	var outside []string
 	for _, address := range recipients {
-		domain := domainOf(address)
+		domain := mailbox.DomainOf(address)
 		external := domain != ownDomain || domain != senderDomain
 		if external && !slices.ContainsFunc(outside, func(known string) bool { return strings.EqualFold(known, address) }) {
 			outside = append(outside, address)

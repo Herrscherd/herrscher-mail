@@ -8,6 +8,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func testView(t *testing.T, data, meta any) contracts.TextView {
@@ -88,11 +90,11 @@ func TestAMessageReadsItsHeadersThenItsBody(t *testing.T) {
 }
 
 func TestTheLabelListingNamesEachLabelOrSaysThereIsNone(t *testing.T) {
-	text, err := labelsText(testView(t, []Label{{ID: "INBOX", Name: "INBOX"}, {ID: "Label_1", Name: "Projets"}}, nil))
+	text, err := labelsText(testView(t, []mailbox.Label{{ID: "INBOX", Name: "INBOX"}, {ID: "Label_1", Name: "Projets"}}, nil))
 	if err != nil || text != "INBOX\nProjets" {
 		t.Fatalf("labels = %q, %v", text, err)
 	}
-	empty, err := labelsText(testView(t, []Label{}, nil))
+	empty, err := labelsText(testView(t, []mailbox.Label{}, nil))
 	if err != nil || empty != "mail.labels.empty map[Mailbox:work]" {
 		t.Fatalf("empty labels = %q, %v", empty, err)
 	}

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const benchmarkBodyWords = 1450
@@ -30,14 +32,14 @@ func populateBenchmarkStore(b *testing.B, lib *library, count int) {
 	b.Helper()
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index := range count {
-		message := Message{
+		message := mailbox.Message{
 			ID: fmt.Sprintf("m%05d", index), Subject: fmt.Sprintf("Sujet %d", index),
 			From: fmt.Sprintf("Client %d <client%d@shop.example>", index%400, index%400), To: "me@example.test",
 			Date: start.Add(time.Duration(index) * time.Minute), LabelIDs: []string{"INBOX"},
 			Unread: index%9 == 0, Body: benchmarkBody(index),
 		}
 		if index%25 == 0 {
-			message.Attachments = []Attachment{{Name: "contrat-signé.pdf", Type: "application/pdf"}}
+			message.Attachments = []mailbox.Attachment{{Name: "contrat-signé.pdf", Type: "application/pdf"}}
 		}
 		if err := lib.put(message); err != nil {
 			b.Fatal(err)
@@ -101,7 +103,7 @@ func BenchmarkFoldOfANonLatinBody(b *testing.B) {
 }
 
 func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
-	body := strings.Repeat("a", maxStoredBytes)
+	body := mailbox.Message{Body: strings.Repeat("a", 2<<20)}.Bounded().Body
 	terms := []string{strings.Repeat("a", maxQueryBytes-1) + "b"}
 	folds := newFoldTable()
 	for range b.N {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
@@ -39,7 +41,7 @@ func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
 			if slices.Contains(got, gmailTrash) != order.wantTrash {
 				t.Errorf("remote labels of n1 = %v, TRASH present should be %v", got, order.wantTrash)
 			}
-			if slices.Contains(got, gmailInbox) || !slices.Contains(got, gmailStarred) {
+			if slices.Contains(got, gmailInbox) || !slices.Contains(got, mailbox.StarredLabel) {
 				t.Errorf("remote labels of n1 = %v, want INBOX removed and the star of the second rule kept", got)
 			}
 		})
@@ -48,7 +50,7 @@ func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
 
 func TestRuleRefusesSystemLabelsAtCreation(t *testing.T) {
 	fake, instance, connector, config := ruleMailbox(t)
-	fake.labels = append(fake.labels, Label{ID: gmailSpam, Name: gmailSpam, Type: "system"}, Label{ID: gmailTrash, Name: gmailTrash, Type: "system"})
+	fake.labels = append(fake.labels, mailbox.Label{ID: gmailSpam, Name: gmailSpam, Type: "system"}, mailbox.Label{ID: gmailTrash, Name: gmailTrash, Type: "system"})
 	ruleSync(t, connector, config, fake)
 	conditions := map[string]string{paramQuery: "Colis"}
 	for _, action := range []string{"label:SPAM", "label:TRASH", "label:INBOX", "unlabel:INBOX"} {
@@ -59,7 +61,7 @@ func TestRuleRefusesSystemLabelsAtCreation(t *testing.T) {
 }
 
 func TestRuleSystemLabelIsNotAppliedEvenWhenStoredByHand(t *testing.T) {
-	labels := []Label{{ID: gmailSpam, Name: gmailSpam, Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
+	labels := []mailbox.Label{{ID: gmailSpam, Name: gmailSpam, Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
 	rule := storedRule{Name: "shop", Actions: []string{"label:SPAM", "unlabel:INBOX", "label:Projets"}}
 	edit := rule.edit(labels, true)
 	if !slices.Equal(edit.add, []string{"Label_1"}) || len(edit.remove) != 0 {
@@ -80,11 +82,11 @@ func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
 	}
 	ruleSync(t, connector, config, fake)
 	for _, id := range []string{"d1", "s1", "p1", "t1"} {
-		if got := fake.labelsOf(id); slices.Contains(got, gmailStarred) {
+		if got := fake.labelsOf(id); slices.Contains(got, mailbox.StarredLabel) {
 			t.Errorf("remote labels of %s = %v, a rule never acts on a message that did not arrive", id, got)
 		}
 	}
-	if got := fake.labelsOf("s2"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("s2"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of s2 = %v, a message sent to oneself arrived and the rule must apply", got)
 	}
 }
@@ -153,7 +155,7 @@ func TestRuleSetOnAnExistingRuleKeepsItsPlace(t *testing.T) {
 
 func TestExcludedMessageIsNeitherAppliedNorFoundByRuleTest(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
 	}
@@ -165,10 +167,10 @@ func TestExcludedMessageIsNeitherAppliedNorFoundByRuleTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("b1"); slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("b1"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of the excluded message = %v, a rule must not act on it", got)
 	}
-	if got := fake.labelsOf("n1"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the rule must apply to the kept message", got)
 	}
 	output, err := instance.Run(context.Background(), operationRuleTest, ruleCall(config, map[string]string{paramRuleName: "shop"}))
@@ -187,12 +189,12 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if !slices.Contains(fake.labelsOf("n1"), gmailStarred) {
+	if !slices.Contains(fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the rule did not star n1 on the first pass")
 	}
 	fake.mu.Lock()
 	remote := fake.messages["n1"]
-	remote.LabelIDs = slices.DeleteFunc(slices.Clone(remote.LabelIDs), func(labelID string) bool { return labelID == gmailStarred })
+	remote.LabelIDs = slices.DeleteFunc(slices.Clone(remote.LabelIDs), func(labelID string) bool { return labelID == mailbox.StarredLabel })
 	fake.messages["n1"] = remote
 	fake.mu.Unlock()
 	path := filepath.Join(config.Dir, config.Instance.String(), messagesDir, "n1.json")
@@ -207,7 +209,7 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 	if _, err = lib.get("n1"); err != nil {
 		t.Fatalf("the illegible copy of n1 was not fetched again: %v", err)
 	}
-	if got := fake.labelsOf("n1"); slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n1"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the rule was replayed on a message the operator changed", got)
 	}
 }
@@ -220,13 +222,13 @@ func TestRuleCarriedWhenTheStoredCopyIsIllegibleKeepsNoReplay(t *testing.T) {
 	if err = lib.saveRules([]storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(lib.root, messagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	refetched, err := carryRules(Message{ID: "n1", Subject: "Colis", Date: ruleFuture()}, lib)
+	refetched, err := carryRules(mailbox.Message{ID: "n1", Subject: "Colis", Date: ruleFuture()}, lib)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +246,10 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldDate := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err = lib.put(Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = lib.evict(1, nil); err != nil {
@@ -256,14 +258,14 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 	if _, err = lib.get("old"); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("old message after eviction = %v, want ErrNoMessage", err)
 	}
-	refetched, err := carryRules(Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}, lib)
+	refetched, err := carryRules(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}, lib)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !refetched.RulesClosed {
 		t.Error("an evicted message refetched is not closed: it must not replay")
 	}
-	fresh, err := carryRules(Message{ID: "later", Subject: "Colis", Date: ruleFuture()}, lib)
+	fresh, err := carryRules(mailbox.Message{ID: "later", Subject: "Colis", Date: ruleFuture()}, lib)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,10 +279,10 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(lib.root, messagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
@@ -299,7 +301,7 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 
 func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "Label_1", Name: "Projets", Type: "user"}}
+	fake.labels = []mailbox.Label{{ID: "Label_1", Name: "Projets", Type: "user"}}
 	fake.add(gmailMessage("n1", "Shop <a@shop.example>", "Colis", "x", []string{gmailInbox}, ruleFuture()))
 	fake.add(gmailMessage("n2", "Shop <a@shop.example>", "Colis", "x", []string{gmailInbox}, ruleFuture()))
 	server := httptest.NewServer(refuseFirstBatch(fake))
@@ -309,24 +311,24 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"n1", "n2"} {
-		if err = lib.put(Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+		if err = lib.put(mailbox.Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
-	sync, err := newGmailSync(lib, nil, client, guard, time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	verdicts := []ruleVerdict{
-		{message: Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}},
-		{message: Message{ID: "n2", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{gmailStarred}}},
+		{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}},
+		{message: mailbox.Message{ID: "n2", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}},
 	}
 	if err = sync.commitRules(context.Background(), verdicts, guard.now()); err == nil {
 		t.Error("the refused batch went unreported")
 	}
-	if got := fake.labelsOf("n2"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n2"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n2 = %v, the batch after a refused one must still apply", got)
 	}
 	message, err := lib.get("n2")
@@ -388,7 +390,7 @@ func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
 
 func TestRuleAppliesDuringAnImportInProgress(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
+	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
@@ -404,7 +406,7 @@ func TestRuleAppliesDuringAnImportInProgress(t *testing.T) {
 		before := storedIDs(t, config)
 		passLoggingFailure(t, connector, config, fake)
 		for _, id := range before {
-			if got := fake.labelsOf(id); !slices.Contains(got, gmailStarred) {
+			if got := fake.labelsOf(id); !slices.Contains(got, mailbox.StarredLabel) {
 				t.Fatalf("message %s stored before the pass has labels %v: the rule did not run during the import", id, got)
 			}
 		}
@@ -420,12 +422,12 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
-	sync, err := newGmailSync(lib, nil, client, guard, time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +435,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{gmailStarred}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}}
 	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
@@ -444,10 +446,10 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if !slices.Contains(message.RulesMatched, "shop") {
 		t.Errorf("operator-changed n1 matched %v, want shop kept for the group", message.RulesMatched)
 	}
-	if slices.Contains(fake.labelsOf("n1"), gmailStarred) {
+	if slices.Contains(fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Error("operator-changed n1 was starred remotely")
 	}
-	if slices.Contains(message.LabelIDs, gmailStarred) {
+	if slices.Contains(message.LabelIDs, mailbox.StarredLabel) {
 		t.Error("operator-changed n1 was starred locally")
 	}
 }

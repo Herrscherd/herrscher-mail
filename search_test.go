@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func searchInstance(t *testing.T, fake *fakeGmail, excluded string) (*contracts.ConnectorInstance, contracts.ConnectorConfig) {
@@ -43,7 +45,7 @@ func searchInstance(t *testing.T, fake *fakeGmail, excluded string) (*contracts.
 func localSearchMailbox(t *testing.T, excluded string) (*contracts.ConnectorInstance, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "TRASH", Name: "TRASH", Type: "system"},
@@ -250,7 +252,7 @@ func TestSearchNeverCountsAnExcludedMessage(t *testing.T) {
 
 func TestSearchHidesAMessageWhoseExcludedRecipientIsBeyondTheHeaderCut(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
+	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	message := gmailMessage("r1", "Dana <dana@work.example>", "Rapport trimestriel", "Chiffres attendus", []string{"INBOX"}, syncWhen())
 	var recipients []string
 	for index := range 60 {
@@ -270,7 +272,7 @@ func TestSearchHidesAMessageWhoseExcludedRecipientIsBeyondTheHeaderCut(t *testin
 
 func TestSearchAppliesAnExclusionAddedAfterStorage(t *testing.T) {
 	fake := newFakeGmail()
-	fake.labels = []Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
+	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	fake.add(gmailMessage("p1", "Dana <dana@secret.example>", "Rapport annuel", "Chiffres", []string{"INBOX"}, syncWhen()))
 	connector, config := mailboxConfigExcluding(t, fake, "")
 	first, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
@@ -342,7 +344,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	}
 	const stored = 3 * searchWindow
 	for index := range stored {
-		message := Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}
+		message := mailbox.Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}
 		if err = lib.put(message); err != nil {
 			t.Fatal(err)
 		}
@@ -350,9 +352,9 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	for index := searchWindow; index < stored; index++ {
 		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
-	mailbox := account{root: root}
+	box := account{root: root}
 	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
-	matched, err := mailbox.search(context.Background(), lib, request, placement{})
+	matched, err := box.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("a search filled by its first window read further: %v", err)
 	}
@@ -360,7 +362,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		t.Fatalf("matched %d messages, want the four newest", len(matched))
 	}
 	request.terms = []string{"absent"}
-	if _, err = mailbox.search(context.Background(), lib, request, placement{}); err == nil {
+	if _, err = box.search(context.Background(), lib, request, placement{}); err == nil {
 		t.Fatal("a search reading every message met no unreadable file, the test proves nothing")
 	}
 }
@@ -373,14 +375,14 @@ func makeMessageUnreadable(t *testing.T, root, identifier string) {
 	}
 }
 
-func storeMessages(t *testing.T, messages ...Message) *library {
+func storeMessages(t *testing.T, messages ...mailbox.Message) *library {
 	t.Helper()
 	lib, err := openLibrary(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for index := range messages {
-		if err = lib.put(messages[index].bounded()); err != nil {
+		if err = lib.put(messages[index].Bounded()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -388,13 +390,14 @@ func storeMessages(t *testing.T, messages ...Message) *library {
 }
 
 func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
-	lib := storeMessages(t,
-		Message{ID: "secret", From: "Dana <dana@secret.example>", Subject: "Budget", Date: syncWhen()},
-		Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
+	lib := storeMessages(
+		t,
+		mailbox.Message{ID: "secret", From: "Dana <dana@secret.example>", Subject: "Budget", Date: syncWhen()},
+		mailbox.Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
 	)
 	makeMessageUnreadable(t, lib.root, "secret")
 	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
-	excluding := account{root: lib.root, exclusions: exclusions{"secret.example"}}
+	excluding := account{root: lib.root, exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("an excluded message failed the search: %v", err)
@@ -410,13 +413,13 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 
 func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 	const stored, firstSyllable, syllables = 2 * searchWindow, 0xAC00, 40
-	messages := make([]Message, 0, stored)
+	messages := make([]mailbox.Message, 0, stored)
 	for index := range stored {
 		body := make([]rune, 0, syllables)
 		for offset := range syllables {
 			body = append(body, rune(firstSyllable+index*syllables+offset))
 		}
-		messages = append(messages, Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
+		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
 	}
 	lib := storeMessages(t, messages...)
 	folds := newFoldTable()
@@ -432,9 +435,9 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 
 func TestMessagesOfTheSameDateKeepOneOrder(t *testing.T) {
 	const stored = 50
-	messages := make([]Message, 0, stored)
+	messages := make([]mailbox.Message, 0, stored)
 	for index := range stored {
-		messages = append(messages, Message{ID: fmt.Sprintf("d%02d", index), Date: syncWhen()})
+		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("d%02d", index), Date: syncWhen()})
 	}
 	listed := storeMessages(t, messages...).list()
 	for index := range listed {

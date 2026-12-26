@@ -17,6 +17,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -280,9 +281,9 @@ func TestTheDraftsListingIsCappedAndSaysSo(t *testing.T) {
 func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	store := draftStore(instanceRoot(config))
-	costly := strings.Repeat("<", maxFieldBytes)
+	costly := strings.Repeat("<", mailbox.MaxFieldBytes)
 	const address = " <alice@partner.test>"
-	recipient := `"` + costly[:maxFieldBytes-len(address)-2] + `"` + address
+	recipient := `"` + costly[:mailbox.MaxFieldBytes-len(address)-2] + `"` + address
 	for index := range ListMessages {
 		draft := Draft{ID: fmt.Sprintf("d%03d", index), To: recipient, Cc: recipient, Bcc: recipient, Subject: costly}
 		if err := draft.validate(); err != nil {
@@ -381,10 +382,10 @@ func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	}
 	for field, draft := range drafts {
 		t.Run(field, func(t *testing.T) {
-			if !draft.excludedBy(exclusions{"partner.test"}) {
+			if !draft.excludedBy(mustExclude(t, "partner.test")) {
 				t.Errorf("a draft with an excluded domain in %s only is not excluded", field)
 			}
-			if draft.excludedBy(exclusions{"other.test"}) {
+			if draft.excludedBy(mustExclude(t, "other.test")) {
 				t.Error("a draft is excluded by an unrelated domain")
 			}
 		})
@@ -400,8 +401,8 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mailbox := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
-	listed, _, err := mailbox.visibleDrafts()
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
+	listed, _, err := box.visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +448,8 @@ func TestAReplyFillsTheRecipientsSubjectAndThread(t *testing.T) {
 func TestAReplyKeepsOnlyValidReferenceIdentifiers(t *testing.T) {
 	fake := newFakeGmail()
 	message := gmailMessage("m2", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen())
-	message.Payload.Headers = append(message.Payload.Headers,
+	message.Payload.Headers = append(
+		message.Payload.Headers,
 		header{Name: mimetext.HeaderMessageID, Value: "bad id"},
 		header{Name: mimetext.HeaderReferences, Value: "<a@x><b@x> broken <d\x07@x> <c@x"},
 	)
@@ -507,7 +509,7 @@ func TestACutRecipientListIsNeverCopiedPartially(t *testing.T) {
 
 func TestAFieldTooLargeNamesItsField(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
-	_, err := writeDraft(t, instance, config, map[string]string{paramRecipients: strings.Repeat("a", maxFieldBytes+1)})
+	_, err := writeDraft(t, instance, config, map[string]string{paramRecipients: strings.Repeat("a", mailbox.MaxFieldBytes+1)})
 	var field fieldError
 	if !errors.As(err, &field) {
 		t.Fatalf("write = %v, want a field error", err)
@@ -565,7 +567,7 @@ func TestHeaderBreaksAndBadAddressesAreRefusedAsUnsent(t *testing.T) {
 		{"line break in recipients", map[string]string{paramRecipients: "alice@partner.test\r\nBcc: x@evil.test"}, ErrHeaderBreak},
 		{"line break in subject", map[string]string{paramSubject: "a\nBcc: x@evil.test"}, ErrHeaderBreak},
 		{"invalid address", map[string]string{paramRecipients: "not an address"}, ErrBadAddress},
-		{"subject too large", map[string]string{paramSubject: strings.Repeat("s", maxFieldBytes+1)}, ErrFieldTooLarge},
+		{"subject too large", map[string]string{paramSubject: strings.Repeat("s", mailbox.MaxFieldBytes+1)}, ErrFieldTooLarge},
 		{"body too large", map[string]string{paramBody: strings.Repeat("b", maxDraftBody+1)}, ErrBodyTooLarge},
 	}
 	for _, tc := range cases {
@@ -640,9 +642,9 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	failing := func(*library, Draft) error { return errors.New("disk full") }
-	if _, err := mailbox.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
+	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
 	}
 	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id})
@@ -776,8 +778,8 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 		}
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
-	_, err := discard(stuck)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	_, err := discard(stuck)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the draft file could not be removed")
 	}
@@ -801,8 +803,8 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		store.removeTree = func(string) error { return errors.New("attachments are locked") }
 		return store
 	}
-	mailbox := &account{root: root, guards: newGuardTable(0), files: osFiles()}
-	_, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	_, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
 	}
@@ -813,7 +815,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
 	}
 	for _, identifier := range []string{"absent", "../absent"} {
-		if _, err := discard(locked)(t.Context(), mailbox, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
+		if _, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
 			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
 		}
 	}

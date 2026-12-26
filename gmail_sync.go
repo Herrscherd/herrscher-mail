@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -48,7 +50,7 @@ type historyEvent struct {
 
 type gmailSync struct {
 	library    *library
-	exclusions exclusions
+	exclusions mailbox.Exclusions
 	client     gmailClient
 	state      syncState
 	guard      *mailboxGuard
@@ -57,7 +59,7 @@ type gmailSync struct {
 	clock      func() time.Time
 }
 
-func newGmailSync(lib *library, excluded exclusions, client gmailClient, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
+func newGmailSync(lib *library, excluded mailbox.Exclusions, client gmailClient, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
 	var state syncState
 	_, err := lib.readJSON(syncFile, &state)
 	if errors.Is(err, errCorrupt) {
@@ -302,7 +304,7 @@ func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []st
 		if err != nil {
 			return err
 		}
-		return s.library.put(withLabels(message, labelIDs))
+		return s.library.put(mailbox.WithLabels(message, labelIDs))
 	})
 }
 
@@ -419,7 +421,7 @@ func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 }
 
 func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
 	err := s.fetchMessage(ctx, identifier)
@@ -452,7 +454,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	if err != nil {
 		return err
 	}
-	if s.exclusions.excludes(metadata.addresses()...) {
+	if s.exclusions.Excludes(metadata.addresses()...) {
 		return discard()
 	}
 	message, err := s.fullMessage(ctx, metadata)
@@ -462,7 +464,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	if err != nil {
 		return err
 	}
-	if s.exclusions.excludesMessage(message) {
+	if s.exclusions.ExcludesMessage(message) {
 		return discard()
 	}
 	return s.settleRemote(identifier, observed, func() error {
@@ -474,7 +476,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	})
 }
 
-func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Message, error) {
+func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (mailbox.Message, error) {
 	full, err := s.client.full(ctx, metadata.ID)
 	if isUnreadableAnswer(err) {
 		message := newMessage(metadata)
@@ -482,7 +484,7 @@ func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (Messa
 		return message, nil
 	}
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	return newMessage(full), nil
 }

@@ -10,6 +10,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -25,7 +26,7 @@ func encodedWordB(text string) string {
 func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
@@ -88,7 +89,7 @@ func TestARuleReadsTheDecodedDisplayName(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("e1"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("e1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Fatalf("remote labels of e1 = %v, want STARRED from the decoded name", got)
 	}
 }

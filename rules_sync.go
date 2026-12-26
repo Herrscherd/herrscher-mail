@@ -8,12 +8,14 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const horizonFile = "rules_horizon.json"
 
 type ruleVerdict struct {
-	message Message
+	message mailbox.Message
 	seen    []string
 	matched []string
 	edit    change
@@ -44,7 +46,7 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 	return errors.Join(planErr, s.guard.writeRemote(ctx, func() error { return s.commitRules(ctx, verdicts, observed) }))
 }
 
-func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdict, error) {
+func (s *gmailSync) planRules(stored []storedRule, labels []mailbox.Label) ([]ruleVerdict, error) {
 	var verdicts []ruleVerdict
 	var failures []error
 	entries := s.library.list()
@@ -59,7 +61,7 @@ func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdic
 			failures = append(failures, err)
 			continue
 		}
-		if s.exclusions.excludesMessage(message) {
+		if s.exclusions.ExcludesMessage(message) {
 			continue
 		}
 		verdict, err := evaluateRules(message, pending, labels)
@@ -72,7 +74,7 @@ func (s *gmailSync) planRules(stored []storedRule, labels []Label) ([]ruleVerdic
 	return verdicts, errors.Join(failures...)
 }
 
-func unseenRules(stored []storedRule, entry Message) []storedRule {
+func unseenRules(stored []storedRule, entry mailbox.Message) []storedRule {
 	if entry.RulesClosed || !arrived(entry) {
 		return nil
 	}
@@ -85,7 +87,7 @@ func unseenRules(stored []storedRule, entry Message) []storedRule {
 	return pending
 }
 
-func arrived(entry Message) bool {
+func arrived(entry mailbox.Message) bool {
 	for _, labelID := range entry.LabelIDs {
 		switch labelID {
 		case gmailDraft, gmailSpam, gmailTrash:
@@ -95,7 +97,7 @@ func arrived(entry Message) bool {
 	return !slices.Contains(entry.LabelIDs, gmailSent) || slices.Contains(entry.LabelIDs, gmailInbox)
 }
 
-func evaluateRules(message Message, pending []storedRule, labels []Label) (ruleVerdict, error) {
+func evaluateRules(message mailbox.Message, pending []storedRule, labels []mailbox.Label) (ruleVerdict, error) {
 	verdict := ruleVerdict{message: message}
 	var claimed []string
 	claimedDestination := ""
@@ -247,7 +249,7 @@ func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
 	})
 }
 
-func unmarkVerdict(message Message, verdict ruleVerdict) Message {
+func unmarkVerdict(message mailbox.Message, verdict ruleVerdict) mailbox.Message {
 	for _, name := range verdict.seen {
 		message.RulesSeen = withoutName(message.RulesSeen, name)
 	}
@@ -273,7 +275,7 @@ func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
 			failures = append(failures, err)
 			continue
 		}
-		message = withLabels(message, edit.apply(message.LabelIDs))
+		message = mailbox.WithLabels(message, edit.apply(message.LabelIDs))
 		if putErr := s.library.put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue
@@ -309,7 +311,7 @@ func withoutName(names []string, name string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(other string) bool { return other == name })
 }
 
-func carryRules(message Message, lib *library) (Message, error) {
+func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) {
 	previous, err := lib.get(message.ID)
 	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
 		message.RulesClosed = true
@@ -320,7 +322,7 @@ func carryRules(message Message, lib *library) (Message, error) {
 		return message, nil
 	}
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	message.RulesSeen = previous.RulesSeen
 	message.RulesMatched = previous.RulesMatched
@@ -328,7 +330,7 @@ func carryRules(message Message, lib *library) (Message, error) {
 	return message, nil
 }
 
-func behindHorizon(message Message, lib *library) bool {
+func behindHorizon(message mailbox.Message, lib *library) bool {
 	horizon, err := lib.horizon()
 	if err != nil {
 		return true

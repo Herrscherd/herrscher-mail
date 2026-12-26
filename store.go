@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -23,7 +25,7 @@ var errCorrupt = errors.New("a stored file is not readable JSON")
 
 type library struct {
 	root          string
-	entries       map[string]Message
+	entries       map[string]mailbox.Message
 	broken        map[string]bool
 	removeTree    func(string) error
 	syncDirectory func(string) error
@@ -40,7 +42,7 @@ func osFiles() fileOps {
 }
 
 func newLibrary(root string, files fileOps) *library {
-	return &library{root: root, entries: make(map[string]Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir, files: files}
+	return &library{root: root, entries: make(map[string]mailbox.Message), broken: make(map[string]bool), removeTree: os.RemoveAll, syncDirectory: syncDir, files: files}
 }
 
 func openLibrary(root string) (*library, error) {
@@ -85,9 +87,9 @@ func (l *library) prepare() error {
 }
 
 type indexedEntry struct {
-	Message  Message `json:"message"`
-	Size     int64   `json:"size"`
-	Modified int64   `json:"modified"`
+	Message  mailbox.Message `json:"message"`
+	Size     int64           `json:"size"`
+	Modified int64           `json:"modified"`
 }
 
 func (l *library) indexMatches(indexed []indexedEntry, names []string) bool {
@@ -142,7 +144,7 @@ func (l *library) rebuild(names []string) error {
 		case err != nil:
 			return err
 		default:
-			l.entries[identifier] = message.indexed()
+			l.entries[identifier] = message.Indexed()
 		}
 	}
 	return nil
@@ -159,7 +161,7 @@ func (l *library) storedIDs() ([]string, error) {
 	var names []string
 	for _, entry := range entries {
 		identifier, isMessage := stripJSON(entry.Name())
-		if isMessage && validMessageID(identifier) {
+		if isMessage && mailbox.ValidMessageID(identifier) {
 			names = append(names, identifier)
 		}
 	}
@@ -199,17 +201,17 @@ func (l *library) brokenIDs() []string {
 	})
 }
 
-func (l *library) get(identifier string) (Message, error) {
+func (l *library) get(identifier string) (mailbox.Message, error) {
 	message, err := l.load(identifier)
 	if errors.Is(err, errCorrupt) {
-		return Message{}, &unreadableStoredMessageError{id: identifier}
+		return mailbox.Message{}, &unreadableStoredMessageError{id: identifier}
 	}
 	return message, err
 }
 
-func (l *library) load(identifier string) (Message, error) {
-	var message Message
-	if !validMessageID(identifier) {
+func (l *library) load(identifier string) (mailbox.Message, error) {
+	var message mailbox.Message
+	if !mailbox.ValidMessageID(identifier) {
 		return message, ErrNoMessage
 	}
 	found, err := l.readJSON(filepath.Join(messagesDir, identifier+".json"), &message)
@@ -222,8 +224,8 @@ func (l *library) load(identifier string) (Message, error) {
 	return message, nil
 }
 
-func (l *library) put(message Message) error {
-	if !validMessageID(message.ID) {
+func (l *library) put(message mailbox.Message) error {
+	if !mailbox.ValidMessageID(message.ID) {
 		return ErrNoMessage
 	}
 	if err := os.MkdirAll(filepath.Join(l.root, messagesDir), storeDirMode); err != nil {
@@ -232,7 +234,7 @@ func (l *library) put(message Message) error {
 	if err := l.writeJSON(filepath.Join(messagesDir, message.ID+".json"), message); err != nil {
 		return err
 	}
-	l.entries[message.ID] = message.indexed()
+	l.entries[message.ID] = message.Indexed()
 	delete(l.broken, message.ID)
 	if slices.Contains(message.LabelIDs, gmailInbox) {
 		return l.forgetWaiting(message.ID)
@@ -248,7 +250,7 @@ func (l *library) remove(identifier string) error {
 }
 
 func (l *library) discard(identifier string) error {
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
 	if err := l.removeFile(filepath.Join(messagesDir, identifier+".json")); err != nil {
@@ -275,16 +277,16 @@ func (l *library) removeFile(name string) error {
 	return nil
 }
 
-func (l *library) list() []Message {
-	messages := make([]Message, 0, len(l.entries))
+func (l *library) list() []mailbox.Message {
+	messages := make([]mailbox.Message, 0, len(l.entries))
 	for identifier := range l.entries {
 		messages = append(messages, l.entries[identifier])
 	}
-	newestFirst(messages)
+	mailbox.NewestFirst(messages)
 	return messages
 }
 
-func (l *library) dropWhere(drop func(Message) bool) error {
+func (l *library) dropWhere(drop func(mailbox.Message) bool) error {
 	messages := l.list()
 	for index := range messages {
 		if drop(messages[index]) {
@@ -311,10 +313,10 @@ func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	return errors.Join(failures...)
 }
 
-func (l *library) victims(limit int, waiting map[string]time.Time) []Message {
+func (l *library) victims(limit int, waiting map[string]time.Time) []mailbox.Message {
 	oldest := l.list()
 	slices.Reverse(oldest)
-	var victims []Message
+	var victims []mailbox.Message
 	for index := range oldest {
 		if len(l.entries)-len(victims) <= limit {
 			break
@@ -327,7 +329,7 @@ func (l *library) victims(limit int, waiting map[string]time.Time) []Message {
 	return victims
 }
 
-func latestDate(messages []Message) time.Time {
+func latestDate(messages []mailbox.Message) time.Time {
 	var latest time.Time
 	for index := range messages {
 		if messages[index].Date.After(latest) {
@@ -355,8 +357,8 @@ func (l *library) flush() error {
 	return l.writeJSON(indexFile, indexed)
 }
 
-func (l *library) labels() ([]Label, error) {
-	var labels []Label
+func (l *library) labels() ([]mailbox.Label, error) {
+	var labels []mailbox.Label
 	_, err := l.readJSON(labelsFile, &labels)
 	if errors.Is(err, errCorrupt) {
 		return nil, nil

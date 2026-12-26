@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestAHugeSubjectAndHeadersAreBoundedBeforeStorage(t *testing.T) {
@@ -18,11 +20,11 @@ func TestAHugeSubjectAndHeadersAreBoundedBeforeStorage(t *testing.T) {
 		}},
 	}
 	message := newMessage(raw)
-	if len(message.Subject) > maxFieldBytes || len(message.From) > maxFieldBytes {
-		t.Fatalf("subject %d and from %d bytes, want at most %d", len(message.Subject), len(message.From), maxFieldBytes)
+	if len(message.Subject) > mailbox.MaxFieldBytes || len(message.From) > mailbox.MaxFieldBytes {
+		t.Fatalf("subject %d and from %d bytes, want at most %d", len(message.Subject), len(message.From), mailbox.MaxFieldBytes)
 	}
-	if len(message.Snippet) > maxSnippetBytes {
-		t.Fatalf("snippet %d bytes, want at most %d", len(message.Snippet), maxSnippetBytes)
+	if want := mailbox.Snippet(huge); message.Snippet != want {
+		t.Fatalf("snippet %d bytes, want it cut to %d", len(message.Snippet), len(want))
 	}
 	if !message.Truncated {
 		t.Fatal("a cut message is not marked truncated")
@@ -53,30 +55,11 @@ func TestAnExclusionAddedLaterMatchesARecipientBeyondTheStoredHeader(t *testing.
 		if strings.Contains(stored.To+stored.Cc, "bank.example") {
 			t.Fatalf("%s: the header is not cut, the test proves nothing", name)
 		}
-		if !(exclusions{"bank.example"}).excludesMessage(stored) {
+		if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
 			t.Errorf("%s: a recipient beyond the cut does not exclude the stored message", name)
 		}
-		if (exclusions{"other.example"}).excludesMessage(stored) {
+		if mustExclude(t, "other.example").ExcludesMessage(stored) {
 			t.Errorf("%s: a message with a complete record is excluded by an unrelated domain", name)
-		}
-	}
-}
-
-func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testing.T) {
-	cases := map[string]string{
-		"too many domains":  recipientsEndingWith(maxDomains, "x@zz.example"),
-		"a domain too long": "x@" + strings.Repeat("a.", maxDomainBytes) + "example",
-	}
-	for name, recipients := range cases {
-		stored := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "To", Value: recipients}}}})
-		if len(stored.Domains) > maxDomains {
-			t.Errorf("%s: %d domains stored, want at most %d", name, len(stored.Domains), maxDomains)
-		}
-		if !(exclusions{"bank.example"}).excludesMessage(stored) {
-			t.Errorf("%s: an incomplete record is not excluded", name)
-		}
-		if (exclusions{}).excludesMessage(stored) {
-			t.Errorf("%s: a message is excluded although no domain is", name)
 		}
 	}
 }
@@ -88,8 +71,8 @@ func TestCutReferencesKeepTheFirstAndTheLastWholeIdentifiers(t *testing.T) {
 	}
 	message := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "References", Value: strings.Join(identifiers, " ")}}}})
 	kept := strings.Fields(message.References)
-	if len(message.References) > maxFieldBytes || len(kept) < 3 {
-		t.Fatalf("references = %d bytes and %d identifiers, want several within %d bytes", len(message.References), len(kept), maxFieldBytes)
+	if len(message.References) > mailbox.MaxFieldBytes || len(kept) < 3 {
+		t.Fatalf("references = %d bytes and %d identifiers, want several within %d bytes", len(message.References), len(kept), mailbox.MaxFieldBytes)
 	}
 	if kept[0] != identifiers[0] {
 		t.Errorf("first reference = %q, want the root of the thread %q", kept[0], identifiers[0])

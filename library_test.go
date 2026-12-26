@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
@@ -14,14 +16,14 @@ func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"../labels", "a/b", "", "a.b", "..", "x y"} {
-		if err := lib.put(Message{ID: id}); !errors.Is(err, ErrNoMessage) {
+		if err := lib.put(mailbox.Message{ID: id}); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("put(%q) = %v, want ErrNoMessage", id, err)
 		}
 		if _, err := lib.get(id); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("get(%q) = %v, want ErrNoMessage", id, err)
 		}
 	}
-	if err := lib.put(Message{ID: "abc-DEF_9"}); err != nil {
+	if err := lib.put(mailbox.Message{ID: "abc-DEF_9"}); err != nil {
 		t.Fatalf("a non hexadecimal Gmail-style identifier is refused: %v", err)
 	}
 }
@@ -33,7 +35,7 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index, id := range []string{"1", "2", "3", "4"} {
-		message := Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour), Starred: id == "1"}
+		message := mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour), Starred: id == "1"}
 		if err := lib.put(message); err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +75,7 @@ func putTwoStoredMessages(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"a1", "b2"} {
-		if err := lib.put(Message{ID: id, Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+		if err := lib.put(mailbox.Message{ID: id, Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
 	}

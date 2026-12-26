@@ -11,6 +11,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -143,33 +145,33 @@ func buildFactory(client *http.Client, api string, backoff time.Duration, guards
 	}
 }
 
-func checkGroup(mailbox *account, group string, grouped bool) error {
+func checkGroup(box *account, group string, grouped bool) error {
 	if !grouped {
 		return nil
 	}
-	_, err := ruleNamed(mailbox, group)
+	_, err := ruleNamed(box, group)
 	return err
 }
 
-func list(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func list(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	folder, given := call.Value(paramFolder)
 	if !given {
 		folder = defaultFolder
 	}
-	layout, err := mailbox.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	messages, err := mailbox.visible()
+	messages, err := box.visible()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	wanted, filtered := call.Value(paramLabel)
 	group, grouped := call.Value(paramGroup)
-	if groupErr := checkGroup(mailbox, group, grouped); groupErr != nil {
+	if groupErr := checkGroup(box, group, grouped); groupErr != nil {
 		return contracts.OperationOutput{}, groupErr
 	}
 	summaries := make([]summary, 0, len(messages))
@@ -177,7 +179,7 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 		if !layout.in(messages[index], folder) {
 			continue
 		}
-		if filtered && !messages[index].hasLabel(layout.names, wanted) {
+		if filtered && !messages[index].HasLabel(layout.names, wanted) {
 			continue
 		}
 		if grouped && !slices.Contains(messages[index].RulesMatched, group) {
@@ -192,26 +194,26 @@ func list(_ context.Context, mailbox *account, call contracts.OperationCall) (co
 	return contracts.OperationOutput{Data: summaries, Meta: listing{Truncated: truncated}}, nil
 }
 
-func read(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func read(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	id, _ := call.Value(paramID)
-	message, err := mailbox.message(id)
+	message, err := box.message(id)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := mailbox.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: full(message, layout)}, nil
 }
 
-func labels(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := mailbox.labelList()
+func labels(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, err := box.labelList()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if found == nil {
-		found = []Label{}
+		found = []mailbox.Label{}
 	}
 	return contracts.OperationOutput{Data: found}, nil
 }
@@ -233,10 +235,10 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 
 func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		mailbox, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
+		box, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
 		if err != nil {
 			return err
 		}
-		return mailbox.sync(ctx)
+		return box.sync(ctx)
 	}
 }

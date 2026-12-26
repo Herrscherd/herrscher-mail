@@ -9,12 +9,14 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig) {
 	t.Helper()
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
@@ -36,7 +38,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "0e5", From: "x@bank.example"}.bounded()); err != nil {
+	if err = lib.put(mailbox.Message{ID: "0e5", From: "x@bank.example"}.Bounded()); err != nil {
 		t.Fatal(err)
 	}
 	_, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{

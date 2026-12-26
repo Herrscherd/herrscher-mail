@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const snoozesFile = "snoozes.json"
@@ -123,7 +125,7 @@ func (l *library) releaseDecisionFor(identifier string, now time.Time) (releaseD
 	return releaseNow, nil
 }
 
-func hasAnyLabel(message Message, labelIDs ...string) bool {
+func hasAnyLabel(message mailbox.Message, labelIDs ...string) bool {
 	for _, labelID := range labelIDs {
 		if slices.Contains(message.LabelIDs, labelID) {
 			return true
