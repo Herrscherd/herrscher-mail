@@ -243,3 +243,33 @@ func TestAnAmbiguousSnoozeConfirmsADateDroppedMeanwhile(t *testing.T) {
 		t.Error("the date dropped during the write was not confirmed although Gmail may have applied the snooze")
 	}
 }
+
+func TestADueSnoozeComesBackOnlyOnce(t *testing.T) {
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = lib.Put(mailbox.Message{ID: "0a1", Subject: "Colis", Date: syncWhen()}); err != nil {
+		t.Fatal(err)
+	}
+	if err = lib.SaveSnoozes(mailbox.Snoozes{"0a1": syncWhen().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	writer := &recordingLabelWriter{}
+	snoozes := &snoozePass{library: lib, guard: newGuardTable(0).of(lib.Root()), clock: syncWhen, writer: writer}
+	for range 2 {
+		if err = snoozes.release(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if writer.calls != 1 {
+		t.Errorf("two passes wrote the return of a due message %d times, want once", writer.calls)
+	}
+	message, err := lib.Get("0a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !message.HasID(mailbox.InboxLabel) || !message.HasID(mailbox.UnreadLabel) {
+		t.Errorf("stored labels = %v, want INBOX and UNREAD", message.LabelIDs)
+	}
+}
