@@ -43,7 +43,6 @@ type Section struct {
 
 // Fetch is the answer of the server about one message.
 type Fetch struct {
-	seq    uint32
 	fields map[string]value
 }
 
@@ -166,11 +165,10 @@ func (c *Client) fetches(command string) ([]Fetch, error) {
 		if len(line) < 4 || !strings.EqualFold(line[2].text, "FETCH") || !line[3].isList {
 			continue
 		}
-		seq, err := parseUint32(line[1].text)
-		if err != nil {
+		if _, err := parseUint32(line[1].text); err != nil {
 			return nil, ErrMalformed
 		}
-		records = append(records, Fetch{seq: seq, fields: fieldsOf(line[3].list)})
+		records = append(records, Fetch{fields: fieldsOf(line[3].list)})
 	}
 	return records, nil
 }

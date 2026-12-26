@@ -27,7 +27,7 @@ func TestEachIMAPErrorBecomesItsKeyedError(t *testing.T) {
 		{name: "credential", in: imap.ErrCredential, wantIs: []error{ErrIMAPSetting}, wantKey: keyIMAPSetting, text: ErrIMAPSetting.Error()},
 		{name: "wrapped", in: fmt.Errorf("examine: %w", imap.ErrRefused), wantIs: []error{ErrIMAPRefused}, wantKey: keyIMAPRefused, text: ErrIMAPRefused.Error()},
 		{name: "network", in: &imap.NetworkError{Cause: cause}, wantIs: []error{ErrIMAPNetwork, cause}, wantKey: keyIMAPNetwork, text: ErrIMAPNetwork.Error() + ": connection reset"},
-		{name: "certificate", in: &imap.CertificateError{Seen: "ab12", Cause: imap.ErrPinMismatch}, wantIs: []error{imap.ErrPinMismatch}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
+		{name: "certificate", in: &imap.CertificateError{Seen: "ab12", Cause: cause}, wantIs: []error{cause}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,5 +58,32 @@ func TestAnErrorOutsideTheIMAPProtocolIsReturnedUnchanged(t *testing.T) {
 	}
 	if got := translateIMAPError(nil); got != nil {
 		t.Errorf("translateIMAPError(nil) = %v, want nil", got)
+	}
+}
+
+func TestEveryIMAPCommandOnALostConnectionReportsTheKeyedNetworkError(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	link, err := dialIMAP(t.Context(), *imapSettingsOf(t, a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.close()
+	commands := map[string]func() error{
+		"login":     func() error { return link.login("reader", "pw") },
+		"list":      func() error { _, err := link.list(); return err },
+		"examine":   func() error { _, err := link.examine("INBOX"); return err },
+		"search":    func() error { _, err := link.searchAll(); return err },
+		"headers":   func() error { _, err := link.fetchHeaders([]uint32{1}); return err },
+		"addresses": func() error { _, _, err := link.fetchAddresses(1); return err },
+		"body":      func() error { _, _, err := link.fetchBody(1); return err },
+		"flags":     func() error { _, err := link.fetchFlags([]uint32{1}, 0); return err },
+	}
+	for name, command := range commands {
+		t.Run(name, func(t *testing.T) {
+			if err := command(); !errors.Is(err, ErrIMAPNetwork) {
+				t.Errorf("%s = %v, want ErrIMAPNetwork", name, err)
+			}
+		})
 	}
 }

@@ -3,6 +3,7 @@ package imap
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -51,5 +52,16 @@ func TestAnUnusableGreetingIsNotReportedAsALostConnection(t *testing.T) {
 				t.Fatalf("greeting = %v, a lost connection = %t, want %t", err, network, tc.network)
 			}
 		})
+	}
+}
+
+func TestARefusedCertificateIsNotReportedAsALostConnection(t *testing.T) {
+	handshake := fmt.Errorf("handshake: %w", &CertificateError{Seen: "ab12", Cause: errPinMismatch})
+	err := networkError(handshake)
+	if _, network := errors.AsType[*NetworkError](err); network {
+		t.Errorf("networkError = %v, want the refusal of the certificate and no lost connection", err)
+	}
+	if !errors.Is(err, errPinMismatch) {
+		t.Errorf("networkError = %v, want it to hold the cause of the refusal", err)
 	}
 }

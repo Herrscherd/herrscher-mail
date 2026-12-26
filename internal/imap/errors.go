@@ -22,8 +22,7 @@ var (
 	ErrCredential error = &protocolError{text: "the IMAP user or password holds a line break or a NUL, which is never sent"}
 )
 
-// ErrPinMismatch is the cause of a CertificateError when a pinned fingerprint does not match.
-var ErrPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
+var errPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
 
 // NetworkError reports a connection that could not be opened, or was lost.
 type NetworkError struct {

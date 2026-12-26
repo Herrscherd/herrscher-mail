@@ -158,7 +158,7 @@ func checkPeer(state tls.ConnectionState, config Config) error {
 	seen := hex.EncodeToString(sum[:])
 	if config.Pin != nil {
 		if !bytes.Equal(sum[:], config.Pin[:]) {
-			return &CertificateError{Seen: seen, Cause: ErrPinMismatch}
+			return &CertificateError{Seen: seen, Cause: errPinMismatch}
 		}
 		return nil
 	}
