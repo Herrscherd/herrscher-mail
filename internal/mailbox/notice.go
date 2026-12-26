@@ -42,8 +42,7 @@ func (s *NoticeState) Raise(notice Notice) bool {
 	return true
 }
 
-// Replace puts a notice in place of the waiting one with the same identifier.
-func (s *NoticeState) Replace(notice Notice) {
+func (s *NoticeState) replace(notice Notice) {
 	s.Pending = append(s.withoutPending(notice.ID), notice)
 }
 
@@ -96,7 +95,7 @@ func (s *NoticeState) WithdrawFollowups(settlement FollowSettlement) bool {
 		if settlement.Current[key] == noticeID || settlement.Unread(key) {
 			continue
 		}
-		s.Replace(Notice{ID: noticeID, Withdraw: true})
+		s.replace(Notice{ID: noticeID, Withdraw: true})
 		delete(s.Notified, key)
 		changed = true
 	}
@@ -115,7 +114,7 @@ func (s *NoticeState) RaiseFollowups(due []FollowTrack, build func(FollowTrack) 
 			s.Notified = make(map[string]string)
 		}
 		notice := build(due[position])
-		s.Replace(notice)
+		s.replace(notice)
 		s.Notified[key] = notice.ID
 		changed = true
 	}

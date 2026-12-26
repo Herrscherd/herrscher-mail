@@ -1,6 +1,9 @@
 package mailbox
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestAcknowledgeClearsOnlyTheFormThatWasDelivered(t *testing.T) {
 	var state NoticeState
@@ -38,5 +41,15 @@ func TestUnreadFollowupIsNotWithdrawn(t *testing.T) {
 func TestIsUnreadableNoticeMatchesOnlyUnreadableIDs(t *testing.T) {
 	if !isUnreadableNotice(UnreadableNoticeID("m1")) || isUnreadableNotice("follow:m1") {
 		t.Fatal("isUnreadableNotice does not tell the unreadable notices apart")
+	}
+}
+
+func TestPruneSeenForgetsOnlyTheMessagesReadableAgain(t *testing.T) {
+	state := NoticeState{Seen: []string{UnreadableNoticeID("m1"), UnreadableNoticeID("m2")}}
+	if !state.PruneSeen([]string{"m2"}) || !slices.Equal(state.Seen, []string{UnreadableNoticeID("m2")}) {
+		t.Fatalf("seen %v once only m2 is unreadable, want its notice alone", state.Seen)
+	}
+	if state.PruneSeen([]string{"m2"}) {
+		t.Fatal("a second prune with nothing to forget reports a change")
 	}
 }

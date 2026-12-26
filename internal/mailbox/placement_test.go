@@ -23,3 +23,13 @@ func TestSnoozedMessageIsNotCountedInInbox(t *testing.T) {
 		t.Fatal("a snoozed message missing from the snoozed folder")
 	}
 }
+
+func TestSnoozedMessageIsNotArchived(t *testing.T) {
+	message := Message{ID: "m1"}
+	if (Placement{Snoozed: Snoozes{"m1": {}}}).In(message, FolderArchive) {
+		t.Fatal("a snoozed message counted in the archive, want it only in the snoozed folder")
+	}
+	if !(Placement{}).In(message, FolderArchive) {
+		t.Fatal("a message without a system label missing from the archive")
+	}
+}
