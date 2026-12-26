@@ -59,16 +59,16 @@ func (s *Store) WriteJSON(name string, value any) error {
 		return err
 	}
 	if _, err := temporary.Write(raw); err != nil {
-		return errors.Join(err, closeAndRemove(temporary))
+		return errors.Join(err, s.closeAndRemove(temporary))
 	}
 	if err := temporary.Sync(); err != nil {
-		return errors.Join(err, closeAndRemove(temporary))
+		return errors.Join(err, s.closeAndRemove(temporary))
 	}
 	if err := temporary.Close(); err != nil {
-		return errors.Join(err, os.Remove(temporary.Name()))
+		return errors.Join(err, s.files.Remove(temporary.Name()))
 	}
 	if err := s.files.Rename(temporary.Name(), target); err != nil {
-		return errors.Join(err, os.Remove(temporary.Name()))
+		return errors.Join(err, s.files.Remove(temporary.Name()))
 	}
 	return s.files.SyncDirectory(filepath.Dir(target))
 }
@@ -108,7 +108,7 @@ func syncDir(dir string) error {
 	return errors.Join(handle.Sync(), handle.Close(), root.Close())
 }
 
-func closeAndRemove(file *os.File) error {
+func (s *Store) closeAndRemove(file *os.File) error {
 	closeErr := file.Close()
-	return errors.Join(closeErr, os.Remove(file.Name()))
+	return errors.Join(closeErr, s.files.Remove(file.Name()))
 }

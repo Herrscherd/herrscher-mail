@@ -139,16 +139,16 @@ func (s *Store) StageAttachment(identifier string, source io.Reader) (StagedAtta
 	}
 	written, copyErr := io.Copy(temporary, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
 	if copyErr != nil {
-		return StagedAttachment{}, errors.Join(copyErr, closeAndRemove(temporary))
+		return StagedAttachment{}, errors.Join(copyErr, s.closeAndRemove(temporary))
 	}
 	if written > mailbox.MaxAttachmentBytes {
-		return StagedAttachment{}, &AttachmentTooLargeError{Cleanup: closeAndRemove(temporary)}
+		return StagedAttachment{}, &AttachmentTooLargeError{Cleanup: s.closeAndRemove(temporary)}
 	}
 	if syncErr := temporary.Sync(); syncErr != nil {
-		return StagedAttachment{}, errors.Join(syncErr, closeAndRemove(temporary))
+		return StagedAttachment{}, errors.Join(syncErr, s.closeAndRemove(temporary))
 	}
 	if closeErr := temporary.Close(); closeErr != nil {
-		return StagedAttachment{}, errors.Join(closeErr, os.Remove(temporary.Name()))
+		return StagedAttachment{}, errors.Join(closeErr, s.files.Remove(temporary.Name()))
 	}
 	return StagedAttachment{Path: temporary.Name(), Size: written}, nil
 }
