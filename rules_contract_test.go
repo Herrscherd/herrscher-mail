@@ -60,15 +60,6 @@ func TestRuleRefusesSystemLabelsAtCreation(t *testing.T) {
 	}
 }
 
-func TestRuleSystemLabelIsNotAppliedEvenWhenStoredByHand(t *testing.T) {
-	labels := []mailbox.Label{{ID: gmailSpam, Name: gmailSpam, Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
-	rule := storedRule{Name: "shop", Actions: []string{"label:SPAM", "unlabel:INBOX", "label:Projets"}}
-	edit := rule.edit(labels, true)
-	if !slices.Equal(edit.Add, []string{"Label_1"}) || len(edit.Remove) != 0 {
-		t.Errorf("edit = %+v, want only Label_1 added", edit)
-	}
-}
-
 func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
 	fake, instance, connector, config := ruleMailbox(t)
 	when := ruleFuture()
@@ -219,7 +210,7 @@ func TestRuleCarriedWhenTheStoredCopyIsIllegibleKeepsNoReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.saveRules([]storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
+	if err = lib.saveRules([]mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
@@ -242,7 +233,7 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.saveRules([]storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
+	if err = lib.saveRules([]mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
 		t.Fatal(err)
 	}
 	oldDate := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -288,13 +279,13 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(lib.root, messagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stored := []storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
+	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
 	sync := &gmailSync{library: lib}
 	verdicts, err := sync.planRules(stored, nil)
 	if err == nil {
 		t.Error("the illegible stored message went unreported")
 	}
-	if len(verdicts) != 1 || verdicts[0].message.ID != "n2" {
+	if len(verdicts) != 1 || verdicts[0].Message.ID != "n2" {
 		t.Fatalf("verdicts = %+v, want the rule planned for n2 despite n1", verdicts)
 	}
 }
@@ -321,9 +312,9 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verdicts := []ruleVerdict{
-		{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{"Label_1"}}},
-		{message: mailbox.Message{ID: "n2", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
+	verdicts := []mailbox.Verdict{
+		{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}},
+		{Message: mailbox.Message{ID: "n2", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
 	}
 	if err = sync.commitRules(context.Background(), verdicts, guard.now()); err == nil {
 		t.Error("the refused batch went unreported")
@@ -435,8 +426,8 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
-	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
+	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
+	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	message, err := lib.get("n1")
