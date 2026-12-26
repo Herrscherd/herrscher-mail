@@ -12,7 +12,14 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func (s *gmailSync) applyRules(ctx context.Context) error {
+type rulesPass struct {
+	library    *library
+	exclusions mailbox.Exclusions
+	guard      *mailboxGuard
+	writer     labelWriter
+}
+
+func (s *rulesPass) apply(ctx context.Context) error {
 	stored, err := s.library.Rules()
 	if err != nil || len(stored) == 0 {
 		return err
@@ -32,7 +39,7 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 	return errors.Join(planErr, s.guard.writeRemote(ctx, func() error { return s.commitRules(ctx, verdicts, observed) }))
 }
 
-func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]mailbox.Verdict, error) {
+func (s *rulesPass) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]mailbox.Verdict, error) {
 	var verdicts []mailbox.Verdict
 	var failures []error
 	var checks []mailbox.RuleCheck
@@ -73,7 +80,7 @@ func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mai
 	return checks, nil
 }
 
-func (s *gmailSync) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
+func (s *rulesPass) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
 	var markOnly, active []mailbox.Verdict
 	for index := range verdicts {
 		verdict := verdicts[index]
@@ -99,12 +106,11 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []mailbox.Verdict,
 	return errors.Join(failures...)
 }
 
-func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, edit mailbox.Change) error {
+func (s *rulesPass) sendRules(ctx context.Context, verdicts []mailbox.Verdict, edit mailbox.Change) error {
 	if len(verdicts) == 0 {
 		return nil
 	}
-	request := gmail.ModifyRequest{IDs: mailbox.VerdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
-	if err := s.client.BatchModify(ctx, request); err != nil {
+	if err := s.writer.relabel(ctx, mailbox.VerdictIDs(verdicts), edit); err != nil {
 		if definitelyNotApplied(err) {
 			return errors.Join(err, s.unmarkRules(verdicts))
 		}
@@ -121,7 +127,7 @@ func stopsRules(ctx context.Context, err error) bool {
 	return found && (status.code == http.StatusTooManyRequests || status.code == http.StatusForbidden)
 }
 
-func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, error) {
+func (s *rulesPass) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, error) {
 	if len(verdicts) == 0 {
 		return nil, nil
 	}
@@ -149,7 +155,7 @@ func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, er
 	return marked, err
 }
 
-func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
+func (s *rulesPass) unmarkRules(verdicts []mailbox.Verdict) error {
 	return s.guard.hold(func() error {
 		var failures []error
 		for index := range verdicts {
@@ -170,11 +176,11 @@ func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 	})
 }
 
-func (s *gmailSync) relabelRules(verdicts []mailbox.Verdict, edit mailbox.Change) error {
+func (s *rulesPass) relabelRules(verdicts []mailbox.Verdict, edit mailbox.Change) error {
 	return s.guard.mutate(mailbox.VerdictIDs(verdicts), func() error { return s.writeLabels(verdicts, edit) })
 }
 
-func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change) error {
+func (s *rulesPass) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change) error {
 	var failures []error
 	var touched []string
 	for index := range verdicts {

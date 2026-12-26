@@ -126,7 +126,7 @@ func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)
-	if err := sync.releaseOne(context.Background(), "0a1"); err != nil {
+	if err := sync.snoozes.releaseOne(context.Background(), "0a1"); err != nil {
 		t.Fatal(err)
 	}
 	if modifyCount(fake) != before {
