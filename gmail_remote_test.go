@@ -1,0 +1,143 @@
+package mail
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
+)
+
+func TestTheDefaultClientGivesUpAfterSixtySeconds(t *testing.T) {
+	if got := defaultClient().Timeout; got != 60*time.Second {
+		t.Fatalf("default client timeout = %v, want 60s", got)
+	}
+}
+
+func keyOf(err error) string {
+	var keyed interface{ MessageKey() string }
+	if errors.As(err, &keyed) {
+		return keyed.MessageKey()
+	}
+	return ""
+}
+
+func TestRemoteErrorTranslatesEachCaseAndKeepsItsAnswers(t *testing.T) {
+	tooLarge := gmail.TooLargeError{Size: 40, Limit: 35}
+	cases := []struct {
+		name         string
+		in           error
+		wantIs       []error
+		wantKey      string
+		wantText     string
+		wantUnknown  bool
+		wantStatus   int
+		notApplied   bool
+		endsPass     bool
+		stopsRules   bool
+		unreadable   bool
+		keepsRemains bool
+	}{
+		{name: "sign-in expired alone", in: gmail.ErrSignInExpired, wantIs: []error{ErrSignInExpired}, wantKey: keySignInExpired, endsPass: true, stopsRules: true},
+		{name: "unreachable alone", in: gmail.ErrUnreachable, wantIs: []error{ErrUnreachable}, wantKey: keyUnreachable, wantText: "Gmail could not be reached: try again later"},
+		{name: "response too large alone", in: gmail.ErrResponseTooLarge, wantIs: []error{ErrResponseTooLarge}, wantKey: keyTooLarge, unreadable: true},
+		{name: "unreadable answer alone", in: gmail.ErrUnreadableAnswer, wantIs: []error{errUnreadableAnswer}, wantKey: keyUnreadableAnswer, unreadable: true},
+		{name: "budget spent alone", in: gmail.ErrBudgetSpent, wantIs: []error{errBudgetSpent}, notApplied: true, endsPass: true, stopsRules: true},
+		{name: "send refused alone", in: gmail.ErrSendRefused, wantIs: []error{errSendRefused}},
+		{name: "send too big alone", in: gmail.ErrSendTooBig, wantIs: []error{errSendTooBig}},
+		{
+			name:       "connector unsent joined with unreachable",
+			in:         errors.Join(contracts.ErrConnectorUnsent, gmail.ErrUnreachable),
+			wantIs:     []error{contracts.ErrConnectorUnsent, ErrUnreachable},
+			notApplied: true,
+		},
+		{
+			name:       "sign-in expired joined with 401",
+			in:         errors.Join(gmail.ErrSignInExpired, gmail.StatusError{Code: http.StatusUnauthorized}),
+			wantIs:     []error{ErrSignInExpired},
+			wantKey:    keySignInExpired,
+			wantStatus: http.StatusUnauthorized,
+			notApplied: true,
+			endsPass:   true,
+			stopsRules: true,
+		},
+		{
+			name:         "refused joined with too large",
+			in:           errors.Join(gmail.ErrSendRefused, gmail.ErrSendTooBig, tooLarge),
+			wantIs:       []error{errSendRefused, errSendTooBig},
+			wantKey:      keyMessageTooLarge,
+			keepsRemains: true,
+		},
+		{
+			name:         "budget joined with 503 inside unknown outcome",
+			in:           gmail.UncertainError{Err: errors.Join(gmail.ErrBudgetSpent, gmail.StatusError{Code: http.StatusServiceUnavailable})},
+			wantIs:       []error{errBudgetSpent},
+			wantKey:      keyRemoteStatus,
+			wantUnknown:  true,
+			wantStatus:   http.StatusServiceUnavailable,
+			endsPass:     true,
+			stopsRules:   true,
+			keepsRemains: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := remoteError(tc.in)
+			for _, want := range tc.wantIs {
+				if !errors.Is(got, want) {
+					t.Errorf("remoteError = %v, want it to match %v", got, want)
+				}
+			}
+			if tc.wantKey != "" && keyOf(got) != tc.wantKey {
+				t.Errorf("message key = %q, want %q", keyOf(got), tc.wantKey)
+			}
+			if tc.wantText != "" && got.Error() != tc.wantText {
+				t.Errorf("text = %q, want %q", got.Error(), tc.wantText)
+			}
+			if _, unknown := errors.AsType[*unknownOutcomeError](got); unknown != tc.wantUnknown {
+				t.Errorf("unknown outcome = %t, want %t", unknown, tc.wantUnknown)
+			}
+			if tc.wantStatus != 0 {
+				status, found := errors.AsType[*apiError](got)
+				if !found || status.code != tc.wantStatus {
+					t.Errorf("status = %v, want %d", status, tc.wantStatus)
+				}
+			}
+			if definitelyNotApplied(got) != tc.notApplied {
+				t.Errorf("definitelyNotApplied = %t, want %t", !tc.notApplied, tc.notApplied)
+			}
+			if endsPass(got) != tc.endsPass {
+				t.Errorf("endsPass = %t, want %t", !tc.endsPass, tc.endsPass)
+			}
+			if stopsRules(t.Context(), got) != tc.stopsRules {
+				t.Errorf("stopsRules = %t, want %t", !tc.stopsRules, tc.stopsRules)
+			}
+			if isUnreadableAnswer(got) != tc.unreadable {
+				t.Errorf("isUnreadableAnswer = %t, want %t", !tc.unreadable, tc.unreadable)
+			}
+			if tc.keepsRemains {
+				checkBudgetRemoved(t, got)
+			}
+		})
+	}
+}
+
+func checkBudgetRemoved(t *testing.T, err error) {
+	t.Helper()
+	remaining := withoutBudgetSpent(err)
+	if remaining == nil {
+		t.Fatalf("withoutBudgetSpent(%v) removed everything", err)
+	}
+	if isBudgetSpent(remaining) {
+		t.Errorf("withoutBudgetSpent(%v) still carries the spent budget", err)
+	}
+}
+
+func TestAWithoutBudgetSpentKeepsTheRefusalsItDoesNotOwn(t *testing.T) {
+	refusal := remoteError(errors.Join(gmail.ErrSendRefused, gmail.ErrSendTooBig))
+	if remaining := withoutBudgetSpent(refusal); remaining == nil || !errors.Is(remaining, errSendRefused) {
+		t.Errorf("withoutBudgetSpent dropped a refusal it does not own: %v", remaining)
+	}
+}

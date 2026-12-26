@@ -9,6 +9,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -215,22 +216,22 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
+	client := newRemote(a.api, a.http, token, a.backoff)
 	if edit.Until.IsZero() {
 		return a.writeThenApply(ctx, client, ids, edit)
 	}
 	return a.snooze(ctx, client, lib, ids, edit)
 }
 
-func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []string, edit mailbox.Change) error {
-	err := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
+func (a *account) writeThenApply(ctx context.Context, client remote, ids []string, edit mailbox.Change) error {
+	err := client.BatchModify(ctx, gmail.ModifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
 	if err != nil {
 		return err
 	}
 	return a.guards.of(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
 }
 
-func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit mailbox.Change) error {
+func (a *account) snooze(ctx context.Context, client remote, lib *library, ids []string, edit mailbox.Change) error {
 	guard := a.guards.of(a.root)
 	prior := make(mailbox.Snoozes)
 	err := guard.mutate(ids, func() error {
@@ -246,7 +247,7 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
+	remoteErr := client.BatchModify(ctx, gmail.ModifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
 	if remoteErr != nil {
 		return errors.Join(remoteErr, guard.mutate(ids, func() error {
 			if !definitelyNotApplied(remoteErr) {

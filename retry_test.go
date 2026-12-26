@@ -275,8 +275,8 @@ func TestAReadRefusedForAQuotaIsRetriedAndAPermissionIsNot(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
-			_, err := client.metadata(context.Background(), "0a1")
+			client := newRemote(server.URL, server.Client(), "token", time.Millisecond)
+			_, err := client.Metadata(context.Background(), "0a1")
 			status, found := errors.AsType[*apiError](err)
 			if !found || status.code != http.StatusForbidden {
 				t.Fatalf("a refused read = %v, want an apiError with status 403", err)

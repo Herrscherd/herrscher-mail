@@ -174,7 +174,7 @@ func (f *fakeGmail) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	if strings.HasSuffix(r.URL.Path, pathMessageSend) {
+	if strings.HasSuffix(r.URL.Path, "/messages/send") {
 		f.serveSend(w, r)
 		return
 	}

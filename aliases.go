@@ -10,12 +10,12 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
 	aliasesFile          = "aliases.json"
-	pathSendAs           = "/settings/sendAs"
 	operationAliases     = "aliases"
 	verificationAccepted = "accepted"
 	keyAliasesEmpty      = "mail.aliases.empty"
@@ -23,18 +23,6 @@ const (
 	keyAliasDefault      = "mail.alias.default"
 	keyAliasUnverified   = "mail.alias.unverified"
 )
-
-type sendAsEntry struct {
-	Address      string `json:"sendAsEmail"`
-	DisplayName  string `json:"displayName"`
-	Primary      bool   `json:"isPrimary"`
-	Default      bool   `json:"isDefault"`
-	Verification string `json:"verificationStatus"`
-}
-
-type sendAsAnswer struct {
-	SendAs []sendAsEntry `json:"sendAs"`
-}
 
 // Alias is a sender address the mailbox may write from: its own address or a send-as alias.
 type Alias struct {
@@ -45,15 +33,7 @@ type Alias struct {
 	Verification string `json:"verification,omitempty"`
 }
 
-func (c gmailClient) sendAs(ctx context.Context) ([]sendAsEntry, error) {
-	var answer sendAsAnswer
-	if err := c.get(ctx, pathSendAs, nil, &answer); err != nil {
-		return nil, err
-	}
-	return answer.SendAs, nil
-}
-
-func aliasesOf(entries []sendAsEntry) []Alias {
+func aliasesOf(entries []gmail.SendAs) []Alias {
 	aliases := make([]Alias, 0, len(entries))
 	for _, entry := range entries {
 		if entry.Address != "" {
@@ -79,8 +59,8 @@ func (s *gmailSync) refreshAliases(ctx context.Context) error {
 	return refreshAliasesWith(ctx, s.client, s.library)
 }
 
-func refreshAliasesWith(ctx context.Context, client gmailClient, lib *library) error {
-	entries, err := client.sendAs(ctx)
+func refreshAliasesWith(ctx context.Context, client remote, lib *library) error {
+	entries, err := client.SendAs(ctx)
 	if err != nil {
 		return err
 	}

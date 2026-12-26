@@ -74,17 +74,17 @@ func (a *account) depart(ctx context.Context, store *library, guard *mailboxGuar
 	if err != nil {
 		return a.settle(store, guard, record, err)
 	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
+	client := newRemote(a.api, a.http, token, a.backoff)
 	sendErr := a.departureSender(ctx, client, store, record)
 	if sendErr == nil {
 		sendErr = guard.writeRemote(ctx, func() error {
-			return client.sendMessage(ctx, record.Draft.ThreadID, raw)
+			return client.SendMessage(ctx, record.Draft.ThreadID, raw)
 		})
 	}
 	return a.settle(store, guard, record, sendErr)
 }
 
-func (a *account) departureSender(ctx context.Context, client gmailClient, store *library, record mailbox.Outgoing) error {
+func (a *account) departureSender(ctx context.Context, client remote, store *library, record mailbox.Outgoing) error {
 	own, err := a.sentFromOwn(record.Draft)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)

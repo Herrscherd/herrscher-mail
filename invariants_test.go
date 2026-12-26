@@ -318,8 +318,8 @@ func TestAnInvalidRemoteIdentifierIsSkippedBeforeAnyCall(t *testing.T) {
 }
 
 func TestASearchTransportErrorNeverCarriesTheQueryOrTheAddress(t *testing.T) {
-	client := gmailClient{base: "http://127.0.0.1:1/users/me", http: http.DefaultClient, token: "access-1"}
-	_, err := client.searchIDs(context.Background(), "subject:\"Point budget\" from:ana@example.test", 5)
+	client := newRemote("http://127.0.0.1:1/users/me", http.DefaultClient, "access-1", 0)
+	_, err := client.SearchIDs(context.Background(), "subject:\"Point budget\" from:ana@example.test", 5)
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("searchIDs = %v, want ErrUnreachable", err)
 	}

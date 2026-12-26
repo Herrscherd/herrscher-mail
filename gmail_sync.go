@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -52,7 +53,7 @@ type historyEvent struct {
 type gmailSync struct {
 	library    *library
 	exclusions mailbox.Exclusions
-	client     gmailClient
+	client     remote
 	state      syncState
 	guard      *mailboxGuard
 	between    func()
@@ -60,7 +61,7 @@ type gmailSync struct {
 	clock      func() time.Time
 }
 
-func newGmailSync(lib *library, excluded mailbox.Exclusions, client gmailClient, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
+func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
 	var state syncState
 	_, err := lib.ReadJSON(syncFile, &state)
 	if errors.Is(err, disk.ErrCorrupt) {
@@ -72,7 +73,7 @@ func newGmailSync(lib *library, excluded mailbox.Exclusions, client gmailClient,
 }
 
 func (s *gmailSync) run(ctx context.Context) error {
-	s.client.budget = &requestBudget{left: requestsPerPass}
+	s.client = s.client.WithBudget(requestsPerPass)
 	passErr := s.pass(ctx)
 	s.partial = anyError(passErr, isBudgetSpent)
 	err := withoutBudgetSpent(passErr)
@@ -188,7 +189,7 @@ func (s *gmailSync) save() error {
 }
 
 func (s *gmailSync) refreshLabels(ctx context.Context) error {
-	labels, err := s.client.labels(ctx)
+	labels, err := s.client.Labels(ctx)
 	if err != nil {
 		return err
 	}
@@ -196,7 +197,7 @@ func (s *gmailSync) refreshLabels(ctx context.Context) error {
 }
 
 func (s *gmailSync) restart(ctx context.Context) error {
-	current, err := s.client.profile(ctx)
+	current, err := s.client.Profile(ctx)
 	if err != nil {
 		return err
 	}
@@ -207,7 +208,7 @@ func (s *gmailSync) restart(ctx context.Context) error {
 func (s *gmailSync) history(ctx context.Context) error {
 	for {
 		observed := s.guard.now()
-		page, err := s.client.history(ctx, s.state.Cursor, s.state.HistoryToken)
+		page, err := s.client.History(ctx, s.state.Cursor, s.state.HistoryToken)
 		if isNotFound(err) || (err == nil && page.HistoryID == "") {
 			return s.restart(ctx)
 		}
@@ -217,13 +218,13 @@ func (s *gmailSync) history(ctx context.Context) error {
 		if err := s.applyFrom(ctx, eventsOf(page, observed)); err != nil {
 			return err
 		}
-		if page.NextPageToken == "" {
+		if page.Next == "" {
 			s.state.Cursor = page.HistoryID
 			s.state.HistoryToken = ""
 			s.state.HistoryOffset = 0
 			return nil
 		}
-		s.state.HistoryToken = page.NextPageToken
+		s.state.HistoryToken = page.Next
 		s.state.HistoryOffset = 0
 		s.departBetween()
 	}
@@ -239,20 +240,22 @@ func (s *gmailSync) applyFrom(ctx context.Context, events []historyEvent) error 
 	return nil
 }
 
-func eventsOf(page historyPage, observed uint64) []historyEvent {
-	var events []historyEvent
-	for _, record := range page.History {
-		for _, item := range record.MessagesAdded {
-			events = append(events, historyEvent{kind: eventAdded, id: item.Message.ID, observed: observed})
-		}
-		for _, item := range record.MessagesDeleted {
-			events = append(events, historyEvent{kind: eventDeleted, id: item.Message.ID, observed: observed})
-		}
-		for _, item := range append(record.LabelsAdded, record.LabelsRemoved...) {
-			events = append(events, historyEvent{kind: eventRelabeled, id: item.Message.ID, labelIDs: item.Message.LabelIDs, observed: observed})
-		}
+func eventsOf(page gmail.HistoryPage, observed uint64) []historyEvent {
+	events := make([]historyEvent, 0, len(page.Changes))
+	for _, change := range page.Changes {
+		events = append(events, historyEvent{kind: kindOf(change.Kind), id: change.ID, labelIDs: change.LabelIDs, observed: observed})
 	}
 	return events
+}
+
+func kindOf(kind gmail.ChangeKind) historyKind {
+	switch kind {
+	case gmail.ChangeDeleted:
+		return eventDeleted
+	case gmail.ChangeRelabeled:
+		return eventRelabeled
+	}
+	return eventAdded
 }
 
 func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
@@ -326,23 +329,20 @@ func (s *gmailSync) applyRemote(identifier string, observed uint64, apply func()
 
 func (s *gmailSync) list(ctx context.Context) error {
 	for s.state.Listing {
-		page, err := s.client.messagePage(ctx, s.state.Token)
+		page, err := s.client.MessagePage(ctx, s.state.Token)
 		if err != nil {
 			return err
 		}
-		identifiers := make([]string, 0, len(page.Messages))
-		for _, ref := range page.Messages {
-			identifiers = append(identifiers, ref.ID)
-		}
+		identifiers := page.IDs
 		done, err := s.examine(ctx, identifiers)
 		if err != nil {
 			return err
 		}
-		if done || page.NextPageToken == "" {
+		if done || page.Next == "" {
 			s.finishListing()
 			return nil
 		}
-		s.state.Token = page.NextPageToken
+		s.state.Token = page.Next
 		s.state.Last = ""
 		s.departBetween()
 	}
@@ -405,7 +405,7 @@ func (s *gmailSync) verify(ctx context.Context) error {
 
 func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	observed := s.guard.now()
-	minimal, err := s.client.minimal(ctx, identifier)
+	labelIDs, err := s.client.MessageLabels(ctx, identifier)
 	switch {
 	case isNotFound(err):
 		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
@@ -418,7 +418,7 @@ func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	case err != nil:
 		return err
 	}
-	return s.update(ctx, identifier, minimal.LabelIDs, observed)
+	return s.update(ctx, identifier, labelIDs, observed)
 }
 
 func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
@@ -445,17 +445,17 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	discard := func() error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.Discard(identifier) })
 	}
-	if !s.client.budget.covers(requestsPerNewMessage) {
+	if !s.client.Covers(requestsPerNewMessage) {
 		return errBudgetSpent
 	}
-	metadata, err := s.client.metadata(ctx, identifier)
+	metadata, err := s.client.Metadata(ctx, identifier)
 	if isNotFound(err) {
 		return remove()
 	}
 	if err != nil {
 		return err
 	}
-	if s.exclusions.Excludes(metadata.addresses()...) {
+	if s.exclusions.Excludes(metadata.Addresses()...) {
 		return discard()
 	}
 	message, err := s.fullMessage(ctx, metadata)
@@ -477,17 +477,17 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	})
 }
 
-func (s *gmailSync) fullMessage(ctx context.Context, metadata rawMessage) (mailbox.Message, error) {
-	full, err := s.client.full(ctx, metadata.ID)
+func (s *gmailSync) fullMessage(ctx context.Context, metadata gmail.Metadata) (mailbox.Message, error) {
+	full, err := s.client.Full(ctx, metadata.ID())
 	if isUnreadableAnswer(err) {
-		message := newMessage(metadata)
+		message := readable(metadata.Message())
 		message.Truncated = true
 		return message, nil
 	}
 	if err != nil {
 		return mailbox.Message{}, err
 	}
-	return newMessage(full), nil
+	return readable(full), nil
 }
 
 func (s *gmailSync) retry(ctx context.Context) error {
