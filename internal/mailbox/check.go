@@ -20,7 +20,7 @@ const (
 	AlertExternalRecipient AlertCode = "external_recipient"
 	AlertPrivateRepository AlertCode = "private_repository"
 	AlertUnverifiedRepo    AlertCode = "unverified_repository"
-	AlertOwnUnknown        AlertCode = "own_address_unknown"
+	alertOwnUnknown        AlertCode = "own_address_unknown"
 )
 
 // Alert is a warning about a draft, with the repository or the addresses it concerns.
@@ -38,7 +38,7 @@ const (
 func knownAlertCodes() []AlertCode {
 	return []AlertCode{
 		AlertNoRecipient, AlertEmptySubject, AlertAttachmentMissing, AlertExternalRecipient,
-		AlertPrivateRepository, AlertUnverifiedRepo, AlertOwnUnknown,
+		AlertPrivateRepository, AlertUnverifiedRepo, alertOwnUnknown,
 	}
 }
 
@@ -86,7 +86,7 @@ func externalAlerts(draft Draft, own string) []Alert {
 		return nil
 	}
 	if own == "" {
-		return []Alert{{Code: AlertOwnUnknown}}
+		return []Alert{{Code: alertOwnUnknown}}
 	}
 	ownDomain := DomainOf(own)
 	senderDomain := ownDomain

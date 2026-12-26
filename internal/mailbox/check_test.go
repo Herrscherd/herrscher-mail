@@ -61,7 +61,7 @@ func TestAnExternalRecipientIsWarnedAgainstTheSenderDomain(t *testing.T) {
 		{"same domain", Draft{To: "bob@example.test", Subject: "s"}, ownAddress, ""},
 		{"other domain", Draft{To: "bob@partner.test", Subject: "s"}, ownAddress, AlertExternalRecipient},
 		{"other domain in copy", Draft{To: "bob@example.test", Cc: "x@partner.test", Subject: "s"}, ownAddress, AlertExternalRecipient},
-		{"sender not known yet", Draft{To: "bob@example.test", Subject: "s"}, "", AlertOwnUnknown},
+		{"sender not known yet", Draft{To: "bob@example.test", Subject: "s"}, "", alertOwnUnknown},
 		{"no recipient, sender not known", Draft{Subject: "s"}, "", ""},
 	}
 	for _, tc := range cases {
@@ -69,7 +69,7 @@ func TestAnExternalRecipientIsWarnedAgainstTheSenderDomain(t *testing.T) {
 			codes := alertCodes(DraftAlerts(tc.draft, tc.own))
 			if tc.want == "" {
 				if slices.ContainsFunc(codes, func(code AlertCode) bool {
-					return code == AlertExternalRecipient || code == AlertOwnUnknown
+					return code == AlertExternalRecipient || code == alertOwnUnknown
 				}) {
 					t.Errorf("alerts = %v, want no sender alert", codes)
 				}

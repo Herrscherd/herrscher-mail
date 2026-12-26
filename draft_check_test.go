@@ -194,6 +194,15 @@ func TestTheRepositoryProbesRunInParallelUnderOneDeadline(t *testing.T) {
 	}
 }
 
+func TestAnEmptyDraftAsksNoForge(t *testing.T) {
+	probe := forgeProbe{client: &http.Client{Transport: failingTransport{t: t}}}
+	got := alertCodes(draftAlerts(t.Context(), probe, mailbox.Draft{}, testOwn))
+	want := []mailbox.AlertCode{mailbox.AlertNoRecipient, mailbox.AlertEmptySubject}
+	if !slices.Equal(got, want) {
+		t.Errorf("alerts = %v, want %v", got, want)
+	}
+}
+
 func TestAnUnknownHostIsNeverProbed(t *testing.T) {
 	probe := forgeProbe{client: &http.Client{Transport: failingTransport{t: t}}}
 	draft := mailbox.Draft{
