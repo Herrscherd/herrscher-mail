@@ -24,10 +24,12 @@ type AttachmentTooLargeError struct {
 	Cleanup error
 }
 
+// Error describes the oversized attachment in English.
 func (e *AttachmentTooLargeError) Error() string {
 	return "the attachment is larger than a draft attachment may be"
 }
 
+// Unwrap returns the failure met while discarding the copy, nil when there was none.
 func (e *AttachmentTooLargeError) Unwrap() error {
 	return e.Cleanup
 }
