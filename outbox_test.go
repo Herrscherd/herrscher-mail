@@ -431,7 +431,7 @@ func TestAnUnreadableOutboxFileIsLeftIntactAndReported(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	identifier := strings.Repeat("ab", draftIDBytes)
 	path := filepath.Join(instanceRoot(config), outboxFile(identifier))
-	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	damaged := []byte("{not json")
@@ -596,7 +596,7 @@ func TestCancelOfABlockedMessageReturnsTheDraftWithItsAttachments(t *testing.T) 
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
 		t.Fatalf("the draft is not back after cancel: %v", err)
 	}
-	restored, err := draftStore(instanceRoot(config)).loadDraft(draft.ID)
+	restored, err := draftStore(instanceRoot(config)).Draft(draft.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

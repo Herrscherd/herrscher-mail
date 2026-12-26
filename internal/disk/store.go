@@ -65,14 +65,10 @@ func (s *Store) Root() string {
 
 // Prepare creates the messages directory and drops the index so that it is rebuilt.
 func (s *Store) Prepare() error {
-	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), dirMode); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(s.root, IndexFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return s.RemoveFile(IndexFile)
 }
 
 // Get returns the message, or reports it unreadable when its file is corrupt.
@@ -105,7 +101,7 @@ func (s *Store) Put(message mailbox.Message) error {
 	if !mailbox.ValidMessageID(message.ID) {
 		return mailbox.ErrAbsent
 	}
-	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), dirMode); err != nil {
 		return err
 	}
 	if err := s.WriteJSON(filepath.Join(messagesDir, message.ID+".json"), message); err != nil {
@@ -184,7 +180,7 @@ func (s *Store) storedIDs() ([]string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		identifier, isMessage := StripJSON(entry.Name())
+		identifier, isMessage := stripJSON(entry.Name())
 		if isMessage && mailbox.ValidMessageID(identifier) {
 			names = append(names, identifier)
 		}
@@ -192,8 +188,7 @@ func (s *Store) storedIDs() ([]string, error) {
 	return names, nil
 }
 
-// StripJSON returns the name without its .json suffix, and whether it had one.
-func StripJSON(name string) (string, bool) {
+func stripJSON(name string) (string, bool) {
 	const suffix = ".json"
 	if len(name) <= len(suffix) || name[len(name)-len(suffix):] != suffix {
 		return "", false

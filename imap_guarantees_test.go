@@ -84,11 +84,11 @@ func TestIMAPRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	gone := fake.add(inbox, fakeRawFrom("alice@example.test", "Expunged", "bye"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	syncIMAP(t, a)
+	id := bySubject(t, syncIMAP(t, a))["Expunged"].ID
 	fake.remove(inbox, gone)
 	failures := 1
 	a.files.Remove = func(path string) error {
-		if failures > 0 {
+		if failures > 0 && filepath.Base(path) == id+".json" {
 			failures--
 			return errors.New("disk busy")
 		}

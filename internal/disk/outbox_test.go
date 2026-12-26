@@ -69,7 +69,7 @@ func TestAnAbsentMessageIsAbsentAndAnInvalidIdentifierOpensNoFile(t *testing.T) 
 
 func TestACorruptOutgoingFileIsUnreadableAndKeptAsItIs(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, outboxDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, outboxDir), dirMode); err != nil {
 		t.Fatal(err)
 	}
 	garbage := []byte("{not json")

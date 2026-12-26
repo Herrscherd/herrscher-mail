@@ -3,15 +3,12 @@ package mail
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
-	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 var errBuildMessage = errors.New("the stored message cannot be built")
@@ -145,7 +142,7 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if current.Next(now) != mailbox.StepDepart {
 			return nil
 		}
-		if err := store.RemoveFile(draftFile(identifier)); err != nil {
+		if err := store.RemoveDraft(identifier); err != nil {
 			return err
 		}
 		queued := current
@@ -169,7 +166,7 @@ func (a *account) settle(store *library, guard *mailboxGuard, record mailbox.Out
 			if err := store.SaveOutgoing(record.MarkSent(now)); err != nil {
 				return err
 			}
-			return removeSentFiles(store, record.ID)
+			return store.DiscardDraft(record.ID)
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return a.returnRecord(store, guard, record, &notice)
@@ -219,7 +216,7 @@ func (a *account) block(store *library, guard *mailboxGuard, record mailbox.Outg
 
 func (a *account) tidySent(store *library, guard *mailboxGuard, record mailbox.Outgoing, now time.Time) error {
 	return guard.mutate([]string{record.ID}, func() error {
-		if err := removeSentFiles(store, record.ID); err != nil {
+		if err := store.DiscardDraft(record.ID); err != nil {
 			return err
 		}
 		if record.Expired(now) {
@@ -227,13 +224,6 @@ func (a *account) tidySent(store *library, guard *mailboxGuard, record mailbox.O
 		}
 		return nil
 	})
-}
-
-func removeSentFiles(store *library, identifier string) error {
-	if err := store.RemoveTree(filepath.Join(store.Root(), draftFilesDir(identifier))); err != nil {
-		return err
-	}
-	return store.RemoveFile(draftFile(identifier))
 }
 
 func (a *account) returnRecord(store *library, guard *mailboxGuard, record mailbox.Outgoing, notice *mailbox.Notice) error {
@@ -292,15 +282,15 @@ func (a *account) finishReturn(store *library, guard *mailboxGuard, record mailb
 }
 
 func restoreDraft(store *library, record mailbox.Outgoing) error {
-	present, err := store.FileExists(draftFile(record.ID))
+	present, err := store.HasDraft(record.ID)
 	if err != nil || present {
 		return err
 	}
-	return store.saveDraft(record.Draft)
+	return store.SaveDraft(record.Draft)
 }
 
 func (a *account) outgoingBytes(store *library, record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
-	attachments, err := readAttachments(store, record)
+	attachments, err := store.ReadAttachments(record.ID, record.Draft.Attachments)
 	if err != nil {
 		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
 	}
@@ -309,23 +299,4 @@ func (a *account) outgoingBytes(store *library, record mailbox.Outgoing, sentAt 
 		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
 	}
 	return message.Data, nil
-}
-
-func readAttachments(store *library, record mailbox.Outgoing) ([]mimetext.File, error) {
-	attachments := make([]mimetext.File, 0, len(record.Draft.Attachments))
-	if len(record.Draft.Attachments) == 0 {
-		return attachments, nil
-	}
-	root, err := os.OpenRoot(filepath.Join(store.Root(), draftFilesDir(record.ID)))
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range record.Draft.Attachments {
-		data, err := root.ReadFile(item.File)
-		if err != nil {
-			return nil, errors.Join(err, root.Close())
-		}
-		attachments = append(attachments, mimetext.File{Name: item.Name, Data: data})
-	}
-	return attachments, root.Close()
 }

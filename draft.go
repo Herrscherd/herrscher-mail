@@ -5,10 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
@@ -18,9 +14,6 @@ import (
 )
 
 const (
-	draftsDir           = "drafts"
-	draftFilesSuffix    = ".files"
-	draftCopyPrefix     = ".copy-"
 	draftIDBytes        = 16
 	operationDrafts     = "drafts"
 	operationDraftRead  = "draft-read"
@@ -42,8 +35,6 @@ const (
 	replySubjectPrefix  = "re:"
 )
 
-const staleCopyAge = time.Hour
-
 func newDraftID() (string, error) {
 	raw := make([]byte, draftIDBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -52,145 +43,31 @@ func newDraftID() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func draftFile(identifier string) string {
-	return filepath.Join(draftsDir, identifier+".json")
-}
-
-func draftFilesDir(identifier string) string {
-	return filepath.Join(draftsDir, identifier+draftFilesSuffix)
-}
-
 func draftStore(root string) *library {
 	return newLibrary(root, disk.OSFiles())
 }
 
-func (l *library) draftIDs() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(l.Root(), draftsDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for _, entry := range entries {
-		identifier, isDraft := disk.StripJSON(entry.Name())
-		if isDraft && mailbox.ValidMessageID(identifier) {
-			ids = append(ids, identifier)
-		}
-	}
-	return ids, nil
+func (l *library) Draft(identifier string) (mailbox.Draft, error) {
+	draft, err := l.Store.Draft(identifier)
+	return draft, draftRefusal(err)
 }
 
-func (l *library) loadDraft(identifier string) (mailbox.Draft, error) {
-	var draft mailbox.Draft
-	if !mailbox.ValidMessageID(identifier) {
-		return draft, ErrNoDraft
+func draftRefusal(err error) error {
+	if errors.Is(err, mailbox.ErrAbsent) {
+		return ErrNoDraft
 	}
-	found, err := l.ReadJSON(draftFile(identifier), &draft)
-	if errors.Is(err, disk.ErrCorrupt) {
-		return draft, ErrUnreadableDraft
+	if _, unreadable := errors.AsType[*mailbox.UnreadableError](err); unreadable {
+		return ErrUnreadableDraft
 	}
-	if errors.Is(err, os.ErrNotExist) || (err == nil && !found) {
-		return draft, ErrNoDraft
-	}
-	return draft, err
+	return err
 }
 
-func (l *library) saveDraft(draft mailbox.Draft) error {
-	if err := os.MkdirAll(filepath.Join(l.Root(), draftsDir), disk.DirMode); err != nil {
-		return err
+func (l *library) StageAttachment(identifier string, source io.Reader) (disk.StagedAttachment, error) {
+	staged, err := l.Store.StageAttachment(identifier, source)
+	if oversized, found := errors.AsType[*disk.AttachmentTooLargeError](err); found {
+		return disk.StagedAttachment{}, errors.Join(contracts.ErrConnectorTooLarge, oversized.Cleanup)
 	}
-	return l.WriteJSON(draftFile(draft.ID), draft)
-}
-
-func (l *library) discardDraft(identifier string) error {
-	if err := l.RemoveTree(filepath.Join(l.Root(), draftFilesDir(identifier))); err != nil {
-		return err
-	}
-	return l.RemoveFile(draftFile(identifier))
-}
-
-type stagedAttachment struct {
-	path string
-	size int64
-}
-
-func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAttachment, error) {
-	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
-	if err := os.MkdirAll(dir, disk.DirMode); err != nil {
-		return stagedAttachment{}, err
-	}
-	temporary, err := os.CreateTemp(dir, draftCopyPrefix+"*")
-	if err != nil {
-		return stagedAttachment{}, err
-	}
-	written, copyErr := io.Copy(temporary, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
-	if copyErr == nil && written > mailbox.MaxAttachmentBytes {
-		copyErr = contracts.ErrConnectorTooLarge
-	}
-	if copyErr != nil {
-		return stagedAttachment{}, errors.Join(copyErr, disk.CloseAndRemove(temporary))
-	}
-	if syncErr := temporary.Sync(); syncErr != nil {
-		return stagedAttachment{}, errors.Join(syncErr, disk.CloseAndRemove(temporary))
-	}
-	if closeErr := temporary.Close(); closeErr != nil {
-		return stagedAttachment{}, errors.Join(closeErr, os.Remove(temporary.Name()))
-	}
-	return stagedAttachment{path: temporary.Name(), size: written}, nil
-}
-
-func (l *library) placeStaged(identifier, staged, file string) error {
-	return os.Rename(staged, filepath.Join(l.Root(), draftFilesDir(identifier), file))
-}
-
-func (l *library) removeAttachment(identifier, file string) error {
-	return l.RemoveFile(filepath.Join(draftFilesDir(identifier), file))
-}
-
-func (l *library) sweepAttachments(identifier string, draft mailbox.Draft) {
-	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
-			continue
-		}
-		if err := removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
-			continue
-		}
-	}
-}
-
-func isLiveCopy(entry os.DirEntry) bool {
-	if !strings.HasPrefix(entry.Name(), draftCopyPrefix) {
-		return false
-	}
-	info, err := entry.Info()
-	return err == nil && time.Since(info.ModTime()) < staleCopyAge
-}
-
-func (l *library) removeFilesDirIfEmpty(identifier string) error {
-	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil || len(entries) > 0 {
-		return err
-	}
-	return removeIfPresent(dir)
-}
-
-func removeIfPresent(path string) error {
-	err := os.Remove(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return staged, err
 }
 
 func validateDraft(draft mailbox.Draft) error {

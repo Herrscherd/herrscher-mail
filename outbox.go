@@ -112,7 +112,7 @@ func (a *account) queueLocked(store *library, identifier string, draft mailbox.D
 	if err := store.SaveOutgoing(record); err != nil {
 		return mailbox.Outgoing{}, rollbackQueue(store, identifier, err)
 	}
-	if err := store.RemoveFile(draftFile(identifier)); err != nil {
+	if err := store.RemoveDraft(identifier); err != nil {
 		return mailbox.Outgoing{}, rollbackQueue(store, identifier, err)
 	}
 	return record, nil
@@ -213,7 +213,7 @@ func resolveUnreadable(store *library, identifier, choice string) error {
 }
 
 func resolveSentRecord(store *library, identifier string) error {
-	if err := removeSentFiles(store, identifier); err != nil {
+	if err := store.DiscardDraft(identifier); err != nil {
 		return err
 	}
 	return store.RemoveOutgoing(identifier)

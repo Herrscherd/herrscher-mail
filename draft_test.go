@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -198,7 +199,7 @@ func TestAnExplicitIdNeedsAnExistingDraft(t *testing.T) {
 func TestAnUnreadableDraftIsKeptByReadsWritesAndSync(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	corrupt := []byte("{not json")
@@ -227,7 +228,7 @@ func TestTheDraftsListingNamesUnreadableDraftsInsteadOfFailing(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	createDraft(t, instance, config, map[string]string{paramSubject: "fine"})
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
@@ -248,7 +249,7 @@ func TestTheDraftsListingNamesUnreadableDraftsInsteadOfFailing(t *testing.T) {
 func TestDiscardRemovesAnUnreadableDraft(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
@@ -290,7 +291,7 @@ func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
 		if err := validateDraft(draft); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.saveDraft(draft); err != nil {
+		if err := store.SaveDraft(draft); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -398,7 +399,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 	store := draftStore(instanceRoot(config))
 	when := syncWhen()
 	for identifier, updated := range map[string]time.Time{"c": when, "a": when, "b": when, "z": when.Add(time.Hour)} {
-		if err := store.saveDraft(mailbox.Draft{ID: identifier, Updated: updated}); err != nil {
+		if err := store.SaveDraft(mailbox.Draft{ID: identifier, Updated: updated}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -751,7 +752,7 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	const identifier = "0123abcd"
-	_, stageErr := lib.stageAttachment(identifier, io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
+	_, stageErr := lib.StageAttachment(identifier, io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
 	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) {
 		t.Fatalf("stageAttachment over the cap = %v, want ErrConnectorTooLarge", stageErr)
 	}
@@ -761,6 +762,42 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("an attachment over the cap left files behind: %v", entries)
+	}
+}
+
+func TestAnOversizedCopyThatCannotBeRemovedReportsBothErrors(t *testing.T) {
+	_, _, config, _ := seededMailbox(t)
+	removeErr := errors.New("the copy is held open")
+	files := disk.OSFiles()
+	files.Remove = func(string) error { return removeErr }
+	lib, err := openLibraryWith(instanceRoot(config), files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stageErr := lib.StageAttachment("0123abcd", io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
+	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) || !errors.Is(stageErr, removeErr) {
+		t.Fatalf("StageAttachment = %v, want ErrConnectorTooLarge joined with the failed removal", stageErr)
+	}
+}
+
+func TestAnInterruptedAttachmentCopyLeavesNoCopy(t *testing.T) {
+	_, _, config, _ := seededMailbox(t)
+	lib, err := openLibrary(instanceRoot(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const identifier = "0123abcd"
+	linkErr := errors.New("the link dropped mid-copy")
+	_, stageErr := lib.StageAttachment(identifier, io.MultiReader(strings.NewReader("notes"), iotest.ErrReader(linkErr)))
+	if !errors.Is(stageErr, linkErr) {
+		t.Fatalf("StageAttachment over a broken stream = %v, want the read error", stageErr)
+	}
+	entries, readErr := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(identifier)))
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 0 {
+		t.Errorf("an interrupted copy left files behind: %v", entries)
 	}
 }
 
@@ -774,7 +811,7 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	stored := filepath.Join(root, draftFile(draft.ID))
 	stuck := func(target *account) *library {
 		target.files.RemoveTree = func(files string) error {
-			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), disk.DirMode))
+			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), 0o700))
 		}
 		return target.draftStore()
 	}
@@ -810,7 +847,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	if errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Errorf("discard stopped while removing the attachments = %v, want no claim that nothing changed", err)
 	}
-	if _, err := draftStore(root).loadDraft(draft.ID); err != nil {
+	if _, err := draftStore(root).Draft(draft.ID); err != nil {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
 	}
 	for _, identifier := range []string{"absent", "../absent"} {
@@ -818,10 +855,10 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
 		}
 	}
-	if err := draftStore(root).discardDraft(draft.ID); err != nil {
+	if err := draftStore(root).DiscardDraft(draft.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := draftStore(root).loadDraft(draft.ID); !errors.Is(err, ErrNoDraft) {
+	if _, err := draftStore(root).Draft(draft.ID); !errors.Is(err, ErrNoDraft) {
 		t.Errorf("draft after the retry = %v, want ErrNoDraft", err)
 	}
 }
@@ -867,7 +904,7 @@ func TestAStaleCopyIsSweptAndAFreshOneKept(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	id := createDraft(t, instance, config, nil).ID
 	dir := filepath.Join(instanceRoot(config), draftFilesDir(id))
-	if err := os.MkdirAll(dir, disk.DirMode); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(dir, draftCopyPrefix+"stale")
@@ -896,7 +933,7 @@ func TestAnOrphanDirectoryDoesNotBlockWritesAndGoesOnceEmptied(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	id := createDraft(t, instance, config, nil).ID
 	orphan := filepath.Join(instanceRoot(config), draftFilesDir(id), "orphan")
-	if err := os.MkdirAll(orphan, disk.DirMode); err != nil {
+	if err := os.MkdirAll(orphan, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	content := filepath.Join(orphan, "left.bin")
