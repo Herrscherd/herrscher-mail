@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
@@ -12,22 +13,37 @@ import (
 )
 
 type provider interface {
-	pass(ctx context.Context, a *account, lib *library, between func()) (complete bool, err error)
-	ownAddress(a *account) (string, error)
-	selfAddresses(a *account) ([]string, error)
+	pass(ctx context.Context, lib *library, between func()) (complete bool, err error)
+	ownAddress(lib *library) (string, error)
+	selfAddresses(lib *library) ([]string, error)
 	writable() bool
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 }
 
-type gmailProvider struct{}
+type providerDeps struct {
+	root       string
+	exclusions mailbox.Exclusions
+	guards     *guardTable
+	clock      func() time.Time
+	examinable int
+	secrets    contracts.ConnectorSecrets
+	courier    gmailCourier
+}
 
-func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, between func()) (bool, error) {
-	token, err := acct.accessToken(ctx)
+type gmailProvider struct {
+	courier    gmailCourier
+	root       string
+	exclusions mailbox.Exclusions
+	guards     *guardTable
+	clock      func() time.Time
+}
+
+func (p gmailProvider) pass(ctx context.Context, lib *library, between func()) (bool, error) {
+	client, err := p.courier.open(ctx)
 	if err != nil {
 		return false, err
 	}
-	client := newRemote(acct.api, acct.http, token, acct.backoff).WithBudget(requestsPerPass)
-	gmailPass, err := newGmailSync(lib, acct.exclusions, client, acct.guards.of(acct.root), acct.clock)
+	gmailPass, err := newGmailSync(lib, p.exclusions, client.WithBudget(requestsPerPass), p.guards.of(p.root), p.clock)
 	if err != nil {
 		return false, err
 	}
@@ -36,9 +52,9 @@ func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, betw
 	return !gmailPass.partial, err
 }
 
-func (gmailProvider) ownAddress(acct *account) (string, error) {
+func (gmailProvider) ownAddress(lib *library) (string, error) {
 	var state syncState
-	found, err := acct.draftStore().ReadJSON(syncFile, &state)
+	found, err := lib.ReadJSON(syncFile, &state)
 	if errors.Is(err, disk.ErrCorrupt) || errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -51,6 +67,25 @@ func (gmailProvider) ownAddress(acct *account) (string, error) {
 	return state.Address, nil
 }
 
+func (p gmailProvider) selfAddresses(lib *library) ([]string, error) {
+	own, err := p.ownAddress(lib)
+	if err != nil {
+		return nil, err
+	}
+	known, err := knownAliasesIn(lib)
+	if err != nil {
+		return nil, err
+	}
+	addresses := make([]string, 0, len(known)+1)
+	if own != "" {
+		addresses = append(addresses, own)
+	}
+	for _, alias := range known {
+		addresses = append(addresses, alias.Address)
+	}
+	return addresses, nil
+}
+
 func (gmailProvider) writable() bool {
 	return true
 }
@@ -60,18 +95,19 @@ func (gmailProvider) liveCopies(*library) (func(mailbox.Message) bool, error) {
 }
 
 type imapProvider struct {
-	settings imapSettings
+	settings   imapSettings
+	secrets    contracts.ConnectorSecrets
+	root       string
+	exclusions mailbox.Exclusions
+	guards     *guardTable
+	examinable int
 }
 
-func (p *imapProvider) pass(ctx context.Context, a *account, lib *library, _ func()) (bool, error) {
-	return a.imapPass(ctx, lib, p.settings)
-}
-
-func (p *imapProvider) ownAddress(*account) (string, error) {
+func (p *imapProvider) ownAddress(*library) (string, error) {
 	return p.settings.address, nil
 }
 
-func (p *imapProvider) selfAddresses(*account) ([]string, error) {
+func (p *imapProvider) selfAddresses(*library) ([]string, error) {
 	return append([]string{p.settings.address}, p.settings.aliases...), nil
 }
 
@@ -93,15 +129,15 @@ func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, err
 	return func(message mailbox.Message) bool { return known[message.ID] }, nil
 }
 
-func providerFor(config contracts.ConnectorConfig) (provider, error) {
+func providerFor(config contracts.ConnectorConfig, deps providerDeps) (provider, error) {
 	if config.Kind != kindIMAP {
-		return gmailProvider{}, nil
+		return gmailProvider{courier: deps.courier, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, clock: deps.clock}, nil
 	}
 	settings, err := parseIMAPSettings(config.Settings)
 	if err != nil {
 		return nil, err
 	}
-	return &imapProvider{settings: settings}, nil
+	return &imapProvider{settings: settings, secrets: deps.secrets, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, examinable: deps.examinable}, nil
 }
 
 func (a *account) refuseWrites() error {

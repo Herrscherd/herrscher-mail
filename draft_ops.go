@@ -72,7 +72,7 @@ func draftWrite(_ context.Context, box *account, call contracts.OperationCall) (
 }
 
 func (a *account) ownAddress() (string, error) {
-	return a.provider.ownAddress(a)
+	return a.provider.ownAddress(a.draftStore())
 }
 
 func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {

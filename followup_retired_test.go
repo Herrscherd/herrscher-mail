@@ -69,7 +69,7 @@ func (b *imapFollowBox) leaveOnlyARetiredCopy(t *testing.T) {
 		b.fake.add(b.sent, threadedRaw(fakeIMAPUser, fakeIMAPUser, identifier, "", imapPlainType, b.sentAt.Add(time.Hour)), imapFlagSeen)
 	}
 	b.fake.setValidity(b.sent, 2)
-	b.account.examinable = 1
+	setExaminable(t, b.account, 1)
 	syncIMAP(t, b.account)
 	if copies := b.questions(t); len(copies) != 1 {
 		t.Fatalf("stored copies of the send = %+v, want the retired one", copies)
@@ -190,7 +190,7 @@ func TestIMAPDelayChangedOnARetiredCopyRaisesItsNoticeOnceTheSendIsReadAgain(t *
 	if standing := standingNotices(t, box.account); len(before) != 1 || len(standing) != 0 {
 		t.Fatalf("notices = %v then %v after the change of delay, want one then none", before, standing)
 	}
-	box.account.examinable = maxStoredMessages
+	setExaminable(t, box.account, maxStoredMessages)
 	syncIMAP(t, box.account)
 	if standing := standingNotices(t, box.account); len(standing) != 1 || standing[0] == before[0] {
 		t.Fatalf("notices = %v once the send is read again, want one at the new due time", standing)

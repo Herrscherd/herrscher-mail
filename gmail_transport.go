@@ -22,12 +22,20 @@ func (c gmailCourier) accepts(size int) error {
 	return remoteError(gmail.CheckSize(size))
 }
 
-func (c gmailCourier) dial(ctx context.Context) (transport, error) {
+func (c gmailCourier) open(ctx context.Context) (remote, error) {
 	token, err := accessTokenFrom(ctx, c.secrets)
+	if err != nil {
+		return remote{}, err
+	}
+	return newRemote(c.api, c.http, token, c.backoff), nil
+}
+
+func (c gmailCourier) dial(ctx context.Context) (transport, error) {
+	client, err := c.open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return gmailTransport{client: newRemote(c.api, c.http, token, c.backoff)}, nil
+	return gmailTransport{client: client}, nil
 }
 
 type gmailTransport struct {

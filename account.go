@@ -20,7 +20,6 @@ const httpTimeout = 60 * time.Second
 type account struct {
 	root        string
 	capacity    int
-	examinable  int
 	exclusions  mailbox.Exclusions
 	api         string
 	http        *http.Client
@@ -54,14 +53,23 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := providerFor(config)
+	root := filepath.Join(config.Dir, config.Instance.String())
+	courier := gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets}
+	chosen, err := providerFor(config, providerDeps{
+		root:       root,
+		exclusions: excluded,
+		guards:     guards,
+		clock:      clock,
+		examinable: maxStoredMessages,
+		secrets:    secrets,
+		courier:    courier,
+	})
 	if err != nil {
 		return nil, err
 	}
 	return &account{
-		root:        filepath.Join(config.Dir, config.Instance.String()),
+		root:        root,
 		capacity:    maxStoredMessages,
-		examinable:  maxStoredMessages,
 		exclusions:  excluded,
 		api:         api,
 		http:        client,
@@ -72,7 +80,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		clock:       clock,
 		followDelay: followDelay,
 		provider:    chosen,
-		courier:     gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets},
+		courier:     courier,
 	}, nil
 }
 
@@ -166,7 +174,7 @@ func (a *account) sync(ctx context.Context) error {
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
-	return a.provider.pass(ctx, a, lib, between)
+	return a.provider.pass(ctx, lib, between)
 }
 
 func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {
