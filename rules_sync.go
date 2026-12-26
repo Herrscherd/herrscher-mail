@@ -14,18 +14,6 @@ import (
 
 const horizonFile = "rules_horizon.json"
 
-type ruleVerdict struct {
-	message mailbox.Message
-	seen    []string
-	matched []string
-	edit    change
-}
-
-type ruleBatch struct {
-	edit     change
-	verdicts []ruleVerdict
-}
-
 func (s *gmailSync) applyRules(ctx context.Context) error {
 	stored, err := s.library.rules()
 	if err != nil || len(stored) == 0 {
@@ -46,13 +34,14 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 	return errors.Join(planErr, s.guard.writeRemote(ctx, func() error { return s.commitRules(ctx, verdicts, observed) }))
 }
 
-func (s *gmailSync) planRules(stored []storedRule, labels []mailbox.Label) ([]ruleVerdict, error) {
-	var verdicts []ruleVerdict
+func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]mailbox.Verdict, error) {
+	var verdicts []mailbox.Verdict
 	var failures []error
+	var checks []mailbox.RuleCheck
 	entries := s.library.list()
 	for index := range entries {
 		entry := entries[index]
-		pending := unseenRules(stored, entry)
+		pending := mailbox.UnseenRules(stored, entry, rulesFolders())
 		if len(pending) == 0 {
 			continue
 		}
@@ -64,70 +53,37 @@ func (s *gmailSync) planRules(stored []storedRule, labels []mailbox.Label) ([]ru
 		if s.exclusions.ExcludesMessage(message) {
 			continue
 		}
-		verdict, err := evaluateRules(message, pending, labels)
+		checks, err = appendRuleChecks(checks[:0], pending)
 		if err != nil {
 			failures = append(failures, err)
 			continue
 		}
-		verdicts = append(verdicts, verdict)
+		verdicts = append(verdicts, mailbox.EvaluateRules(message, checks, labels, rulesFolders()))
 	}
 	return verdicts, errors.Join(failures...)
 }
 
-func unseenRules(stored []storedRule, entry mailbox.Message) []storedRule {
-	if entry.RulesClosed || !arrived(entry) {
-		return nil
-	}
-	var pending []storedRule
-	for _, rule := range stored {
-		if !entry.Date.Before(rule.Created) && !slices.Contains(entry.RulesSeen, rule.Name) {
-			pending = append(pending, rule)
-		}
-	}
-	return pending
-}
-
-func arrived(entry mailbox.Message) bool {
-	for _, labelID := range entry.LabelIDs {
-		switch labelID {
-		case mailbox.DraftLabel, gmailSpam, gmailTrash:
-			return false
-		}
-	}
-	return !slices.Contains(entry.LabelIDs, mailbox.SentLabel) || slices.Contains(entry.LabelIDs, gmailInbox)
-}
-
-func evaluateRules(message mailbox.Message, pending []storedRule, labels []mailbox.Label) (ruleVerdict, error) {
-	verdict := ruleVerdict{message: message}
-	var claimed []string
-	claimedDestination := ""
-	for _, rule := range pending {
+func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mailbox.RuleCheck, error) {
+	for index := range pending {
+		rule := pending[index]
 		request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
 		if err != nil {
-			return ruleVerdict{}, err
+			return checks, err
 		}
-		verdict.seen = append(verdict.seen, rule.Name)
-		if !request.query.Matches(message) {
-			continue
-		}
-		verdict.matched = append(verdict.matched, rule.Name)
-		destination := rule.destination()
-		moves := destination == "" || claimedDestination == "" || claimedDestination == destination
-		if moves && destination != "" {
-			claimedDestination = destination
-		}
-		full := rule.edit(labels, moves)
-		verdict.edit = verdict.edit.with(full.excluding(claimed))
-		claimed = unionIDs(claimed, full.ids())
+		checks = append(checks, mailbox.RuleCheck{Rule: rule, Query: request.query})
 	}
-	return verdict, nil
+	return checks, nil
 }
 
-func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, observed uint64) error {
-	var markOnly, active []ruleVerdict
+func rulesFolders() mailbox.Folders {
+	return mailbox.Folders{Inbox: gmailInbox, Trash: gmailTrash, Spam: gmailSpam}
+}
+
+func (s *gmailSync) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
+	var markOnly, active []mailbox.Verdict
 	for index := range verdicts {
 		verdict := verdicts[index]
-		if s.guard.changedSince(verdict.message.ID, observed) || verdict.edit.empty() {
+		if s.guard.changedSince(verdict.Message.ID, observed) || verdict.Edit.Empty() {
 			markOnly = append(markOnly, verdict)
 			continue
 		}
@@ -135,11 +91,11 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 	}
 	_, staleErr := s.markRules(markOnly)
 	failures := []error{staleErr}
-	for _, batch := range groupRules(active) {
-		for start := 0; start < len(batch.verdicts); start += maxBatchIDs {
-			chunk := batch.verdicts[start:min(start+maxBatchIDs, len(batch.verdicts))]
+	for _, batch := range mailbox.GroupByEdit(active) {
+		for start := 0; start < len(batch.Verdicts); start += maxBatchIDs {
+			chunk := batch.Verdicts[start:min(start+maxBatchIDs, len(batch.Verdicts))]
 			marked, markErr := s.markRules(chunk)
-			err := s.sendRules(ctx, marked, batch.edit)
+			err := s.sendRules(ctx, marked, batch.Edit)
 			failures = append(failures, markErr, err)
 			if err != nil && stopsRules(ctx, err) {
 				return errors.Join(failures...)
@@ -149,11 +105,11 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 	return errors.Join(failures...)
 }
 
-func (s *gmailSync) sendRules(ctx context.Context, verdicts []ruleVerdict, edit change) error {
+func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, edit mailbox.Change) error {
 	if len(verdicts) == 0 {
 		return nil
 	}
-	request := modifyRequest{IDs: verdictIDs(verdicts), AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove}
+	request := modifyRequest{IDs: mailbox.VerdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
 	if err := s.client.batchModify(ctx, request); err != nil {
 		if definitelyNotApplied(err) {
 			return errors.Join(err, s.unmarkRules(verdicts))
@@ -171,43 +127,16 @@ func stopsRules(ctx context.Context, err error) bool {
 	return found && (status.code == http.StatusTooManyRequests || status.code == http.StatusForbidden)
 }
 
-func groupRules(verdicts []ruleVerdict) []ruleBatch {
-	var batches []ruleBatch
-	for index := range verdicts {
-		verdict := verdicts[index]
-		index := slices.IndexFunc(batches, func(batch ruleBatch) bool { return sameEdit(batch.edit, verdict.edit) })
-		if index < 0 {
-			batches = append(batches, ruleBatch{edit: verdict.edit})
-			index = len(batches) - 1
-		}
-		batches[index].verdicts = append(batches[index].verdicts, verdict)
-	}
-	return batches
-}
-
-func sameEdit(first, second change) bool {
-	return slices.Equal(first.add, second.add) && slices.Equal(first.remove, second.remove) && first.clearSnooze == second.clearSnooze
-}
-
-func verdictIDs(verdicts []ruleVerdict) []string {
-	ids := make([]string, 0, len(verdicts))
-	for index := range verdicts {
-		verdict := verdicts[index]
-		ids = append(ids, verdict.message.ID)
-	}
-	return ids
-}
-
-func (s *gmailSync) markRules(verdicts []ruleVerdict) ([]ruleVerdict, error) {
+func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, error) {
 	if len(verdicts) == 0 {
 		return nil, nil
 	}
-	var marked []ruleVerdict
+	var marked []mailbox.Verdict
 	err := s.guard.hold(func() error {
 		var failures []error
 		for index := range verdicts {
 			verdict := verdicts[index]
-			message, err := s.library.get(verdict.message.ID)
+			message, err := s.library.get(verdict.Message.ID)
 			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
@@ -215,9 +144,7 @@ func (s *gmailSync) markRules(verdicts []ruleVerdict) ([]ruleVerdict, error) {
 				failures = append(failures, err)
 				continue
 			}
-			message.RulesSeen = unionIDs(message.RulesSeen, verdict.seen)
-			message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
-			if putErr := s.library.put(message); putErr != nil {
+			if putErr := s.library.put(mailbox.MarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 				continue
 			}
@@ -228,12 +155,12 @@ func (s *gmailSync) markRules(verdicts []ruleVerdict) ([]ruleVerdict, error) {
 	return marked, err
 }
 
-func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
+func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 	return s.guard.hold(func() error {
 		var failures []error
 		for index := range verdicts {
 			verdict := verdicts[index]
-			message, err := s.library.get(verdict.message.ID)
+			message, err := s.library.get(verdict.Message.ID)
 			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
@@ -241,7 +168,7 @@ func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
 				failures = append(failures, err)
 				continue
 			}
-			if putErr := s.library.put(unmarkVerdict(message, verdict)); putErr != nil {
+			if putErr := s.library.put(mailbox.UnmarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 			}
 		}
@@ -249,25 +176,15 @@ func (s *gmailSync) unmarkRules(verdicts []ruleVerdict) error {
 	})
 }
 
-func unmarkVerdict(message mailbox.Message, verdict ruleVerdict) mailbox.Message {
-	for _, name := range verdict.seen {
-		message.RulesSeen = withoutName(message.RulesSeen, name)
-	}
-	for _, name := range verdict.matched {
-		message.RulesMatched = withoutName(message.RulesMatched, name)
-	}
-	return message
+func (s *gmailSync) relabelRules(verdicts []mailbox.Verdict, edit mailbox.Change) error {
+	return s.guard.mutate(mailbox.VerdictIDs(verdicts), func() error { return s.writeLabels(verdicts, edit) })
 }
 
-func (s *gmailSync) relabelRules(verdicts []ruleVerdict, edit change) error {
-	return s.guard.mutate(verdictIDs(verdicts), func() error { return s.writeLabels(verdicts, edit) })
-}
-
-func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
+func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change) error {
 	var failures []error
 	var touched []string
 	for index := range verdicts {
-		message, err := s.library.get(verdicts[index].message.ID)
+		message, err := s.library.get(verdicts[index].Message.ID)
 		if errors.Is(err, ErrNoMessage) {
 			continue
 		}
@@ -275,7 +192,7 @@ func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
 			failures = append(failures, err)
 			continue
 		}
-		message = mailbox.WithLabels(message, edit.apply(message.LabelIDs))
+		message = mailbox.WithLabels(message, edit.Apply(message.LabelIDs))
 		if putErr := s.library.put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue
@@ -298,17 +215,11 @@ func (l *library) forgetRule(name string) error {
 			failures = append(failures, err)
 			continue
 		}
-		message.RulesSeen = withoutName(message.RulesSeen, name)
-		message.RulesMatched = withoutName(message.RulesMatched, name)
-		if putErr := l.put(message); putErr != nil {
+		if putErr := l.put(mailbox.ForgetRule(message, name)); putErr != nil {
 			failures = append(failures, putErr)
 		}
 	}
 	return errors.Join(errors.Join(failures...), l.dropIndex())
-}
-
-func withoutName(names []string, name string) []string {
-	return slices.DeleteFunc(slices.Clone(names), func(other string) bool { return other == name })
 }
 
 func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) {

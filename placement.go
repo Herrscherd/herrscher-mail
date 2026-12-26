@@ -17,8 +17,8 @@ const (
 	folderSnoozed = "snoozed"
 	folderSent    = "sent"
 	folderDrafts  = "drafts"
-	folderArchive = "archive"
-	folderTrash   = "trash"
+	folderArchive = mailbox.ActionArchive
+	folderTrash   = mailbox.ActionTrash
 	folderSpam    = "spam"
 	folderAll     = "all"
 	stateUnread   = "unread"
@@ -31,7 +31,6 @@ const (
 	stateSent     = "sent"
 	stateDraft    = "draft"
 	defaultFolder = folderInbox
-	labelTypeUser = "user"
 )
 
 func systemFolders() []string {
@@ -146,7 +145,7 @@ func (l *library) layout() (placement, error) {
 	var users []string
 	for _, item := range labels {
 		names[item.ID] = item.Name
-		if item.Type == labelTypeUser {
+		if item.Type == mailbox.UserLabelType {
 			users = append(users, item.Name)
 		}
 	}

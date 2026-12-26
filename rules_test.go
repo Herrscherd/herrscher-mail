@@ -16,6 +16,8 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
+const ruleLimit = 50
+
 func ruleFuture() time.Time {
 	return time.Date(2099, 1, 1, 9, 0, 0, 0, time.UTC)
 }
@@ -162,8 +164,8 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}}
-	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
+	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
+	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	if got := modifyCount(fake); got != 0 {
@@ -195,8 +197,8 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}}
-	err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0)
+	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}}
+	err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0)
 	if !errors.Is(err, errBudgetSpent) {
 		t.Fatalf("commit with a spent budget = %v, want errBudgetSpent", err)
 	}
@@ -211,7 +213,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Errorf("the rule was marked seen although nothing was applied: %v", message.RulesSeen)
 	}
 	sync.client.budget = nil
-	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0); err != nil {
+	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0); err != nil {
 		t.Fatal(err)
 	}
 	message, err = lib.get("n1")
@@ -231,7 +233,7 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 	if err = lib.put(mailbox.Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	stored := []storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
+	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
 	sync := &gmailSync{library: lib, exclusions: mustExclude(t, "bank.example")}
 	verdicts, err := sync.planRules(stored, nil)
 	if err != nil {
@@ -281,13 +283,13 @@ func TestRuleSetRefusesAnUnreadableFileAndKeepsItAsItIs(t *testing.T) {
 func TestRuleCountAndActionsAreBounded(t *testing.T) {
 	_, instance, _, config := ruleMailbox(t)
 	conditions := map[string]string{paramQuery: "Colis"}
-	for index := range maxRules {
+	for index := range ruleLimit {
 		if err := setRule(instance, config, "r"+string(rune('a'+index/26))+string(rune('a'+index%26)), "star", conditions); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := setRule(instance, config, "overflow", "star", conditions); !errors.Is(err, ErrTooManyRules) {
-		t.Errorf("rule number %d = %v, want ErrTooManyRules", maxRules+1, err)
+		t.Errorf("rule number %d = %v, want ErrTooManyRules", ruleLimit+1, err)
 	}
 	if err := setRule(instance, config, "ra", "star,unstar,read,unread,archive,trash", conditions); !errors.Is(err, ErrTooManyRuleActions) {
 		t.Errorf("six actions = %v, want ErrTooManyRuleActions", err)

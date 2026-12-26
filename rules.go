@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -25,11 +24,6 @@ const (
 	paramRuleName       = "name"
 	paramRuleActions    = "actions"
 	paramGroup          = "group"
-	maxRules            = 50
-	maxRuleActions      = 5
-	ruleLabel           = "label"
-	ruleUnlabel         = "unlabel"
-	ruleSeparator       = ":"
 	keyRulesEmpty       = "mail.rules.empty"
 	keyRuleLine         = "mail.rule.line"
 	keyRuleMissing      = "mail.rule.missing_label"
@@ -38,15 +32,6 @@ const (
 	textActions         = "Actions"
 	textLabels          = "Labels"
 )
-
-var ruleNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-
-type storedRule struct {
-	Name       string            `json:"name"`
-	Created    time.Time         `json:"created"`
-	Conditions map[string]string `json:"conditions"`
-	Actions    []string          `json:"actions"`
-}
 
 type ruleView struct {
 	Name       string            `json:"name"`
@@ -87,8 +72,8 @@ func ruleSetParams() []contracts.OperationParam {
 	return append(params, conditionParams()...)
 }
 
-func (l *library) rules() ([]storedRule, error) {
-	var stored []storedRule
+func (l *library) rules() ([]mailbox.Rule, error) {
+	var stored []mailbox.Rule
 	_, err := l.readJSON(rulesFile, &stored)
 	if errors.Is(err, errCorrupt) {
 		return nil, ErrRulesUnreadable
@@ -96,7 +81,7 @@ func (l *library) rules() ([]storedRule, error) {
 	return stored, err
 }
 
-func (l *library) saveRules(stored []storedRule) error {
+func (l *library) saveRules(stored []mailbox.Rule) error {
 	if len(stored) == 0 {
 		return l.removeFile(rulesFile)
 	}
@@ -131,39 +116,26 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 		return contracts.OperationOutput{}, err
 	}
 	for _, token := range actions {
-		if refusal := checkRuleAction(token, labels); refusal != nil {
-			return contracts.OperationOutput{}, refusal
+		if refusal := mailbox.CheckRuleAction(token, labels); refusal != nil {
+			return contracts.OperationOutput{}, ruleRefusal(refusal)
 		}
 	}
-	rule := storedRule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
+	rule := mailbox.Rule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
 	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
 			return readErr
 		}
-		stored, upsertErr := upsertRule(stored, rule)
+		stored, upsertErr := mailbox.UpsertRule(stored, rule)
 		if upsertErr != nil {
-			return upsertErr
+			return ruleRefusal(upsertErr)
 		}
 		return lib.saveRules(stored)
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: rule.view(labels)}, nil
-}
-
-func upsertRule(stored []storedRule, rule storedRule) ([]storedRule, error) {
-	index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == rule.Name })
-	if index >= 0 {
-		rule.Created = stored[index].Created
-		stored[index] = rule
-		return stored, nil
-	}
-	if len(stored) >= maxRules {
-		return nil, ErrTooManyRules
-	}
-	return append(stored, rule), nil
+	return contracts.OperationOutput{Data: viewOf(rule, labels)}, nil
 }
 
 func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -183,7 +155,7 @@ func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (
 		if readErr != nil {
 			return readErr
 		}
-		index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == name })
+		index := slices.IndexFunc(stored, func(existing mailbox.Rule) bool { return existing.Name == name })
 		if index < 0 {
 			return ErrRuleNotFound
 		}
@@ -211,26 +183,26 @@ func ruleTest(ctx context.Context, box *account, call contracts.OperationCall) (
 	return found.output(request), nil
 }
 
-func namedRule(box *account, call contracts.OperationCall) (storedRule, error) {
+func namedRule(box *account, call contracts.OperationCall) (mailbox.Rule, error) {
 	name, err := ruleNameOf(call)
 	if err != nil {
-		return storedRule{}, err
+		return mailbox.Rule{}, err
 	}
 	return ruleNamed(box, name)
 }
 
-func ruleNamed(box *account, name string) (storedRule, error) {
+func ruleNamed(box *account, name string) (mailbox.Rule, error) {
 	lib, err := box.openLibrary()
 	if err != nil {
-		return storedRule{}, err
+		return mailbox.Rule{}, err
 	}
 	stored, err := lib.rules()
 	if err != nil {
-		return storedRule{}, err
+		return mailbox.Rule{}, err
 	}
-	index := slices.IndexFunc(stored, func(existing storedRule) bool { return existing.Name == name })
+	index := slices.IndexFunc(stored, func(existing mailbox.Rule) bool { return existing.Name == name })
 	if index < 0 {
-		return storedRule{}, ErrRuleNotFound
+		return mailbox.Rule{}, ErrRuleNotFound
 	}
 	return stored[index], nil
 }
@@ -249,56 +221,22 @@ func rulesList(_ context.Context, box *account, _ contracts.OperationCall) (cont
 		return contracts.OperationOutput{}, err
 	}
 	views := make([]ruleView, 0, len(stored))
-	for _, rule := range stored {
-		views = append(views, rule.view(labels))
+	for index := range stored {
+		views = append(views, viewOf(stored[index], labels))
 	}
 	return contracts.OperationOutput{Data: views}, nil
 }
 
 func ruleNameOf(call contracts.OperationCall) (string, error) {
-	name, _ := call.Value(paramRuleName)
-	if !ruleNamePattern.MatchString(name) {
-		return "", ErrBadRuleName
-	}
-	return name, nil
+	raw, _ := call.Value(paramRuleName)
+	name, err := mailbox.ParseRuleName(raw)
+	return name, ruleRefusal(err)
 }
 
 func ruleActionsOf(call contracts.OperationCall) ([]string, error) {
 	raw, _ := call.Value(paramRuleActions)
-	var actions []string
-	for _, field := range strings.Split(raw, ",") {
-		token := strings.TrimSpace(field)
-		if token == "" {
-			continue
-		}
-		if !validRuleAction(token) {
-			return nil, ErrBadRuleAction
-		}
-		actions = append(actions, token)
-	}
-	switch {
-	case len(actions) == 0:
-		return nil, ErrNoRuleAction
-	case len(actions) > maxRuleActions:
-		return nil, ErrTooManyRuleActions
-	case destinationCount(actions) > 1:
-		return nil, ErrBadRuleAction
-	}
-	return actions, nil
-}
-
-func destinationCount(actions []string) int {
-	count := 0
-	for _, token := range actions {
-		if moveAction(token) {
-			count++
-		}
-	}
-	return count
-}
-
-func moveAction(token string) bool {
-	return token == folderArchive || token == folderTrash
+	actions, err := mailbox.ParseRuleActions(raw)
+	return actions, ruleRefusal(err)
 }
 
 func ruleConditionsOf(call contracts.OperationCall) (map[string]string, error) {
@@ -314,108 +252,28 @@ func ruleConditionsOf(call contracts.OperationCall) (map[string]string, error) {
 	return conditions, nil
 }
 
-func validRuleAction(token string) bool {
-	if _, fixed := fixedAction(token); fixed {
-		return true
-	}
-	kind, name, found := strings.Cut(token, ruleSeparator)
-	return found && (kind == ruleLabel || kind == ruleUnlabel) && name != ""
-}
-
-func fixedAction(token string) (change, bool) {
-	switch token {
-	case "star":
-		return change{add: []string{mailbox.StarredLabel}}, true
-	case "unstar":
-		return change{remove: []string{mailbox.StarredLabel}}, true
-	case "read":
-		return change{remove: []string{mailbox.UnreadLabel}}, true
-	case "unread":
-		return change{add: []string{mailbox.UnreadLabel}}, true
-	case "archive":
-		return moveChange(folderArchive)
-	case "trash":
-		return moveChange(folderTrash)
-	}
-	return change{}, false
-}
-
-func checkRuleAction(token string, labels []mailbox.Label) error {
-	if _, fixed := fixedAction(token); fixed {
-		return nil
-	}
-	_, name, _ := strings.Cut(token, ruleSeparator)
-	label, found := ruleLabelOf(labels, name)
+func ruleRefusal(err error) error {
 	switch {
-	case !found:
+	case errors.Is(err, mailbox.ErrRuleName):
+		return ErrBadRuleName
+	case errors.Is(err, mailbox.ErrRuleAction):
+		return ErrBadRuleAction
+	case errors.Is(err, mailbox.ErrRuleNoAction):
+		return ErrNoRuleAction
+	case errors.Is(err, mailbox.ErrRuleTooManyActions):
+		return ErrTooManyRuleActions
+	case errors.Is(err, mailbox.ErrRuleUnknownLabel):
 		return ErrUnknownLabel
-	case label.Type != labelTypeUser:
+	case errors.Is(err, mailbox.ErrRuleSystemLabel):
 		return ErrRuleSystemLabel
+	case errors.Is(err, mailbox.ErrRuleFull):
+		return ErrTooManyRules
 	}
-	return nil
+	return err
 }
 
-func actionChange(token string, labels []mailbox.Label) change {
-	if action, fixed := fixedAction(token); fixed {
-		return action
-	}
-	kind, name, _ := strings.Cut(token, ruleSeparator)
-	label, found := ruleLabelOf(labels, name)
-	if !found || label.Type != labelTypeUser {
-		return change{}
-	}
-	if kind == ruleUnlabel {
-		return change{remove: []string{label.ID}}
-	}
-	return change{add: []string{label.ID}}
-}
-
-func ruleLabelOf(labels []mailbox.Label, wanted string) (mailbox.Label, bool) {
-	index := slices.IndexFunc(labels, func(label mailbox.Label) bool { return label.ID == wanted || label.Name == wanted })
-	if index < 0 {
-		return mailbox.Label{}, false
-	}
-	return labels[index], true
-}
-
-func missingLabel(token string, labels []mailbox.Label) string {
-	if _, fixed := fixedAction(token); fixed {
-		return ""
-	}
-	_, name, _ := strings.Cut(token, ruleSeparator)
-	if _, found := ruleLabelOf(labels, name); found {
-		return ""
-	}
-	return name
-}
-
-func (r storedRule) destination() string {
-	index := slices.IndexFunc(r.Actions, moveAction)
-	if index < 0 {
-		return ""
-	}
-	return r.Actions[index]
-}
-
-func (r storedRule) edit(labels []mailbox.Label, moves bool) change {
-	var total change
-	for _, token := range r.Actions {
-		if !moves && moveAction(token) {
-			continue
-		}
-		total = total.with(actionChange(token, labels))
-	}
-	return total
-}
-
-func (r storedRule) view(labels []mailbox.Label) ruleView {
-	var missing []string
-	for _, token := range r.Actions {
-		if name := missingLabel(token, labels); name != "" {
-			missing = append(missing, name)
-		}
-	}
-	return ruleView{Name: r.Name, Conditions: r.Conditions, Actions: r.Actions, Missing: missing}
+func viewOf(rule mailbox.Rule, labels []mailbox.Label) ruleView {
+	return ruleView{Name: rule.Name, Conditions: rule.Conditions, Actions: rule.Actions, Missing: rule.Missing(labels)}
 }
 
 func rulesText(view contracts.TextView) (string, error) {

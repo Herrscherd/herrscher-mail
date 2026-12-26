@@ -164,7 +164,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
 	a := &account{root: root, files: osFiles()}
-	if err := a.applyEdit([]string{"gone", "0d4"}, change{add: []string{mailbox.UnreadLabel}}); err != nil {
+	if err := a.applyEdit([]string{"gone", "0d4"}, mailbox.Change{Add: []string{mailbox.UnreadLabel}}); err != nil {
 		t.Fatalf("an edit with a vanished message = %v", err)
 	}
 	lib, err := openLibrary(root)
@@ -199,7 +199,7 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 		if getErr != nil {
 			return getErr
 		}
-		return fresh.put(mailbox.WithLabels(message, change{add: []string{mailbox.StarredLabel}}.apply(message.LabelIDs)))
+		return fresh.put(mailbox.WithLabels(message, mailbox.Change{Add: []string{mailbox.StarredLabel}}.Apply(message.LabelIDs)))
 	})
 	if err != nil {
 		t.Fatal(err)

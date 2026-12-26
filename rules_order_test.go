@@ -284,7 +284,7 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules := []storedRule{
+	rules := []mailbox.Rule{
 		{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}},
 		{Name: "friend", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Plan"}, Actions: []string{"label:Projets"}},
 	}
