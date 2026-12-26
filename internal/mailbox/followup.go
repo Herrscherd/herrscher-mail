@@ -22,8 +22,7 @@ const (
 )
 
 var (
-	// ErrBadDelay refuses a delay that is not a positive span of at most a year.
-	ErrBadDelay = errors.New("the follow-up delay is not a positive span of at most a year")
+	errBadDelay = errors.New("the follow-up delay is not a positive span of at most a year")
 	dayDelay    = regexp.MustCompile(`^(\d{1,4})d$`)
 )
 
@@ -77,7 +76,7 @@ type threadIndex map[string][]Message
 func ParseDelay(raw string) (time.Duration, error) {
 	delay, err := delayOf(strings.TrimSpace(raw))
 	if err != nil || delay <= 0 || delay > MaxDelay {
-		return 0, ErrBadDelay
+		return 0, errBadDelay
 	}
 	return delay, nil
 }

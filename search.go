@@ -162,7 +162,8 @@ func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 	if err != nil {
 		return searchRequest{}, err
 	}
-	if query, err = query.WithFlags(unread, attachment).WithDates(since, until); err != nil {
+	flagged := query.WithFlags(unread, attachment)
+	if query, err = flagged.WithDates(since, until); err != nil {
 		return searchRequest{}, criterionRefusal(err)
 	}
 	limit, err := limitOf(call)
@@ -177,7 +178,7 @@ func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 }
 
 func criterionRefusal(err error) error {
-	params := map[string]string{
+	params := map[mailbox.Criterion]string{
 		mailbox.CriterionQuery: paramQuery,
 		mailbox.CriterionFrom:  paramFrom,
 		mailbox.CriterionTo:    paramTo,

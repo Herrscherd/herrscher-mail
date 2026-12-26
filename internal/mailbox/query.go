@@ -12,21 +12,24 @@ const (
 	corpusSeparator = "\x1f"
 )
 
+// Criterion names a part of a search request.
+type Criterion string
+
 // Names of the criteria a refusal can point to.
 const (
-	CriterionQuery = "query"
-	CriterionFrom  = "from"
-	CriterionTo    = "to"
-	CriterionUntil = "until"
+	CriterionQuery Criterion = "query"
+	CriterionFrom  Criterion = "from"
+	CriterionTo    Criterion = "to"
+	CriterionUntil Criterion = "until"
 )
 
 // CriterionError names the search criterion that is not valid.
 type CriterionError struct {
-	Criterion string
+	Criterion Criterion
 }
 
 func (e CriterionError) Error() string {
-	return "the search criterion " + e.Criterion + " is not valid"
+	return "the search criterion " + string(e.Criterion) + " is not valid"
 }
 
 // Optional is a criterion that the request may leave out.
@@ -65,46 +68,46 @@ func NewQuery(words, sender, recipient string) (Query, error) {
 }
 
 // WithFlags returns the query narrowed by its read and attachment flags.
-func (q Query) WithFlags(unread, attachment Optional[bool]) Query {
-	narrowed := q
+func (q *Query) WithFlags(unread, attachment Optional[bool]) Query {
+	narrowed := *q
 	narrowed.unread, narrowed.attachment = unread, attachment
 	return narrowed
 }
 
 // WithDates returns the query narrowed to the half-open interval [since, until), refused when it is empty.
-func (q Query) WithDates(since, until Optional[time.Time]) (Query, error) {
+func (q *Query) WithDates(since, until Optional[time.Time]) (Query, error) {
 	if since.Set && until.Set && !until.Value.After(since.Value) {
 		return Query{}, CriterionError{Criterion: CriterionUntil}
 	}
-	narrowed := q
+	narrowed := *q
 	narrowed.since, narrowed.until = since, until
 	return narrowed, nil
 }
 
 // Narrowed reports whether the query holds at least one word or one filter.
-func (q Query) Narrowed() bool {
+func (q *Query) Narrowed() bool {
 	return len(q.terms) > 0 || q.from != "" || q.to != "" || q.unread.Set || q.attachment.Set || q.since.Set || q.until.Set
 }
 
 // Fork returns the query with a fold table of its own, for a reader running beside others.
-func (q Query) Fork() Query {
-	forked := q
+func (q *Query) Fork() Query {
+	forked := *q
 	forked.folds = q.folds.fork()
 	return forked
 }
 
 // Filters reports whether a message passes the date, flag and correspondent criteria, without its words.
-func (q Query) Filters(message Message) bool {
+func (q *Query) Filters(message Message) bool {
 	return q.dated(message) && q.flagged(message) && q.correspondents(message)
 }
 
 // Matches reports whether a message passes every criterion, its words included.
-func (q Query) Matches(message Message) bool {
+func (q *Query) Matches(message Message) bool {
 	return q.Filters(message) && q.wordsIn(message)
 }
 
 // Excerpt returns the text around the first word found in the body, else in the subject, or the empty string.
-func (q Query) Excerpt(message Message) string {
+func (q *Query) Excerpt(message Message) string {
 	for _, field := range []string{message.Body, message.Subject} {
 		if excerpt := q.folds.excerpt(field, q.terms); excerpt != "" {
 			return excerpt
@@ -158,7 +161,7 @@ func splitQuery(raw string) ([]string, bool) {
 	return words, !quoted
 }
 
-func addressFilter(folds *foldTable, raw, criterion string) (string, error) {
+func addressFilter(folds *foldTable, raw string, criterion Criterion) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if len(trimmed) > maxQueryBytes {
 		return "", CriterionError{Criterion: criterion}
@@ -166,28 +169,28 @@ func addressFilter(folds *foldTable, raw, criterion string) (string, error) {
 	return folds.text(trimmed), nil
 }
 
-func (q Query) dated(message Message) bool {
+func (q *Query) dated(message Message) bool {
 	if q.since.Set && message.Date.Before(q.since.Value) {
 		return false
 	}
 	return !q.until.Set || message.Date.Before(q.until.Value)
 }
 
-func (q Query) flagged(message Message) bool {
+func (q *Query) flagged(message Message) bool {
 	if q.unread.Set && message.Unread != q.unread.Value {
 		return false
 	}
 	return !q.attachment.Set || (len(message.Attachments) > 0) == q.attachment.Value
 }
 
-func (q Query) correspondents(message Message) bool {
+func (q *Query) correspondents(message Message) bool {
 	if q.from != "" && !strings.Contains(q.folds.text(message.From+" "+message.Sender), q.from) {
 		return false
 	}
 	return q.to == "" || strings.Contains(q.folds.text(message.To+" "+message.Cc+" "+message.Bcc), q.to)
 }
 
-func (q Query) wordsIn(message Message) bool {
+func (q *Query) wordsIn(message Message) bool {
 	if len(q.terms) == 0 {
 		return true
 	}
@@ -200,7 +203,7 @@ func (q Query) wordsIn(message Message) bool {
 	return true
 }
 
-func (q Query) corpusOf(message Message) string {
+func (q *Query) corpusOf(message Message) string {
 	parts := append([]string{message.Subject}, message.Addresses()...)
 	parts = append(parts, message.Body)
 	for _, attachment := range message.Attachments {
