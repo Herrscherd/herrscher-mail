@@ -92,26 +92,30 @@ func (s *imapSync) run(ctx context.Context) error {
 	if err := s.writeLabels(folders); err != nil {
 		return err
 	}
-	if err := s.dropAbsent(listed); err != nil {
+	err = s.readFolders(ctx, folders)
+	if unsafe {
+		err = errors.Join(err, ErrIMAPFolderName)
+	}
+	if err != nil || s.partial {
 		return err
 	}
-	var skipped error
-	if unsafe {
-		skipped = ErrIMAPFolderName
-	}
+	return s.dropAbsent(listed)
+}
+
+func (s *imapSync) readFolders(ctx context.Context, folders []imapFolderInfo) error {
 	for _, folder := range folders {
 		if err := ctx.Err(); err != nil {
-			return errors.Join(err, skipped)
+			return err
 		}
 		if s.spent() {
 			s.partial = true
-			return skipped
+			return nil
 		}
 		if err := s.folder(folder); err != nil {
-			return errors.Join(err, skipped)
+			return err
 		}
 	}
-	return skipped
+	return nil
 }
 
 func checkListing(folders []imapFolderInfo) error {
