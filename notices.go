@@ -24,27 +24,27 @@ const (
 	maxNoticeIDs     = 10
 )
 
-func lateNotice(record outboxRecord) mailbox.Notice {
+func lateNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("late", keyNoticeLate, record)
 }
 
-func refusedNotice(record outboxRecord) mailbox.Notice {
+func refusedNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("refused", keyNoticeRefused, record)
 }
 
-func unbuildableNotice(record outboxRecord) mailbox.Notice {
+func unbuildableNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("unbuildable", keyNoticeUnbuild, record)
 }
 
-func uncertainNotice(record outboxRecord) mailbox.Notice {
+func uncertainNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("uncertain", keyNoticeUncert, record)
 }
 
-func blockedNotice(record outboxRecord) mailbox.Notice {
+func blockedNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("blocked", keyNoticeBlocked, record)
 }
 
-func attemptNotice(kind, key string, record outboxRecord) mailbox.Notice {
+func attemptNotice(kind, key string, record mailbox.Outgoing) mailbox.Notice {
 	return recordNotice(kind+":"+record.ID+":"+record.MessageID, key, record.ID)
 }
 

@@ -268,7 +268,7 @@ func TestAMessageFromAnAliasStaysQueuedWhenTheAliasesCannotBeRead(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decoded[outboxListing](t, listed.Data); len(got.Entries) != 1 || got.Entries[0].State != outboxQueued {
+	if got := decoded[mailbox.OutgoingListing](t, listed.Data); len(got.Entries) != 1 || got.Entries[0].State != mailbox.OutgoingQueued {
 		t.Errorf("outbox = %+v, want the message still queued", got.Entries)
 	}
 }

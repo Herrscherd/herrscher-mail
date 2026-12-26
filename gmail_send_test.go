@@ -14,6 +14,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestTheSendURLUsesTheUploadPath(t *testing.T) {
@@ -86,7 +88,7 @@ func TestALargeAttachmentGoesThroughTheUploadPath(t *testing.T) {
 	if size := len(fake.sends[0]); size < 6<<20 {
 		t.Errorf("the message uploaded is %d bytes, want the 6 MiB attachment inside", size)
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxSent {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingSent {
 		t.Errorf("state = %q, want sent", state)
 	}
 }

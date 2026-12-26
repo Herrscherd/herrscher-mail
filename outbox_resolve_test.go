@@ -8,6 +8,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type uncertainSend struct {
@@ -29,7 +31,7 @@ func uncertainDraft(t *testing.T) uncertainSend {
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	if record := recordOf(t, config, draft.ID); record.State != outboxUncertain {
+	if record := recordOf(t, config, draft.ID); record.State != mailbox.OutgoingUncertain {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
 	return uncertainSend{instance: instance, connector: connector, config: config, fake: fake, faults: fault, id: draft.ID, resolve: func(choice string) error {
@@ -84,7 +86,7 @@ func TestResolvingAKnownOutcomeIsRefused(t *testing.T) {
 	if !errors.Is(err, ErrNotUncertain) {
 		t.Fatalf("resolve of a queued message = %v, want ErrNotUncertain", err)
 	}
-	if record := recordOf(t, config, draft.ID); record.State != outboxQueued {
+	if record := recordOf(t, config, draft.ID); record.State != mailbox.OutgoingQueued {
 		t.Fatalf("state = %s, want queued", record.State)
 	}
 }

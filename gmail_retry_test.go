@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type refusedSends struct {
@@ -62,7 +64,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 	if got := attempts.Load(); got != 1 {
 		t.Fatalf("attempts after the first pass = %d, want 1", got)
 	}
-	if record := recordOf(t, config, first.ID); record.State != outboxQueued {
+	if record := recordOf(t, config, first.ID); record.State != mailbox.OutgoingQueued {
 		t.Fatalf("state = %s, want queued after an unsent refusal", record.State)
 	}
 

@@ -110,7 +110,7 @@ func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want unsent", err)
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxQueued {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingQueued {
 		t.Fatalf("state = %s, want queued", state)
 	}
 	fault.clear()
@@ -135,7 +135,7 @@ func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
 	if errors.Is(pending, contracts.ErrConnectorUnsent) {
 		t.Fatal("a return begun on disk must not be reported as unsent")
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
@@ -158,7 +158,7 @@ func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 		t.Fatalf("cancel = %v, want a pending return", err)
 	}
 	assertDraftReadable(t, instance, config, draft.ID)
-	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
@@ -209,12 +209,12 @@ func TestAQueuedDraftCannotBeEdited(t *testing.T) {
 func TestALateReturnWhoseNoticeFailsIsFinishedByTheNextPass(t *testing.T) {
 	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	backdate(t, config, draft.ID, time.Now().Add(-2*lateAfter))
+	backdate(t, config, draft.ID, time.Now().Add(-2*time.Hour))
 	fault.fail(onFile("write", "notices.json"))
 	if err := syncOnce(connector, config, fake); err == nil {
 		t.Fatal("sync with a failing notice write must report it")
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
@@ -311,7 +311,7 @@ func TestResolvingAnUncertainSendAsSentWhoseRemovalFailsCanBeRetried(t *testing.
 	if err := uncertain.resolve(resolvedSent); err == nil {
 		t.Fatal("resolve with a failing removal must report it")
 	}
-	if state := recordOf(t, uncertain.config, uncertain.id).State; state != outboxUncertain {
+	if state := recordOf(t, uncertain.config, uncertain.id).State; state != mailbox.OutgoingUncertain {
 		t.Fatalf("state = %s, want uncertain after the failed resolve", state)
 	}
 	uncertain.faults.clear()
@@ -364,7 +364,7 @@ func TestAHeldSendIsNotMarkedUncertainByAConcurrentPass(t *testing.T) {
 	second := make(chan error, 1)
 	go func() { second <- syncOnce(connector, config, fake) }()
 	time.Sleep(300 * time.Millisecond)
-	if state := recordOf(t, config, draft.ID).State; state != outboxSending {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingSending {
 		t.Fatalf("state = %s while the send is in flight, want sending", state)
 	}
 	releaseSend()
@@ -374,7 +374,7 @@ func TestAHeldSendIsNotMarkedUncertainByAConcurrentPass(t *testing.T) {
 	if err := <-second; err != nil {
 		t.Fatal(err)
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxSent {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingSent {
 		t.Fatalf("state = %s, want sent", state)
 	}
 	if got := fake.sendAttempts(); got != 1 {
@@ -446,7 +446,7 @@ func TestAReportedDepartureErrorIsRepeatedOnlyOncePerWindow(t *testing.T) {
 func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *testing.T) {
 	instance, _, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
-	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
+	backdate(t, config, late.ID, time.Now().Add(-2*time.Hour))
 	if err := os.WriteFile(filepath.Join(instanceRoot(config), "notices.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	if syncErr := box.sync(t.Context()); syncErr != nil {
 		t.Fatalf("second pass = %v, want the repeated failure held back", syncErr)
 	}
-	if state := recordOf(t, config, due.ID).State; state != outboxSent {
+	if state := recordOf(t, config, due.ID).State; state != mailbox.OutgoingSent {
 		t.Fatalf("state of the due message = %s, want sent despite the failure of the other", state)
 	}
 	for message, reported := range guard.departFailures {
@@ -486,7 +486,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 func TestAnUnreadableNoticesFileDoesNotStopTheRemotePass(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
-	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
+	backdate(t, config, late.ID, time.Now().Add(-2*time.Hour))
 	if err := os.WriteFile(filepath.Join(instanceRoot(config), "notices.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +546,7 @@ func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) 
 	if err := box.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
 	}
-	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 }
@@ -560,7 +560,7 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	}
 	older := held
 	older.Subject = "Version en file"
-	if err := restoreDraft(store, outboxRecord{ID: held.ID, State: outboxReturning, Draft: older}); err != nil {
+	if err := restoreDraft(store, mailbox.Outgoing{ID: held.ID, State: mailbox.OutgoingReturning, Draft: older}); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := store.loadDraft(held.ID)
@@ -597,9 +597,10 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 	_, _, config, _ := outboxFixture(t)
 	root := instanceRoot(config)
 	store := draftStore(root)
-	for i := range maxListedEntries + 1 {
-		record := outboxRecord{ID: fmt.Sprintf("n%03d", i), State: outboxSent, Updated: time.Now().UTC()}
-		if err := store.saveRecord(record); err != nil {
+	const maxListed = 200
+	for i := range maxListed + 1 {
+		record := mailbox.Outgoing{ID: fmt.Sprintf("n%03d", i), State: mailbox.OutgoingSent, Updated: time.Now().UTC()}
+		if err := store.SaveOutgoing(record); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -608,7 +609,7 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if listing.Total != maxListedEntries+1 || !listing.Truncated || len(listing.Entries) != maxListedEntries {
+	if listing.Total != maxListed+1 || !listing.Truncated || len(listing.Entries) != maxListed {
 		t.Fatalf("listing total=%d truncated=%v entries=%d", listing.Total, listing.Truncated, len(listing.Entries))
 	}
 }
