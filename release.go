@@ -8,7 +8,15 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func (s *gmailSync) release(ctx context.Context) error {
+type snoozePass struct {
+	library *library
+	guard   *mailboxGuard
+	clock   func() time.Time
+	writer  labelWriter
+	refresh func(ctx context.Context, identifier string) error
+}
+
+func (s *snoozePass) release(ctx context.Context) error {
 	due, err := s.dueIdentifiers(s.clock())
 	if err != nil {
 		return err
@@ -20,19 +28,19 @@ func (s *gmailSync) release(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (s *gmailSync) confirmSnoozes(ctx context.Context) error {
+func (s *snoozePass) confirm(ctx context.Context) error {
 	doubtful, err := s.doubtfulSnoozes(s.clock())
 	if err != nil {
 		return err
 	}
 	var failures []error
 	for _, identifier := range doubtful {
-		failures = append(failures, s.verifyOne(ctx, identifier))
+		failures = append(failures, s.refresh(ctx, identifier))
 	}
 	return errors.Join(failures...)
 }
 
-func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
+func (s *snoozePass) doubtfulSnoozes(now time.Time) ([]string, error) {
 	var doubtful []string
 	err := s.guard.hold(func() error {
 		snoozes, err := s.library.Snoozes()
@@ -42,7 +50,7 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	return doubtful, err
 }
 
-func (s *gmailSync) waits(identifier string) (bool, error) {
+func (s *snoozePass) waits(identifier string) (bool, error) {
 	var waiting bool
 	err := s.guard.hold(func() error {
 		snoozes, err := s.library.Snoozes()
@@ -55,7 +63,7 @@ func (s *gmailSync) waits(identifier string) (bool, error) {
 	return waiting, err
 }
 
-func (s *gmailSync) dueIdentifiers(now time.Time) ([]string, error) {
+func (s *snoozePass) dueIdentifiers(now time.Time) ([]string, error) {
 	var due []string
 	err := s.guard.hold(func() error {
 		snoozes, err := s.library.dueSnoozes(now)
@@ -67,16 +75,16 @@ func (s *gmailSync) dueIdentifiers(now time.Time) ([]string, error) {
 	return due, err
 }
 
-func (s *gmailSync) releaseOne(ctx context.Context, identifier string) error {
+func (s *snoozePass) releaseOne(ctx context.Context, identifier string) error {
 	return s.guard.writeRemote(ctx, func() error { return s.releaseDue(ctx, identifier) })
 }
 
-func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
+func (s *snoozePass) releaseDue(ctx context.Context, identifier string) error {
 	decision, err := s.decideRelease(identifier)
 	if err != nil || decision != mailbox.SnoozeRelease {
 		return err
 	}
-	err = s.client.relabel(ctx, []string{identifier}, mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
+	err = s.writer.relabel(ctx, []string{identifier}, mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
 	switch {
 	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
@@ -86,7 +94,7 @@ func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	return s.guard.mutate([]string{identifier}, func() error { return s.putReleased(identifier) })
 }
 
-func (s *gmailSync) decideRelease(identifier string) (mailbox.SnoozeAction, error) {
+func (s *snoozePass) decideRelease(identifier string) (mailbox.SnoozeAction, error) {
 	var decision mailbox.SnoozeAction
 	err := s.guard.hold(func() error {
 		var err error
@@ -99,7 +107,7 @@ func (s *gmailSync) decideRelease(identifier string) (mailbox.SnoozeAction, erro
 	return decision, err
 }
 
-func (s *gmailSync) putReleased(identifier string) error {
+func (s *snoozePass) putReleased(identifier string) error {
 	message, err := s.library.Get(identifier)
 	if errors.Is(err, ErrNoMessage) {
 		return s.library.forgetSnoozes(identifier)

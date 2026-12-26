@@ -56,8 +56,8 @@ type gmailSync struct {
 	guard      *mailboxGuard
 	between    func()
 	partial    bool
-	clock      func() time.Time
 	rules      *rulesPass
+	snoozes    *snoozePass
 }
 
 func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
@@ -68,8 +68,9 @@ func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guar
 	} else if err != nil {
 		return nil, err
 	}
-	s := &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: clock}
+	s := &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard}
 	s.rules = &rulesPass{library: lib, exclusions: excluded, guard: guard, writer: client}
+	s.snoozes = &snoozePass{library: lib, guard: guard, clock: clock, writer: client, refresh: s.verifyOne}
 	return s, nil
 }
 
@@ -175,7 +176,7 @@ func (s *gmailSync) messages(ctx context.Context) error {
 		}
 	}
 	s.departBetween()
-	return errors.Join(s.confirmSnoozes(ctx), s.release(ctx), s.retry(ctx), rulesErr)
+	return errors.Join(s.snoozes.confirm(ctx), s.snoozes.release(ctx), s.retry(ctx), rulesErr)
 }
 
 func (s *gmailSync) departBetween() {
@@ -284,7 +285,7 @@ func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 		return nil
 	}
 	if slices.Contains(event.labelIDs, mailbox.InboxLabel) {
-		waiting, err := s.waits(event.id)
+		waiting, err := s.snoozes.waits(event.id)
 		if err != nil {
 			return err
 		}
