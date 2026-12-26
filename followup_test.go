@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -84,16 +85,16 @@ func setHeader(raw *rawMessage, name, value string) {
 	}
 }
 
-func sentFrom(id, thread, to string, when time.Time) Message {
-	return Message{ID: id, Thread: thread, From: fakeAddress, To: to, Date: when, LabelIDs: []string{gmailSent}}
+func sentFrom(id, thread, to string, when time.Time) mailbox.Message {
+	return mailbox.Message{ID: id, Thread: thread, From: fakeAddress, To: to, Date: when, LabelIDs: []string{gmailSent}}
 }
 
 func threeDayScope() followScope {
 	return followScope{
 		own:      ownership{fakeAddress},
 		setting:  3 * followDay,
-		excluded: func(Message) bool { return false },
-		live:     func(Message) bool { return true },
+		excluded: func(mailbox.Message) bool { return false },
+		live:     func(mailbox.Message) bool { return true },
 	}
 }
 
@@ -146,28 +147,28 @@ func TestTheDelayOfAFollowUpIsDaysOrHoursWithinAYear(t *testing.T) {
 func TestOnlyALaterMessageFromAnotherAddressOfTheSameThreadAnswers(t *testing.T) {
 	sent := sentFrom("s", "t", friendAddress, syncWhen())
 	own := ownership{fakeAddress, aliasAddress}
-	reply := func(mutate func(*Message)) Message {
-		message := Message{ID: "r", Thread: "t", From: friendAddress, Date: syncWhen().Add(time.Hour)}
+	reply := func(mutate func(*mailbox.Message)) mailbox.Message {
+		message := mailbox.Message{ID: "r", Thread: "t", From: friendAddress, Date: syncWhen().Add(time.Hour)}
 		mutate(&message)
 		return message
 	}
 	cases := map[string]struct {
-		message Message
+		message mailbox.Message
 		answers bool
 	}{
-		"a later reply":             {reply(func(*Message) {}), true},
-		"an earlier message":        {reply(func(m *Message) { m.Date = syncWhen().Add(-time.Hour) }), false},
-		"another thread":            {reply(func(m *Message) { m.Thread = "other" }), false},
-		"the box itself":            {reply(func(m *Message) { m.From = fakeAddress }), false},
-		"an alias of the box":       {reply(func(m *Message) { m.From = aliasAddress }), false},
-		"a bounce by mailer-daemon": {reply(func(m *Message) { m.From = "Mail Delivery <MAILER-DAEMON@mail.example>" }), false},
-		"a multipart report":        {reply(func(m *Message) { m.ContentType = "multipart/report" }), false},
-		"an empty sender":           {reply(func(m *Message) { m.From = "" }), false},
-		"an automatic answer":       {reply(func(m *Message) { m.AutoSubmitted = "auto-replied" }), false},
-		"Auto-Submitted no":         {reply(func(m *Message) { m.AutoSubmitted = "no" }), true},
+		"a later reply":             {reply(func(*mailbox.Message) {}), true},
+		"an earlier message":        {reply(func(m *mailbox.Message) { m.Date = syncWhen().Add(-time.Hour) }), false},
+		"another thread":            {reply(func(m *mailbox.Message) { m.Thread = "other" }), false},
+		"the box itself":            {reply(func(m *mailbox.Message) { m.From = fakeAddress }), false},
+		"an alias of the box":       {reply(func(m *mailbox.Message) { m.From = aliasAddress }), false},
+		"a bounce by mailer-daemon": {reply(func(m *mailbox.Message) { m.From = "Mail Delivery <MAILER-DAEMON@mail.example>" }), false},
+		"a multipart report":        {reply(func(m *mailbox.Message) { m.ContentType = "multipart/report" }), false},
+		"an empty sender":           {reply(func(m *mailbox.Message) { m.From = "" }), false},
+		"an automatic answer":       {reply(func(m *mailbox.Message) { m.AutoSubmitted = "auto-replied" }), false},
+		"Auto-Submitted no":         {reply(func(m *mailbox.Message) { m.AutoSubmitted = "no" }), true},
 	}
 	for name, tc := range cases {
-		if got := indexThreads([]Message{tc.message}).answers(followTrack{message: sent}, own); got != tc.answers {
+		if got := indexThreads([]mailbox.Message{tc.message}).answers(followTrack{message: sent}, own); got != tc.answers {
 			t.Errorf("%s: answered = %v, want %v", name, got, tc.answers)
 		}
 	}
@@ -178,16 +179,16 @@ func TestADraftIsNeitherTrackedNorAnAnswer(t *testing.T) {
 	own := ownership{fakeAddress}
 	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule)}
 	sent := sentFrom("s1", "t", friendAddress, base)
-	draft := Message{ID: "d", Thread: "t", From: fakeAddress, To: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
-	draftReply := Message{ID: "dr", Thread: "t", From: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
-	tracks := trackedSends([]Message{sent, draft}, state, threeDayScope())
+	draft := mailbox.Message{ID: "d", Thread: "t", From: fakeAddress, To: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
+	draftReply := mailbox.Message{ID: "dr", Thread: "t", From: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
+	tracks := trackedSends([]mailbox.Message{sent, draft}, state, threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s1" {
 		t.Fatalf("tracks = %+v, want only the real send, not the draft", tracks)
 	}
-	if indexThreads([]Message{draftReply}).answers(followTrack{message: sent}, own) {
+	if indexThreads([]mailbox.Message{draftReply}).answers(followTrack{message: sent}, own) {
 		t.Fatal("a draft from the friend counts as an answer, want no")
 	}
-	if indexThreads([]Message{draft}).answers(followTrack{message: sent}, own) {
+	if indexThreads([]mailbox.Message{draft}).answers(followTrack{message: sent}, own) {
 		t.Fatal("a draft of the box counts as an answer, want no")
 	}
 }
@@ -195,7 +196,7 @@ func TestADraftIsNeitherTrackedNorAnAnswer(t *testing.T) {
 func TestTheLatestSendOfAThreadIsTheTrackedOne(t *testing.T) {
 	base := syncWhen()
 	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule)}
-	messages := []Message{
+	messages := []mailbox.Message{
 		sentFrom("first", "t", friendAddress, base),
 		sentFrom("second", "t", friendAddress, base.Add(time.Hour)),
 		sentFrom("self", "u", fakeAddress, base),
@@ -213,14 +214,14 @@ func TestTheRuleOfAThreadCoversItsLaterSends(t *testing.T) {
 	state := func(rules map[string]followRule) followState {
 		return followState{Activated: base.Add(-time.Hour), Rules: rules}
 	}
-	tracks := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Delay: 5 * followDay}}), threeDayScope())
+	tracks := trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"t": {Delay: 5 * followDay}}), threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 5*followDay {
 		t.Fatalf("tracks after a 5d rule on the thread = %+v, want the later send under 5d", tracks)
 	}
-	if off := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Off: true}}), threeDayScope()); len(off) != 0 {
+	if off := trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"t": {Off: true}}), threeDayScope()); len(off) != 0 {
 		t.Fatalf("tracks after an off rule on the thread = %+v, want none", off)
 	}
-	tracks = trackedSends([]Message{first, later}, state(map[string]followRule{"other": {Off: true}}), threeDayScope())
+	tracks = trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"other": {Off: true}}), threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 3*followDay {
 		t.Fatalf("tracks after an off rule on another thread = %+v, want the later send under the setting", tracks)
 	}
@@ -229,9 +230,9 @@ func TestTheRuleOfAThreadCoversItsLaterSends(t *testing.T) {
 func TestAStoredSendToAnExcludedRecipientIsAbsentFromThePlan(t *testing.T) {
 	base := syncWhen()
 	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule), Answered: make(map[string]bool)}
-	messages := []Message{sentFrom("bank", "t", bankAddress, base)}
+	messages := []mailbox.Message{sentFrom("bank", "t", bankAddress, base)}
 	scope := threeDayScope()
-	scope.excluded = func(message Message) bool { return message.To == bankAddress }
+	scope.excluded = func(message mailbox.Message) bool { return message.To == bankAddress }
 	plan := planFollowups(messages, state, scope)
 	if len(plan.open) != 0 || len(plan.answered) != 0 {
 		t.Fatalf("plan = %+v, want an excluded stored send absent from it", plan)
@@ -249,7 +250,7 @@ func TestAMessageSentBeforeActivationOrOffOrWithAnOwnRuleIsTracked(t *testing.T)
 		Rules:     map[string]followRule{"c": {Off: true}, "d": {Delay: time.Hour}},
 	}
 	tracked := make(map[string]bool)
-	for _, track := range trackedSends([]Message{before, after, off, ruled}, state, threeDayScope()) {
+	for _, track := range trackedSends([]mailbox.Message{before, after, off, ruled}, state, threeDayScope()) {
 		tracked[track.message.ID] = true
 	}
 	if tracked["before"] || tracked["off"] || !tracked["after"] || !tracked["ruled"] {
@@ -634,7 +635,7 @@ func TestAnUnreadableFollowupsFileEvictsNothing(t *testing.T) {
 	}
 }
 
-func hasMessage(messages []Message, id string) bool {
+func hasMessage(messages []mailbox.Message, id string) bool {
 	for index := range messages {
 		if messages[index].ID == id {
 			return true
@@ -711,7 +712,7 @@ func TestAnExcludedMessageAlreadyStoredIsHiddenFromTheListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{gmailSent}}); err != nil {
+	if err := lib.put(mailbox.Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{gmailSent}}); err != nil {
 		t.Fatal(err)
 	}
 	now = base.Add(4 * followDay)

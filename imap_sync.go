@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -35,7 +37,7 @@ type imapFolder struct {
 
 type imapSync struct {
 	lib       *library
-	excluded  exclusions
+	excluded  mailbox.Exclusions
 	exclude   string
 	conn      *imapConn
 	guard     *mailboxGuard
@@ -47,7 +49,7 @@ type imapSync struct {
 	partial   bool
 }
 
-func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
+func newIMAPSync(lib *library, excluded mailbox.Exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
 	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
 }
 
@@ -67,12 +69,12 @@ func (a *account) imapPass(ctx context.Context, lib *library, settings imapSetti
 	if err := conn.login(settings.user, secret.Reveal()); err != nil {
 		return false, err
 	}
-	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
-	if err := mailbox.run(ctx); err != nil {
+	acc := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
+	if err := acc.run(ctx); err != nil {
 		return false, err
 	}
 	conn.logout()
-	return !mailbox.partial, nil
+	return !acc.partial, nil
 }
 
 func (s *imapSync) run(ctx context.Context) error {
@@ -212,10 +214,10 @@ func (s *imapSync) spent() bool {
 }
 
 func (s *imapSync) writeLabels(folders []imapFolderInfo) error {
-	labels := []Label{}
+	labels := []mailbox.Label{}
 	for _, folder := range folders {
 		if _, system := systemLabelID(folder); !system {
-			labels = append(labels, Label{ID: folderLabelID(folder), Name: decodeMailboxName(folder.name), Type: "user"})
+			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: decodeMailboxName(folder.name), Type: "user"})
 		}
 	}
 	return s.lib.writeJSON(labelsFile, labels)
@@ -416,7 +418,7 @@ func (s *imapSync) excludedByHeader(uid uint32, identity string, record imapFetc
 		header = addresses
 	}
 	s.bytes += len(header.text)
-	return s.excluded.excludesMessage(headerOnlyMessage(identity, []byte(header.text), labels, internal)), nil
+	return s.excluded.ExcludesMessage(headerOnlyMessage(identity, []byte(header.text), labels, internal)), nil
 }
 
 func (s *imapSync) purgeRetired(state *imapFolder) error {
@@ -498,7 +500,7 @@ func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record ima
 	if slices.Equal(labels, message.LabelIDs) {
 		return true, nil
 	}
-	updated := withLabels(message, labels)
+	updated := mailbox.WithLabels(message, labels)
 	return s.guard.commit(identity, s.observed, func() error { return s.lib.put(updated) })
 }
 

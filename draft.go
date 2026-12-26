@@ -15,6 +15,8 @@ import (
 	"unicode"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -95,8 +97,8 @@ func newDraftID() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func (d *Draft) excludedBy(exclusions exclusions) bool {
-	return exclusions.excludes(d.From, d.To, d.Cc, d.Bcc)
+func (d *Draft) excludedBy(exclusions mailbox.Exclusions) bool {
+	return exclusions.Excludes(d.From, d.To, d.Cc, d.Bcc)
 }
 
 func (d *Draft) attachment(name string) (int, bool) {
@@ -149,7 +151,7 @@ func (l *library) draftIDs() ([]string, error) {
 	var ids []string
 	for _, entry := range entries {
 		identifier, isDraft := stripJSON(entry.Name())
-		if isDraft && validMessageID(identifier) {
+		if isDraft && mailbox.ValidMessageID(identifier) {
 			ids = append(ids, identifier)
 		}
 	}
@@ -158,7 +160,7 @@ func (l *library) draftIDs() ([]string, error) {
 
 func (l *library) loadDraft(identifier string) (Draft, error) {
 	var draft Draft
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return draft, ErrNoDraft
 	}
 	found, err := l.readJSON(draftFile(identifier), &draft)
@@ -317,7 +319,7 @@ func (d *Draft) validate() error {
 		if err := checkLine(field.value); err != nil {
 			return err
 		}
-		if len(field.value) > maxFieldBytes {
+		if len(field.value) > mailbox.MaxFieldBytes {
 			return fieldError{field: field.name}
 		}
 	}

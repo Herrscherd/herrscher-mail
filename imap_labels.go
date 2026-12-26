@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func systemLabelID(info imapFolderInfo) (string, bool) {
@@ -32,10 +34,10 @@ func folderLabelID(info imapFolderInfo) string {
 func labelsFor(info imapFolderInfo, flags []string) []string {
 	labels := []string{folderLabelID(info)}
 	if !slices.Contains(flags, imapFlagSeen) {
-		labels = append(labels, gmailUnread)
+		labels = append(labels, mailbox.UnreadLabel)
 	}
 	if slices.Contains(flags, imapFlagFlagged) {
-		labels = append(labels, gmailStarred)
+		labels = append(labels, mailbox.StarredLabel)
 	}
 	return labels
 }

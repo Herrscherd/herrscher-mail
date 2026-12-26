@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func encodedPart(text string) partBody {
@@ -13,7 +15,7 @@ func encodedPart(text string) partBody {
 
 func TestAMessageKeepsItsThreadingHeadersBccAndAttachmentsWithoutTheirContent(t *testing.T) {
 	raw := rawMessage{
-		ID: "0a1", LabelIDs: []string{"INBOX", gmailStarred},
+		ID: "0a1", LabelIDs: []string{"INBOX", mailbox.StarredLabel},
 		Payload: messagePart{
 			MimeType: "multipart/mixed",
 			Headers: []header{
@@ -36,7 +38,7 @@ func TestAMessageKeepsItsThreadingHeadersBccAndAttachmentsWithoutTheirContent(t 
 	if message.InReplyTo != "<m0@shop.example>" || message.References != "<m0@shop.example>" {
 		t.Fatalf("threading headers = %q / %q, want both kept", message.InReplyTo, message.References)
 	}
-	want := []Attachment{{Part: "1", Name: "facture.pdf", Type: "application/pdf", Size: 2048}}
+	want := []mailbox.Attachment{{Part: "1", Name: "facture.pdf", Type: "application/pdf", Size: 2048}}
 	if len(message.Attachments) != 1 || message.Attachments[0] != want[0] {
 		t.Fatalf("attachments = %+v, want %+v", message.Attachments, want)
 	}
@@ -75,11 +77,11 @@ func TestAPlainTextBodyIsPreferredOverTheHTML(t *testing.T) {
 
 func TestABccAddressInAnExcludedDomainExcludesTheMessage(t *testing.T) {
 	raw := rawMessage{Payload: messagePart{Headers: []header{{Name: "Bcc", Value: "x@bank.example"}}}}
-	if !(exclusions{"bank.example"}).excludes(raw.addresses()...) {
+	if !(mailbox.Exclusions{"bank.example"}).Excludes(raw.addresses()...) {
 		t.Fatal("a Bcc address in an excluded domain does not exclude the metadata")
 	}
 	stored := newMessage(raw)
-	if !(exclusions{"bank.example"}).excludesMessage(stored) {
+	if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(stored) {
 		t.Fatal("a stored Bcc address in an excluded domain does not exclude the message")
 	}
 }

@@ -2,19 +2,14 @@ package mail
 
 import (
 	"encoding/base64"
-	"slices"
 	"strings"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
-const (
-	gmailUnread  = "UNREAD"
-	gmailStarred = "STARRED"
-)
-
-func newMessage(raw rawMessage) Message {
-	message := Message{
+func newMessage(raw rawMessage) mailbox.Message {
+	message := mailbox.Message{
 		ID:            raw.ID,
 		Thread:        raw.ThreadID,
 		From:          raw.headerValue(mimetext.HeaderFrom),
@@ -34,10 +29,10 @@ func newMessage(raw rawMessage) Message {
 		Body:          bodyOf(raw.Payload),
 		Attachments:   attachmentsOf(raw.Payload, nil),
 	}
-	return withLabels(message.displayed(), raw.LabelIDs).bounded()
+	return mailbox.WithLabels(displayed(message), raw.LabelIDs).Bounded()
 }
 
-func (m Message) displayed() Message {
+func displayed(m mailbox.Message) mailbox.Message {
 	m.From = mimetext.DisplayAddresses(m.From)
 	m.Sender = mimetext.DisplayAddresses(m.Sender)
 	m.ReplyTo = mimetext.DisplayAddresses(m.ReplyTo)
@@ -49,13 +44,6 @@ func (m Message) displayed() Message {
 		m.Attachments[index].Name = mimetext.DecodeText(m.Attachments[index].Name)
 	}
 	return m
-}
-
-func withLabels(message Message, labelIDs []string) Message {
-	message.LabelIDs = labelIDs
-	message.Unread = slices.Contains(labelIDs, gmailUnread)
-	message.Starred = slices.Contains(labelIDs, gmailStarred)
-	return message
 }
 
 func bodyOf(payload messagePart) string {
@@ -77,9 +65,9 @@ func firstPart(part messagePart, mimeType string) string {
 	return ""
 }
 
-func attachmentsOf(part messagePart, found []Attachment) []Attachment {
+func attachmentsOf(part messagePart, found []mailbox.Attachment) []mailbox.Attachment {
 	if part.Filename != "" {
-		found = append(found, Attachment{Part: part.PartID, Name: part.Filename, Type: part.MimeType, Size: part.Body.Size})
+		found = append(found, mailbox.Attachment{Part: part.PartID, Name: part.Filename, Type: part.MimeType, Size: part.Body.Size})
 	}
 	for _, child := range part.Parts {
 		found = attachmentsOf(child, found)

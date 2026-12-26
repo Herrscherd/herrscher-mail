@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestAThrottledGmailIsRetriedThenAnswers(t *testing.T) {
@@ -19,7 +21,7 @@ func TestAThrottledGmailIsRetriedThenAnswers(t *testing.T) {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		writeJSON(w, map[string]any{"labels": []Label{{ID: "INBOX", Name: "INBOX"}}})
+		writeJSON(w, map[string]any{"labels": []mailbox.Label{{ID: "INBOX", Name: "INBOX"}}})
 	}))
 	t.Cleanup(server.Close)
 	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}

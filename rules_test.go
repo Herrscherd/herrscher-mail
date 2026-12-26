@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func ruleFuture() time.Time {
@@ -21,7 +23,7 @@ func ruleFuture() time.Time {
 func ruleMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
 	t.Helper()
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
@@ -60,10 +62,10 @@ func TestRuleAppliesItsActionsOnceToTheMatchingNewMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("n1"); !slices.Contains(got, gmailStarred) || !slices.Contains(got, "Label_1") {
+	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) || !slices.Contains(got, "Label_1") {
 		t.Fatalf("remote labels of n1 = %v, want STARRED and Label_1", got)
 	}
-	if got := fake.labelsOf("n2"); slices.Contains(got, "Label_1") || slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n2"); slices.Contains(got, "Label_1") || slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n2 = %v, the rule does not match it", got)
 	}
 	sent := modifyCount(fake)
@@ -79,7 +81,7 @@ func TestRuleNeverAppliesToAMessageOlderThanItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("n3"); slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n3"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of the message dated 2000 = %v, a rule created later never touches it", got)
 	}
 }
@@ -113,7 +115,7 @@ func TestRuleFirstRuleWinsOnContradictoryActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("n1"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the first rule to star it lost to the second", got)
 	}
 }
@@ -125,7 +127,7 @@ func TestRuleMissingLabelIsSignalledWithoutStoppingTheOtherActions(t *testing.T)
 	}
 	fake.labels = fake.labels[:2]
 	ruleSync(t, connector, config, fake)
-	if got := fake.labelsOf("n1"); !slices.Contains(got, gmailStarred) {
+	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the star was lost to the missing label", got)
 	}
 	output, err := instance.Run(context.Background(), operationRules, ruleCall(config, nil))
@@ -147,7 +149,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.root)
@@ -160,7 +162,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{gmailStarred}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}}
 	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +173,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(message.LabelIDs, gmailStarred) || !slices.Contains(message.RulesSeen, "shop") {
+	if slices.Contains(message.LabelIDs, mailbox.StarredLabel) || !slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("local n1 = labels %v seen %v, want the operator state kept and the rule marked seen", message.LabelIDs, message.RulesSeen)
 	}
 }
@@ -185,7 +187,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
@@ -193,7 +195,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}}
 	err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0)
 	if !errors.Is(err, errBudgetSpent) {
 		t.Fatalf("commit with a spent budget = %v, want errBudgetSpent", err)
@@ -226,11 +228,11 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	stored := []storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
-	sync := &gmailSync{library: lib, exclusions: exclusions{"bank.example"}}
+	sync := &gmailSync{library: lib, exclusions: mailbox.Exclusions{"bank.example"}}
 	verdicts, err := sync.planRules(stored, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -245,10 +247,10 @@ func TestRuleCarriedAcrossARefetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
+	if err = lib.put(mailbox.Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
 		t.Fatal(err)
 	}
-	refetched, carryErr := carryRules(Message{ID: "n1", Subject: "Colis"}, lib)
+	refetched, carryErr := carryRules(mailbox.Message{ID: "n1", Subject: "Colis"}, lib)
 	if carryErr != nil {
 		t.Fatal(carryErr)
 	}

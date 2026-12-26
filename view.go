@@ -7,6 +7,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type summary struct {
@@ -26,11 +28,11 @@ type summary struct {
 type fullMessage struct {
 	summary
 
-	To          string       `json:"to"`
-	Cc          string       `json:"cc"`
-	Body        string       `json:"body"`
-	Truncated   bool         `json:"truncated"`
-	Attachments []Attachment `json:"attachments"`
+	To          string               `json:"to"`
+	Cc          string               `json:"cc"`
+	Body        string               `json:"body"`
+	Truncated   bool                 `json:"truncated"`
+	Attachments []mailbox.Attachment `json:"attachments"`
 }
 
 type listing struct {
@@ -45,7 +47,7 @@ const (
 	keyLsTruncated = "mail.ls.truncated"
 )
 
-func summarize(message Message, layout placement) summary {
+func summarize(message mailbox.Message, layout placement) summary {
 	return summary{
 		ID:           message.ID,
 		Thread:       message.Thread,
@@ -60,7 +62,7 @@ func summarize(message Message, layout placement) summary {
 	}
 }
 
-func snoozedUntil(message Message, layout placement) *time.Time {
+func snoozedUntil(message mailbox.Message, layout placement) *time.Time {
 	until, waiting := layout.snoozed[message.ID]
 	if !waiting {
 		return nil
@@ -68,7 +70,7 @@ func snoozedUntil(message Message, layout placement) *time.Time {
 	return &until
 }
 
-func full(message Message, layout placement) fullMessage {
+func full(message mailbox.Message, layout placement) fullMessage {
 	return fullMessage{
 		summary:     summarize(message, layout),
 		To:          message.To,
@@ -79,7 +81,7 @@ func full(message Message, layout placement) fullMessage {
 	}
 }
 
-func namesOf(message Message, names map[string]string) []string {
+func namesOf(message mailbox.Message, names map[string]string) []string {
 	labels := make([]string, 0, len(message.LabelIDs))
 	for _, labelID := range message.LabelIDs {
 		if name, known := names[labelID]; known {
@@ -163,7 +165,7 @@ func readText(view contracts.TextView) (string, error) {
 }
 
 func labelsText(view contracts.TextView) (string, error) {
-	var found []Label
+	var found []mailbox.Label
 	if err := json.Unmarshal(view.Data, &found); err != nil {
 		return "", err
 	}

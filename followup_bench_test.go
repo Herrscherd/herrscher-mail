@@ -4,11 +4,13 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func BenchmarkFollowupPass(b *testing.B) {
 	base := syncWhen()
-	messages := make([]Message, 0, 5000)
+	messages := make([]mailbox.Message, 0, 5000)
 	for index := range 5000 {
 		when := base.Add(time.Duration(index) * time.Minute)
 		thread := "thread-" + strconv.Itoa(index%3000)
@@ -16,7 +18,7 @@ func BenchmarkFollowupPass(b *testing.B) {
 			messages = append(messages, sentFrom("s"+strconv.Itoa(index), thread, friendAddress, when))
 			continue
 		}
-		messages = append(messages, Message{ID: "r" + strconv.Itoa(index), Thread: thread, From: friendAddress, Date: when, LabelIDs: []string{gmailInbox}})
+		messages = append(messages, mailbox.Message{ID: "r" + strconv.Itoa(index), Thread: thread, From: friendAddress, Date: when, LabelIDs: []string{gmailInbox}})
 	}
 	state := followState{
 		Activated: base,

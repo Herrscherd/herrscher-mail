@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestIMAPFlagsAreFetchedForKnownUIDsInBatches(t *testing.T) {
@@ -27,7 +29,7 @@ func TestIMAPFlagsAreFetchedForKnownUIDsInBatches(t *testing.T) {
 	syncIMAP(t, a)
 	fake.setFlags(inbox, last, imapFlagSeen)
 	subject := fmt.Sprintf("Batch %03d", imapFlagBatch+49)
-	if got := bySubject(t, syncIMAP(t, a))[subject].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))[subject].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels of the last UID after its flag change = %v, want UNREAD removed", got)
 	}
 	if got := fake.sent("UID FETCH 1:*"); got != 0 {
@@ -71,7 +73,7 @@ func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 	if err := os.WriteFile(path, original, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := bySubject(t, syncIMAP(t, a))["Flagged once"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Flagged once"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v on the next pass, want UNREAD removed", got)
 	}
 }
@@ -147,10 +149,10 @@ func TestIMAPFlagsNotAppliedAreReadAgainOnTheNextPass(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; !slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; !slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v, want the concurrent local write to win this pass", got)
 	}
-	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Raced"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v on the next pass, want UNREAD removed", got)
 	}
 }
@@ -158,7 +160,7 @@ func TestIMAPFlagsNotAppliedAreReadAgainOnTheNextPass(t *testing.T) {
 func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	root := t.TempDir()
 	lib := newLibrary(root, osFiles())
-	if err := lib.put(Message{ID: "igone"}); err != nil {
+	if err := lib.put(mailbox.Message{ID: "igone"}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
@@ -207,7 +209,7 @@ func TestIMAPFlagChangeIsRefreshedWhileAnotherMessageHasNoBody(t *testing.T) {
 		t.Fatal("a message without a body was stored")
 	}
 	fake.setFlags(inbox, flagged, imapFlagSeen)
-	if got := bySubject(t, syncIMAP(t, a))["Flagged beside it"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, syncIMAP(t, a))["Flagged beside it"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v, want UNREAD removed although a UID has no body", got)
 	}
 }

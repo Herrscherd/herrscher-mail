@@ -7,6 +7,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -27,27 +29,27 @@ type followupsListing struct {
 	Total     int           `json:"total"`
 }
 
-func followupSet(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func followupSet(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	raw, _ := call.Value(paramDelay)
 	folder := call.Path(paramFolder).String()
-	if !validMessageID(identifier) {
+	if !mailbox.ValidMessageID(identifier) {
 		return contracts.OperationOutput{}, ErrNoMessage
 	}
 	rule, err := followupRuleOf(raw)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := mailbox.placement()
+	layout, err := acc.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	guard := mailbox.guards.of(mailbox.root)
+	guard := acc.guards.of(acc.root)
 	err = guard.hold(func() error {
-		return mailbox.setFollowRule(guard, layout, folder, identifier, rule)
+		return acc.setFollowRule(guard, layout, folder, identifier, rule)
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -71,30 +73,30 @@ func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout plac
 	return a.followUpNow(guard, a.clock(), nil, func(state *followState) { state.Rules[message.Thread] = rule })
 }
 
-func (a *account) followTarget(lib *library, layout placement, folder, identifier string) (Message, error) {
+func (a *account) followTarget(lib *library, layout placement, folder, identifier string) (mailbox.Message, error) {
 	if err := a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	return a.sentByBoxTarget(lib, identifier)
 }
 
-func (a *account) sentByBoxTarget(lib *library, identifier string) (Message, error) {
+func (a *account) sentByBoxTarget(lib *library, identifier string) (mailbox.Message, error) {
 	message, err := lib.get(identifier)
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	selves, err := a.selfAddresses()
 	if err != nil {
-		return Message{}, err
+		return mailbox.Message{}, err
 	}
 	if !ownership(selves).sentToOthers(message) {
-		return Message{}, ErrNotSentByBox
+		return mailbox.Message{}, ErrNotSentByBox
 	}
 	return message, nil
 }
 
-func followups(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	lib, err := mailbox.openLibrary()
+func followups(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	lib, err := acc.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -102,12 +104,12 @@ func followups(_ context.Context, mailbox *account, _ contracts.OperationCall) (
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	scope, err := mailbox.followScope(lib)
+	scope, err := acc.followScope(lib)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	plan := planFollowups(lib.list(), state, scope)
-	now := mailbox.clock()
+	now := acc.clock()
 	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.open)}
 	for position := range plan.open {
 		if len(listing.Entries) == ListMessages {

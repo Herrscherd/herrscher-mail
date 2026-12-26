@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func inOneHour() string {
@@ -115,7 +117,7 @@ func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	client := gmailClient{base: server.URL + "/users/me", http: server.Client(), token: fake.token, backoff: time.Millisecond}
-	sync, err := newGmailSync(lib, exclusions{}, client, newGuardTable(0).of(root), time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(root), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +164,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
 	a := &account{root: root, files: osFiles()}
-	if err := a.applyEdit([]string{"gone", "0d4"}, change{add: []string{gmailUnread}}); err != nil {
+	if err := a.applyEdit([]string{"gone", "0d4"}, change{add: []string{mailbox.UnreadLabel}}); err != nil {
 		t.Fatalf("an edit with a vanished message = %v", err)
 	}
 	lib, err := openLibrary(root)
@@ -173,7 +175,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(message.LabelIDs, gmailUnread) {
+	if !slices.Contains(message.LabelIDs, mailbox.UnreadLabel) {
 		t.Errorf("the present message has labels %v, want UNREAD applied", message.LabelIDs)
 	}
 }
@@ -197,7 +199,7 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 		if getErr != nil {
 			return getErr
 		}
-		return fresh.put(withLabels(message, change{add: []string{gmailStarred}}.apply(message.LabelIDs)))
+		return fresh.put(mailbox.WithLabels(message, change{add: []string{mailbox.StarredLabel}}.apply(message.LabelIDs)))
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +226,7 @@ func TestEvictionKeepsAMessageWithAWaitingDate(t *testing.T) {
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index, id := range []string{"1", "2", "3", "4"} {
-		if err := lib.put(Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
+		if err := lib.put(mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}

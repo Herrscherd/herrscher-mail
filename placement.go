@@ -3,6 +3,8 @@ package mail
 import (
 	"slices"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -45,12 +47,8 @@ type placement struct {
 	unreadable error
 }
 
-func (m Message) hasID(labelID string) bool {
-	return slices.Contains(m.LabelIDs, labelID)
-}
-
-func (m Message) isSent() bool {
-	return m.hasID(gmailSent)
+func isSent(message mailbox.Message) bool {
+	return message.HasID(gmailSent)
 }
 
 func (p placement) known(folder string) bool {
@@ -66,40 +64,40 @@ func (p placement) userLabel(folder string) bool {
 	return false
 }
 
-func (p placement) trashedOrSpam(message Message) bool {
-	return message.hasID(gmailTrash) || message.hasID(gmailSpam)
+func (p placement) trashedOrSpam(message mailbox.Message) bool {
+	return message.HasID(gmailTrash) || message.HasID(gmailSpam)
 }
 
-func (p placement) waiting(message Message) bool {
+func (p placement) waiting(message mailbox.Message) bool {
 	_, found := p.snoozed[message.ID]
 	return found
 }
 
-func (p placement) in(message Message, folder string) bool {
+func (p placement) in(message mailbox.Message, folder string) bool {
 	switch folder {
 	case folderAll:
 		return true
 	case folderInbox:
-		return message.hasID(gmailInbox) && !p.trashedOrSpam(message) && !p.waiting(message)
+		return message.HasID(gmailInbox) && !p.trashedOrSpam(message) && !p.waiting(message)
 	case folderStarred:
 		return message.Starred
 	case folderSnoozed:
 		return p.waiting(message)
 	case folderSent:
-		return message.isSent()
+		return isSent(message)
 	case folderDrafts:
-		return message.hasID(gmailDraft)
+		return message.HasID(gmailDraft)
 	case folderArchive:
-		return !message.hasID(gmailInbox) && !p.trashedOrSpam(message) && !message.hasID(gmailDraft) && !message.hasID(gmailSent) && !p.waiting(message)
+		return !message.HasID(gmailInbox) && !p.trashedOrSpam(message) && !message.HasID(gmailDraft) && !message.HasID(gmailSent) && !p.waiting(message)
 	case folderTrash:
-		return message.hasID(gmailTrash)
+		return message.HasID(gmailTrash)
 	case folderSpam:
-		return message.hasID(gmailSpam)
+		return message.HasID(gmailSpam)
 	}
-	return message.hasLabel(p.names, folder)
+	return message.HasLabel(p.names, folder)
 }
 
-func (p placement) states(message Message) []string {
+func (p placement) states(message mailbox.Message) []string {
 	var states []string
 	flags := []struct {
 		on   bool
@@ -110,10 +108,10 @@ func (p placement) states(message Message) []string {
 		{p.waiting(message), stateSnoozed},
 		{p.in(message, folderInbox), stateInbox},
 		{p.in(message, folderArchive), stateArchived},
-		{message.hasID(gmailTrash), stateTrashed},
-		{message.hasID(gmailSpam), stateSpam},
-		{message.hasID(gmailSent), stateSent},
-		{message.hasID(gmailDraft), stateDraft},
+		{message.HasID(gmailTrash), stateTrashed},
+		{message.HasID(gmailSpam), stateSpam},
+		{message.HasID(gmailSent), stateSent},
+		{message.HasID(gmailDraft), stateDraft},
 	}
 	for _, flag := range flags {
 		if flag.on {
@@ -162,7 +160,7 @@ func (l *library) layout() (placement, error) {
 	return placement{names: names, users: users, snoozed: dates, unreadable: snoozesErr}, nil
 }
 
-func folderCounts(messages []Message, layout placement) []folderCount {
+func folderCounts(messages []mailbox.Message, layout placement) []folderCount {
 	names := append(systemFolders(), layout.users...)
 	counts := make([]folderCount, 0, len(names))
 	for _, name := range names {

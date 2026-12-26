@@ -44,9 +44,9 @@ var (
 	// ErrIMAPRefused reports a command the server refused.
 	ErrIMAPRefused = &messageError{text: "the IMAP server refused a command", key: keyIMAPRefused}
 	// ErrIMAPReadOnly reports a write or send attempted on an IMAP account, which is read only.
-	ErrIMAPReadOnly = &messageError{text: "this IMAP mailbox is read only: changes and sends are not available yet", key: keyIMAPReadOnly}
+	ErrIMAPReadOnly = &messageError{text: "this IMAP acc is read only: changes and sends are not available yet", key: keyIMAPReadOnly}
 	// ErrIMAPState reports a sync state file that cannot be read.
-	ErrIMAPState = &messageError{text: "the IMAP sync state is unreadable: remove its file to read the mailbox again", key: keyIMAPState}
+	ErrIMAPState = &messageError{text: "the IMAP sync state is unreadable: remove its file to read the acc again", key: keyIMAPState}
 	// ErrIMAPNetwork reports a connection lost, a timeout or an unreachable server, and wraps the cause.
 	ErrIMAPNetwork = &messageError{text: "the IMAP server could not be reached or stopped answering", key: keyIMAPNetwork}
 	// ErrIMAPListing reports a folder list that is empty or has no INBOX, so nothing is deleted.
@@ -56,7 +56,7 @@ var (
 	// ErrIMAPNonASCII reports a user or password that is not ASCII, which the client refuses to send.
 	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters", key: keyIMAPNonASCII}
 	// ErrIMAPAddress reports an address setting that is not a bare mail address, and the user is not one either.
-	ErrIMAPAddress = &messageError{text: "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one", key: keyIMAPAddress}
+	ErrIMAPAddress = &messageError{text: "the IMAP setting address must be the acc address, bare, such as reader@example.test: the user is used when it is one", key: keyIMAPAddress}
 	// ErrIMAPAliases reports an entry of the aliases setting that is not a bare mail address.
 	ErrIMAPAliases = &messageError{text: "the IMAP setting aliases must be a comma-separated list of bare mail addresses, such as contact@example.test", key: keyIMAPAliases}
 	// ErrIMAPSearch reports an address search, which the IMAP connector does not offer to peers.

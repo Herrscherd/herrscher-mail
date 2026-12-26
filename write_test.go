@@ -15,6 +15,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func writeMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
@@ -25,7 +27,7 @@ func writeMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *cont
 func writeMailboxAt(t *testing.T, clock func() time.Time) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
 	t.Helper()
 	fake := newFakeGmail()
-	fake.labels = []Label{
+	fake.labels = []mailbox.Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
 		{ID: "UNREAD", Name: "UNREAD", Type: "system"},
 		{ID: "Label_1", Name: "Projets", Type: "user"},
@@ -91,7 +93,7 @@ func TestMarkingReadRemovesUnreadRemotelyAndLocally(t *testing.T) {
 	if _, err := instance.Run(context.Background(), operationMark, call); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(fake.labelsOf("0a1"), gmailUnread) {
+	if slices.Contains(fake.labelsOf("0a1"), mailbox.UnreadLabel) {
 		t.Errorf("remote labels of 0a1 still hold UNREAD: %v", fake.labelsOf("0a1"))
 	}
 	output, err := instance.Run(context.Background(), operationRead, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramID: "0a1"}})
@@ -153,7 +155,7 @@ func TestAnUnknownOrExcludedIDRefusesTheWholeCallBeforeAnyRemoteWrite(t *testing
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes sent for a refused call", got)
 	}
-	if !slices.Contains(fake.labelsOf("0a1"), gmailUnread) {
+	if !slices.Contains(fake.labelsOf("0a1"), mailbox.UnreadLabel) {
 		t.Error("0a1 lost UNREAD although the call was refused")
 	}
 }
@@ -229,7 +231,7 @@ func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) || !slices.Contains(fake.labelsOf("0a1"), gmailUnread) {
+	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) || !slices.Contains(fake.labelsOf("0a1"), mailbox.UnreadLabel) {
 		t.Errorf("remote labels of 0a1 = %v, want INBOX and UNREAD back", fake.labelsOf("0a1"))
 	}
 	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 0 {
@@ -359,10 +361,10 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 		}
 	}
 	if got := modifyCount(fake); got != 0 {
-		t.Errorf("%d remote writes sent for a message the mailbox excludes", got)
+		t.Errorf("%d remote writes sent for a message the acc excludes", got)
 	}
-	edited := withLabels(message, []string{"INBOX", gmailStarred})
-	if !(exclusions{"bank.example"}).excludesMessage(edited) {
+	edited := mailbox.WithLabels(message, []string{"INBOX", mailbox.StarredLabel})
+	if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(edited) {
 		t.Error("a state change dropped the recipients beyond the cut from the exclusion")
 	}
 }
@@ -377,7 +379,7 @@ func TestAnUnreadableJSONFileNeverLeaksItsBytesInTheError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var labels []Label
+	var labels []mailbox.Label
 	_, err = lib.readJSON("labels.json", &labels)
 	if err == nil {
 		t.Fatal("a corrupt file reads without error")

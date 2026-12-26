@@ -14,7 +14,6 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
-	"golang.org/x/net/idna"
 )
 
 func instanceRoot(config contracts.ConnectorConfig) string {
@@ -323,23 +322,6 @@ func TestASearchTransportErrorNeverCarriesTheQueryOrTheAddress(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Fatalf("the error %q carries %q", err.Error(), secret)
 		}
-	}
-}
-
-func TestAnIdeographicLookalikeDomainIsNotExcluded(t *testing.T) {
-	excluded, err := parseExclusions("société.fr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	punycode, err := idna.Lookup.ToASCII("société.fr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !excluded.excludes("Banque <x@" + punycode + ">") {
-		t.Fatal("the punycode form of the excluded domain is not excluded")
-	}
-	if excluded.excludes("x@societe.fr") {
-		t.Fatal("a different domain is excluded by a lookalike")
 	}
 }
 

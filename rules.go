@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -104,8 +106,8 @@ func (l *library) saveRules(stored []storedRule) error {
 	return l.writeJSON(rulesFile, stored)
 }
 
-func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := mailbox.refuseWrites(); err != nil {
+func ruleSet(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := acc.refuseWrites(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
@@ -120,7 +122,7 @@ func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) 
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := mailbox.openLibrary()
+	lib, err := acc.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -134,7 +136,7 @@ func ruleSet(_ context.Context, mailbox *account, call contracts.OperationCall) 
 		}
 	}
 	rule := storedRule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
-	err = mailbox.guards.of(mailbox.root).hold(func() error {
+	err = acc.guards.of(acc.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
 			return readErr
@@ -164,19 +166,19 @@ func upsertRule(stored []storedRule, rule storedRule) ([]storedRule, error) {
 	return append(stored, rule), nil
 }
 
-func ruleRemove(_ context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := mailbox.refuseWrites(); err != nil {
+func ruleRemove(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := acc.refuseWrites(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := mailbox.openLibrary()
+	lib, err := acc.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	err = mailbox.guards.of(mailbox.root).hold(func() error {
+	err = acc.guards.of(acc.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
 			return readErr
@@ -193,8 +195,8 @@ func ruleRemove(_ context.Context, mailbox *account, call contracts.OperationCal
 	return contracts.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
 }
 
-func ruleTest(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	rule, err := namedRule(mailbox, call)
+func ruleTest(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	rule, err := namedRule(acc, call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -202,23 +204,23 @@ func ruleTest(ctx context.Context, mailbox *account, call contracts.OperationCal
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	found, err := mailbox.lookup(ctx, request)
+	found, err := acc.lookup(ctx, request)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return found.output(request), nil
 }
 
-func namedRule(mailbox *account, call contracts.OperationCall) (storedRule, error) {
+func namedRule(acc *account, call contracts.OperationCall) (storedRule, error) {
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return storedRule{}, err
 	}
-	return ruleNamed(mailbox, name)
+	return ruleNamed(acc, name)
 }
 
-func ruleNamed(mailbox *account, name string) (storedRule, error) {
-	lib, err := mailbox.openLibrary()
+func ruleNamed(acc *account, name string) (storedRule, error) {
+	lib, err := acc.openLibrary()
 	if err != nil {
 		return storedRule{}, err
 	}
@@ -233,8 +235,8 @@ func ruleNamed(mailbox *account, name string) (storedRule, error) {
 	return stored[index], nil
 }
 
-func rulesList(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	lib, err := mailbox.openLibrary()
+func rulesList(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	lib, err := acc.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -323,13 +325,13 @@ func validRuleAction(token string) bool {
 func fixedAction(token string) (change, bool) {
 	switch token {
 	case "star":
-		return change{add: []string{gmailStarred}}, true
+		return change{add: []string{mailbox.StarredLabel}}, true
 	case "unstar":
-		return change{remove: []string{gmailStarred}}, true
+		return change{remove: []string{mailbox.StarredLabel}}, true
 	case "read":
-		return change{remove: []string{gmailUnread}}, true
+		return change{remove: []string{mailbox.UnreadLabel}}, true
 	case "unread":
-		return change{add: []string{gmailUnread}}, true
+		return change{add: []string{mailbox.UnreadLabel}}, true
 	case "archive":
 		return moveChange(folderArchive)
 	case "trash":
@@ -338,7 +340,7 @@ func fixedAction(token string) (change, bool) {
 	return change{}, false
 }
 
-func checkRuleAction(token string, labels []Label) error {
+func checkRuleAction(token string, labels []mailbox.Label) error {
 	if _, fixed := fixedAction(token); fixed {
 		return nil
 	}
@@ -353,7 +355,7 @@ func checkRuleAction(token string, labels []Label) error {
 	return nil
 }
 
-func actionChange(token string, labels []Label) change {
+func actionChange(token string, labels []mailbox.Label) change {
 	if action, fixed := fixedAction(token); fixed {
 		return action
 	}
@@ -368,15 +370,15 @@ func actionChange(token string, labels []Label) change {
 	return change{add: []string{label.ID}}
 }
 
-func ruleLabelOf(labels []Label, wanted string) (Label, bool) {
-	index := slices.IndexFunc(labels, func(label Label) bool { return label.ID == wanted || label.Name == wanted })
+func ruleLabelOf(labels []mailbox.Label, wanted string) (mailbox.Label, bool) {
+	index := slices.IndexFunc(labels, func(label mailbox.Label) bool { return label.ID == wanted || label.Name == wanted })
 	if index < 0 {
-		return Label{}, false
+		return mailbox.Label{}, false
 	}
 	return labels[index], true
 }
 
-func missingLabel(token string, labels []Label) string {
+func missingLabel(token string, labels []mailbox.Label) string {
 	if _, fixed := fixedAction(token); fixed {
 		return ""
 	}
@@ -395,7 +397,7 @@ func (r storedRule) destination() string {
 	return r.Actions[index]
 }
 
-func (r storedRule) edit(labels []Label, moves bool) change {
+func (r storedRule) edit(labels []mailbox.Label, moves bool) change {
 	var total change
 	for _, token := range r.Actions {
 		if !moves && moveAction(token) {
@@ -406,7 +408,7 @@ func (r storedRule) edit(labels []Label, moves bool) change {
 	return total
 }
 
-func (r storedRule) view(labels []Label) ruleView {
+func (r storedRule) view(labels []mailbox.Label) ruleView {
 	var missing []string
 	for _, token := range r.Actions {
 		if name := missingLabel(token, labels); name != "" {

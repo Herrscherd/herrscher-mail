@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -46,7 +48,7 @@ type syncReport struct {
 }
 
 type followTrack struct {
-	message Message
+	message mailbox.Message
 	delay   time.Duration
 	due     time.Time
 }
@@ -72,8 +74,8 @@ type ownership []string
 type followScope struct {
 	own      ownership
 	setting  time.Duration
-	excluded func(Message) bool
-	live     func(Message) bool
+	excluded func(mailbox.Message) bool
+	live     func(mailbox.Message) bool
 }
 
 type followPlan struct {
@@ -82,7 +84,7 @@ type followPlan struct {
 	answered []string
 }
 
-type threadIndex map[string][]Message
+type threadIndex map[string][]mailbox.Message
 
 func parseFollowupDelay(raw string) (time.Duration, error) {
 	delay, err := delayOf(strings.TrimSpace(raw))
@@ -136,23 +138,23 @@ func (o ownership) has(address string) bool {
 	return slices.ContainsFunc(o, func(own string) bool { return strings.EqualFold(own, address) })
 }
 
-func (o ownership) sentByBox(message Message) bool {
+func (o ownership) sentByBox(message mailbox.Message) bool {
 	from, ok := senderAddress(message.From)
 	return ok && o.has(from)
 }
 
-func (o ownership) sentToOthers(message Message) bool {
-	if message.Date.IsZero() || !message.isSent() || !o.sentByBox(message) {
+func (o ownership) sentToOthers(message mailbox.Message) bool {
+	if message.Date.IsZero() || !isSent(message) || !o.sentByBox(message) {
 		return false
 	}
 	return slices.ContainsFunc(recipientsOf(message), func(address string) bool { return !o.has(address) })
 }
 
-func recipientsOf(message Message) []string {
+func recipientsOf(message mailbox.Message) []string {
 	return slices.Concat(addressesIn(message.To), addressesIn(message.Cc), addressesIn(message.Bcc))
 }
 
-func isBounce(message Message) bool {
+func isBounce(message mailbox.Message) bool {
 	if message.ContentType == "multipart/report" {
 		return true
 	}
@@ -164,16 +166,16 @@ func isBounce(message Message) bool {
 	return local == "mailer-daemon" || local == "postmaster"
 }
 
-func isAutoReply(message Message) bool {
+func isAutoReply(message mailbox.Message) bool {
 	state := strings.ToLower(strings.TrimSpace(message.AutoSubmitted))
 	return state != "" && state != "no"
 }
 
-func isReplyTo(reply, sent Message, own ownership) bool {
-	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !own.sentByBox(reply) && !reply.hasID(gmailDraft) && !isBounce(reply) && !isAutoReply(reply)
+func isReplyTo(reply, sent mailbox.Message, own ownership) bool {
+	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !own.sentByBox(reply) && !reply.HasID(gmailDraft) && !isBounce(reply) && !isAutoReply(reply)
 }
 
-func indexThreads(messages []Message) threadIndex {
+func indexThreads(messages []mailbox.Message) threadIndex {
 	index := make(threadIndex)
 	for position := range messages {
 		index[messages[position].Thread] = append(index[messages[position].Thread], messages[position])
@@ -182,19 +184,19 @@ func indexThreads(messages []Message) threadIndex {
 }
 
 func (x threadIndex) answers(track followTrack, own ownership) bool {
-	return slices.ContainsFunc(x[track.message.Thread], func(reply Message) bool {
+	return slices.ContainsFunc(x[track.message.Thread], func(reply mailbox.Message) bool {
 		return isReplyTo(reply, track.message, own)
 	})
 }
 
-func sendKey(message Message) string {
-	if header := firstMessageID(message.MessageID); header != "" {
-		return "m" + fingerprint(header)
+func sendKey(message mailbox.Message) string {
+	if header := mailbox.FirstMessageID(message.MessageID); header != "" {
+		return "m" + mailbox.Fingerprint(header)
 	}
 	return message.ID
 }
 
-func sendKeys(messages []Message) map[string]bool {
+func sendKeys(messages []mailbox.Message) map[string]bool {
 	keys := make(map[string]bool, len(messages))
 	for position := range messages {
 		keys[sendKey(messages[position])] = true
@@ -223,7 +225,7 @@ func (t followTrack) stateAt(now time.Time, state followState) string {
 	return followStale
 }
 
-func followDelay(rule followRule, ruled bool, sent Message, state followState, setting time.Duration) (time.Duration, bool) {
+func followDelay(rule followRule, ruled bool, sent mailbox.Message, state followState, setting time.Duration) (time.Duration, bool) {
 	switch {
 	case ruled && rule.Off:
 		return 0, false
@@ -235,14 +237,14 @@ func followDelay(rule followRule, ruled bool, sent Message, state followState, s
 	return 0, false
 }
 
-func (s followScope) supersedes(candidate, latest Message) bool {
+func (s followScope) supersedes(candidate, latest mailbox.Message) bool {
 	if order := candidate.Date.Compare(latest.Date); order != 0 {
 		return order > 0
 	}
 	return s.live(candidate) && !s.live(latest)
 }
 
-func trackedSends(messages []Message, state followState, scope followScope) []followTrack {
+func trackedSends(messages []mailbox.Message, state followState, scope followScope) []followTrack {
 	latest := make(map[string]int)
 	for position := range messages {
 		if !scope.own.sentToOthers(messages[position]) {
@@ -268,7 +270,7 @@ func trackedSends(messages []Message, state followState, scope followScope) []fo
 	return tracks
 }
 
-func planFollowups(messages []Message, state followState, scope followScope) followPlan {
+func planFollowups(messages []mailbox.Message, state followState, scope followScope) followPlan {
 	replies := indexThreads(messages)
 	var plan followPlan
 	tracks := trackedSends(messages, state, scope)

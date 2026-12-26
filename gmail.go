@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -120,9 +121,9 @@ type historyPage struct {
 	HistoryID     string          `json:"historyId"`
 }
 
-func (c gmailClient) labels(ctx context.Context) ([]Label, error) {
+func (c gmailClient) labels(ctx context.Context) ([]mailbox.Label, error) {
 	var answer struct {
-		Labels []Label `json:"labels"`
+		Labels []mailbox.Label `json:"labels"`
 	}
 	if err := c.get(ctx, "/labels", nil, &answer); err != nil {
 		return nil, err

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const imapShortTimeout = 300 * time.Millisecond
@@ -182,7 +184,7 @@ func TestIMAPFolderNameWithALineBreakIsSkipped(t *testing.T) {
 	if _, found := bySubject(t, lib)["Kept"]; !found {
 		t.Fatal("the INBOX message was not stored next to a skipped folder")
 	}
-	var labels []Label
+	var labels []mailbox.Label
 	if _, err := lib.readJSON(labelsFile, &labels); err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +242,7 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := bySubject(t, lib)["Flagged later"].LabelIDs; slices.Contains(got, gmailUnread) {
+	if got := bySubject(t, lib)["Flagged later"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v after a flag change under a rewound modseq, want no UNREAD", got)
 	}
 }
@@ -471,7 +473,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	root := t.TempDir()
 	lib := newLibrary(root, osFiles())
 	const identity = "ikeep"
-	if err := lib.put(Message{ID: identity}); err != nil {
+	if err := lib.put(mailbox.Message{ID: identity}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)

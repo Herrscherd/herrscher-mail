@@ -100,7 +100,7 @@ func (a *account) followScope(lib *library) (followScope, error) {
 	if err != nil {
 		return followScope{}, err
 	}
-	return followScope{own: selves, setting: a.followDelay, excluded: a.exclusions.excludesMessage, live: live}, nil
+	return followScope{own: selves, setting: a.followDelay, excluded: a.exclusions.ExcludesMessage, live: live}, nil
 }
 
 func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncReport, change func(*followState)) error {

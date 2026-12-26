@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -47,33 +49,33 @@ type editResult struct {
 
 type editPlan func(lib *library, call contracts.OperationCall) (change, error)
 
-func mark(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return mailbox.edit(ctx, call, markEdit)
+func mark(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return acc.edit(ctx, call, markEdit)
 }
 
-func labelEditOp(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return mailbox.edit(ctx, call, labelEdit)
+func labelEditOp(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return acc.edit(ctx, call, labelEdit)
 }
 
-func move(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return mailbox.edit(ctx, call, moveEdit)
+func move(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return acc.edit(ctx, call, moveEdit)
 }
 
-func snooze(ctx context.Context, mailbox *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return mailbox.edit(ctx, call, snoozeEdit(mailbox.clock))
+func snooze(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return acc.edit(ctx, call, snoozeEdit(acc.clock))
 }
 
 func markEdit(_ *library, call contracts.OperationCall) (change, error) {
 	choice, _ := call.Value(paramTo)
 	switch choice {
 	case choiceRead:
-		return change{remove: []string{gmailUnread}}, nil
+		return change{remove: []string{mailbox.UnreadLabel}}, nil
 	case choiceUnread:
-		return change{add: []string{gmailUnread}}, nil
+		return change{add: []string{mailbox.UnreadLabel}}, nil
 	case choiceStarred:
-		return change{add: []string{gmailStarred}}, nil
+		return change{add: []string{mailbox.StarredLabel}}, nil
 	case choiceUnstarred:
-		return change{remove: []string{gmailStarred}}, nil
+		return change{remove: []string{mailbox.StarredLabel}}, nil
 	}
 	return change{}, ErrBadChoice
 }
@@ -98,7 +100,7 @@ func labelEdit(lib *library, call contracts.OperationCall) (change, error) {
 	return change{}, ErrBadChoice
 }
 
-func labelIDOf(labels []Label, wanted string) (string, bool) {
+func labelIDOf(labels []mailbox.Label, wanted string) (string, bool) {
 	for _, item := range labels {
 		if item.ID == wanted || item.Name == wanted {
 			return item.ID, true
@@ -193,7 +195,7 @@ func requestedIDs(call contracts.OperationCall) ([]string, error) {
 		if identifier == "" {
 			continue
 		}
-		if !validMessageID(identifier) {
+		if !mailbox.ValidMessageID(identifier) {
 			return nil, ErrNoMessage
 		}
 		if !slices.Contains(ids, identifier) {
@@ -215,7 +217,7 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 		if err != nil {
 			return err
 		}
-		if a.exclusions.excludesMessage(message) {
+		if a.exclusions.ExcludesMessage(message) {
 			return ErrNoMessage
 		}
 		if !layout.in(message, folder) {
@@ -353,7 +355,7 @@ func applyLabels(lib *library, ids []string, edit change) ([]string, error) {
 			failures = append(failures, err)
 			continue
 		}
-		if err := lib.put(withLabels(message, edit.apply(message.LabelIDs))); err != nil {
+		if err := lib.put(mailbox.WithLabels(message, edit.apply(message.LabelIDs))); err != nil {
 			failures = append(failures, err)
 			continue
 		}
@@ -376,12 +378,12 @@ func settleDates(lib *library, ids []string, edit change) error {
 	return nil
 }
 
-func folders(_ context.Context, mailbox *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	messages, err := mailbox.visible()
+func folders(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	messages, err := acc.visible()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := mailbox.placement()
+	layout, err := acc.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
