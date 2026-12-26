@@ -1,8 +1,6 @@
 package disk
 
 import (
-	"os"
-
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -19,9 +17,6 @@ func (s *Store) Rules() ([]mailbox.Rule, error) {
 func (s *Store) SaveRules(stored []mailbox.Rule) error {
 	if len(stored) == 0 {
 		return s.RemoveFile(rulesFile)
-	}
-	if err := os.MkdirAll(s.root, dirMode); err != nil {
-		return err
 	}
 	return s.WriteJSON(rulesFile, stored)
 }

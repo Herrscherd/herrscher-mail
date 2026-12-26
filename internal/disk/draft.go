@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -34,7 +35,7 @@ func (e *AttachmentTooLargeError) Unwrap() error {
 	return e.Cleanup
 }
 
-// StagedAttachment is an attachment copied beside its draft, not yet placed under its final name.
+// StagedAttachment is an attachment copied beside its draft, not yet placed under its final name. Path is relative to the root of the store.
 type StagedAttachment struct {
 	Path string
 	Size int64
@@ -99,9 +100,6 @@ func (s *Store) SaveDraft(draft mailbox.Draft) error {
 	if !mailbox.ValidMessageID(draft.ID) {
 		return mailbox.ErrAbsent
 	}
-	if err := os.MkdirAll(filepath.Join(s.root, draftsDir), dirMode); err != nil {
-		return err
-	}
 	return s.WriteJSON(draftFile(draft.ID), draft)
 }
 
@@ -118,10 +116,12 @@ func (s *Store) DiscardDraft(identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
-	if err := s.removeTree(filepath.Join(s.root, draftFilesDir(identifier))); err != nil {
-		return err
-	}
-	return s.RemoveDraft(identifier)
+	return s.withRootIfPresent(func(root *os.Root) error {
+		if err := s.files.RemoveTree(root, draftFilesDir(identifier)); err != nil {
+			return err
+		}
+		return s.removeIfPresent(root, draftFile(identifier))
+	})
 }
 
 // StageAttachment copies an attachment stream beside its draft, and refuses a stream longer than an attachment may be.
@@ -129,28 +129,43 @@ func (s *Store) StageAttachment(identifier string, source io.Reader) (StagedAtta
 	if !mailbox.ValidMessageID(identifier) {
 		return StagedAttachment{}, mailbox.ErrAbsent
 	}
-	dir := filepath.Join(s.root, draftFilesDir(identifier))
-	if err := os.MkdirAll(dir, dirMode); err != nil {
-		return StagedAttachment{}, err
-	}
-	temporary, err := os.CreateTemp(dir, draftCopyPrefix+"*")
+	dir := draftFilesDir(identifier)
+	var staged StagedAttachment
+	err := s.withDir(dir, func(root *os.Root) error {
+		name := filepath.Join(dir, draftCopyPrefix+rand.Text())
+		written, copyErr := s.copyTo(root, name, source)
+		staged = StagedAttachment{Path: name, Size: written}
+		return copyErr
+	})
 	if err != nil {
 		return StagedAttachment{}, err
 	}
-	written, copyErr := io.Copy(temporary, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
+	return staged, nil
+}
+
+func (s *Store) copyTo(root *os.Root, name string, source io.Reader) (int64, error) {
+	file, err := s.files.Create(root, name)
+	if err != nil {
+		return 0, err
+	}
+	written, copyErr := io.Copy(file, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
 	if copyErr != nil {
-		return StagedAttachment{}, errors.Join(copyErr, s.closeAndRemove(temporary))
+		return 0, errors.Join(copyErr, s.discardCopy(root, name, file))
 	}
 	if written > mailbox.MaxAttachmentBytes {
-		return StagedAttachment{}, &AttachmentTooLargeError{Cleanup: s.closeAndRemove(temporary)}
+		return 0, &AttachmentTooLargeError{Cleanup: s.discardCopy(root, name, file)}
 	}
-	if syncErr := temporary.Sync(); syncErr != nil {
-		return StagedAttachment{}, errors.Join(syncErr, s.closeAndRemove(temporary))
+	if err := file.Sync(); err != nil {
+		return 0, errors.Join(err, s.discardCopy(root, name, file))
 	}
-	if closeErr := temporary.Close(); closeErr != nil {
-		return StagedAttachment{}, errors.Join(closeErr, s.files.Remove(temporary.Name()))
+	if err := file.Close(); err != nil {
+		return 0, errors.Join(err, s.removeIfPresent(root, name))
 	}
-	return StagedAttachment{Path: temporary.Name(), Size: written}, nil
+	return written, nil
+}
+
+func (s *Store) discardCopy(root *os.Root, name string, file File) error {
+	return errors.Join(file.Close(), s.removeIfPresent(root, name))
 }
 
 // PlaceStaged moves a staged attachment under its final file name in the folder of its draft.
@@ -158,7 +173,9 @@ func (s *Store) PlaceStaged(identifier string, staged StagedAttachment, file str
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.ErrAbsent
 	}
-	return s.files.Rename(staged.Path, filepath.Join(s.root, draftFilesDir(identifier), file))
+	return s.withRoot(func(root *os.Root) error {
+		return s.files.Rename(root, staged.Path, filepath.Join(draftFilesDir(identifier), file))
+	})
 }
 
 // RemoveAttachment deletes one attached file of a draft.
@@ -166,7 +183,9 @@ func (s *Store) RemoveAttachment(identifier, file string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
-	return s.RemoveFile(filepath.Join(draftFilesDir(identifier), file))
+	return s.withRootIfPresent(func(root *os.Root) error {
+		return s.removeIfPresent(root, filepath.Join(draftFilesDir(identifier), file))
+	})
 }
 
 // AbandonStaged deletes a staged attachment that was never placed, and the folder of its draft when that leaves it empty.
@@ -174,7 +193,9 @@ func (s *Store) AbandonStaged(identifier string, staged StagedAttachment) error 
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
-	return errors.Join(s.removeIfPresent(staged.Path), s.removeFilesDirIfEmpty(identifier))
+	return s.withRootIfPresent(func(root *os.Root) error {
+		return errors.Join(s.removeIfPresent(root, staged.Path), s.removeFilesDirIfEmpty(root, identifier))
+	})
 }
 
 // SweepAttachments deletes the attached files that the draft no longer holds, except the copies still being written.
@@ -182,16 +203,26 @@ func (s *Store) SweepAttachments(identifier string, draft mailbox.Draft) {
 	if !mailbox.ValidMessageID(identifier) {
 		return
 	}
-	dir := filepath.Join(s.root, draftFilesDir(identifier))
-	entries, err := os.ReadDir(dir)
+	root, err := os.OpenRoot(s.root)
 	if err != nil {
 		return
 	}
+	dir := draftFilesDir(identifier)
+	entries, err := listDir(root, dir)
+	if err == nil {
+		s.sweepEntries(root, dir, draft, entries)
+	}
+	if err := root.Close(); err != nil {
+		return
+	}
+}
+
+func (s *Store) sweepEntries(root *os.Root, dir string, draft mailbox.Draft, entries []os.DirEntry) {
 	for _, entry := range entries {
 		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
 			continue
 		}
-		if err := s.removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
+		if err := s.removeIfPresent(root, filepath.Join(dir, entry.Name())); err != nil {
 			continue
 		}
 	}
@@ -228,14 +259,14 @@ func isLiveCopy(entry os.DirEntry) bool {
 	return err == nil && time.Since(info.ModTime()) < staleCopyAge
 }
 
-func (s *Store) removeFilesDirIfEmpty(identifier string) error {
-	dir := filepath.Join(s.root, draftFilesDir(identifier))
-	entries, err := os.ReadDir(dir)
+func (s *Store) removeFilesDirIfEmpty(root *os.Root, identifier string) error {
+	dir := draftFilesDir(identifier)
+	entries, err := listDir(root, dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil || len(entries) > 0 {
 		return err
 	}
-	return s.removeIfPresent(dir)
+	return s.removeIfPresent(root, dir)
 }

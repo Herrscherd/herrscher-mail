@@ -65,7 +65,7 @@ func (s *Store) Root() string {
 
 // Prepare creates the messages directory and drops the index so that it is rebuilt.
 func (s *Store) Prepare() error {
-	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), dirMode); err != nil {
+	if err := s.withDir(messagesDir, func(*os.Root) error { return nil }); err != nil {
 		return err
 	}
 	return s.RemoveFile(IndexFile)
@@ -100,9 +100,6 @@ func (s *Store) Load(identifier string) (mailbox.Message, error) {
 func (s *Store) Put(message mailbox.Message) error {
 	if !mailbox.ValidMessageID(message.ID) {
 		return mailbox.ErrAbsent
-	}
-	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), dirMode); err != nil {
-		return err
 	}
 	if err := s.WriteJSON(filepath.Join(messagesDir, message.ID+".json"), message); err != nil {
 		return err

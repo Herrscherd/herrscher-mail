@@ -49,17 +49,17 @@ func (f *faults) hit(op, path string) error {
 
 func (f *faults) files() disk.Files {
 	files := disk.OSFiles()
-	files.Rename = func(oldpath, newpath string) error {
-		if err := f.hit("write", newpath); err != nil {
+	files.Rename = func(store *os.Root, oldpath, newpath string) error {
+		if err := f.hit("write", filepath.Join(store.Name(), newpath)); err != nil {
 			return err
 		}
-		return os.Rename(oldpath, newpath)
+		return store.Rename(oldpath, newpath)
 	}
-	files.Remove = func(path string) error {
-		if err := f.hit("remove", path); err != nil {
+	files.Remove = func(store *os.Root, path string) error {
+		if err := f.hit("remove", filepath.Join(store.Name(), path)); err != nil {
 			return err
 		}
-		return os.Remove(path)
+		return store.Remove(path)
 	}
 	return files
 }

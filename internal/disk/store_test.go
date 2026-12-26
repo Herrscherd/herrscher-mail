@@ -96,7 +96,7 @@ func TestAFailedReplacementKeepsThePreviousMessage(t *testing.T) {
 	putStoredMessage(t, root, "first")
 	refused := errors.New("rename refused")
 	files := OSFiles()
-	files.Rename = func(string, string) error { return refused }
+	files.Rename = func(*os.Root, string, string) error { return refused }
 	lib, err := Open(root, files)
 	if err != nil {
 		t.Fatal(err)

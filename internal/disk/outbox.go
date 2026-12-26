@@ -50,9 +50,6 @@ func (s *Store) HasOutgoing(identifier string) (bool, error) {
 
 // SaveOutgoing replaces the file of a waiting message, and creates the outbox when it is missing.
 func (s *Store) SaveOutgoing(record mailbox.Outgoing) error {
-	if err := os.MkdirAll(filepath.Join(s.root, outboxDir), dirMode); err != nil {
-		return err
-	}
 	return s.WriteJSON(outgoingFile(record.ID), record)
 }
 
