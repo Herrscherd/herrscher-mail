@@ -32,7 +32,6 @@ const (
 	paramFile           = "file"
 	helpDraftID         = "mail.param.draft_id"
 	allRecipientsValue  = "true"
-	replySubjectPrefix  = "re:"
 )
 
 func newDraftID() (string, error) {
@@ -92,6 +91,8 @@ func refusalError(err error) error {
 		return ErrBodyTooLarge
 	case mailbox.ReasonBadAttachmentName:
 		return ErrBadAttachmentName
+	case mailbox.ReasonCopyUnparsable:
+		return ErrCopyRecipients
 	}
 	return err
 }

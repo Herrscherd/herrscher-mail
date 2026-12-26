@@ -970,3 +970,17 @@ func TestAnEncodedDisplayNameReplyKeepsOneValidRecipient(t *testing.T) {
 		t.Errorf("validate = %v", err)
 	}
 }
+
+func TestAnUnparsableCopyListIsRefusedAsCopyRecipients(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	broken := gmailMessage("m9", "Alice <alice@partner.test>", "Broken", "body", []string{"INBOX"}, syncWhen())
+	broken.Payload.Headers[1].Value = "not an address <<<"
+	fake.add(broken)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeDraft(t, instance, config, map[string]string{paramReply: "m9", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})
+	if !errors.Is(err, ErrCopyRecipients) {
+		t.Fatalf("copies of an unparsable recipient list = %v, want ErrCopyRecipients", err)
+	}
+}

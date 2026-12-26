@@ -137,7 +137,7 @@ func outboxEntryOf(record mailbox.Outgoing) mailbox.OutgoingEntry {
 }
 
 func outgoingAddresses(record mailbox.Outgoing) string {
-	return joinAddresses(record.Draft.To, record.Draft.Cc, record.Draft.Bcc)
+	return mailbox.JoinAddresses(record.Draft.To, record.Draft.Cc, record.Draft.Bcc)
 }
 
 func (a *account) cancelOutgoing(identifier string, now time.Time) error {

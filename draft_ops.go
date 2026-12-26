@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -187,22 +186,6 @@ func (a *account) ownAddress() (string, error) {
 	return a.provider.ownAddress(a)
 }
 
-func replyInReplyTo(message mailbox.Message) string {
-	inReplyTo := strings.TrimSpace(message.MessageID)
-	if !mailbox.IsMessageReference(inReplyTo) {
-		return ""
-	}
-	return inReplyTo
-}
-
-func replyReferences(message mailbox.Message) string {
-	chain := mailbox.IdentifiersIn(message.References)
-	if inReplyTo := replyInReplyTo(message); inReplyTo != "" {
-		chain = append(chain, inReplyTo)
-	}
-	return strings.Join(chain, " ")
-}
-
 func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool, call contracts.OperationCall) error {
 	message, err := a.message(identifier)
 	if err != nil {
@@ -216,8 +199,8 @@ func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool,
 		return ErrCopyRecipients
 	}
 	draft.ReplyTo = message.ID
-	draft.InReplyTo = replyInReplyTo(message)
-	draft.References = replyReferences(message)
+	draft.InReplyTo = mailbox.InReplyTo(message)
+	draft.References = mailbox.References(message)
 	draft.ThreadID = message.Thread
 	if senderErr := a.answerSender(draft, message, call); senderErr != nil {
 		return senderErr
@@ -227,15 +210,15 @@ func (a *account) answer(draft *mailbox.Draft, identifier string, everyone bool,
 		return err
 	}
 	if !toGiven {
-		draft.To = replyTarget(message, selves)
+		draft.To = mailbox.Target(message, selves)
 	}
 	if !subjectGiven {
-		draft.Subject = replySubject(message.Subject)
+		draft.Subject = mailbox.Subject(message.Subject)
 	}
 	if copiesCc {
-		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, mailbox.AddressesIn(draft.To)...))
+		copies, err := mailbox.Copies(message, draft.To, selves)
 		if err != nil {
-			return err
+			return refusalError(err)
 		}
 		draft.Cc = copies
 	}
@@ -252,69 +235,6 @@ func (a *account) answerSender(draft *mailbox.Draft, message mailbox.Message, ca
 	}
 	draft.From = pick.from
 	return nil
-}
-
-func replyTarget(message mailbox.Message, selves []string) string {
-	target := replyRecipient(message)
-	if !slices.ContainsFunc(mailbox.AddressesIn(target), mailbox.Ownership(selves).Has) {
-		return target
-	}
-	kept, err := withoutAddresses(target, selves)
-	if err != nil {
-		return target
-	}
-	if kept != "" {
-		return kept
-	}
-	recipients, err := withoutAddresses(message.To, selves)
-	if err != nil {
-		return ""
-	}
-	return recipients
-}
-
-func withoutAddresses(list string, selves []string) (string, error) {
-	if strings.TrimSpace(list) == "" {
-		return "", nil
-	}
-	addresses, err := mail.ParseAddressList(list)
-	if err != nil {
-		return "", ErrCopyRecipients
-	}
-	var kept []string
-	dropped := slices.Clone(selves)
-	for _, address := range addresses {
-		if mailbox.Ownership(dropped).Has(address.Address) {
-			continue
-		}
-		dropped = append(dropped, address.Address)
-		kept = append(kept, address.String())
-	}
-	return strings.Join(kept, ", "), nil
-}
-
-func replyRecipient(message mailbox.Message) string {
-	if message.ReplyTo != "" {
-		return message.ReplyTo
-	}
-	return message.From
-}
-
-func replySubject(subject string) string {
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(subject)), replySubjectPrefix) {
-		return subject
-	}
-	return "Re: " + subject
-}
-
-func joinAddresses(parts ...string) string {
-	var kept []string
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			kept = append(kept, trimmed)
-		}
-	}
-	return strings.Join(kept, ", ")
 }
 
 func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
