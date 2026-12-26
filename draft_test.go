@@ -16,6 +16,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 type zeroes struct{}
@@ -446,8 +448,8 @@ func TestAReplyKeepsOnlyValidReferenceIdentifiers(t *testing.T) {
 	fake := newFakeGmail()
 	message := gmailMessage("m2", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen())
 	message.Payload.Headers = append(message.Payload.Headers,
-		header{Name: headerMessageID, Value: "bad id"},
-		header{Name: headerReferences, Value: "<a@x><b@x> broken <d\x07@x> <c@x"},
+		header{Name: mimetext.HeaderMessageID, Value: "bad id"},
+		header{Name: mimetext.HeaderReferences, Value: "<a@x><b@x> broken <d\x07@x> <c@x"},
 	)
 	fake.add(message)
 	instance, _, config, _ := mailboxWith(t, fake)

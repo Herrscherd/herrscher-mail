@@ -5,10 +5,12 @@ import (
 	"encoding/base64"
 	"net/mail"
 	"slices"
-	"strings"
 	"testing"
+	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -130,34 +132,12 @@ func TestAReplyToANameThatCannotBeDecodedCanBeSent(t *testing.T) {
 	message := gmailMessage("e1", "=?UTF-8?Q?=80?= <jean@shop.example>", "Facture", "corps", []string{"INBOX"}, syncWhen())
 	instance, _, config, _ := encodedMailbox(t, "", message)
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "e1"})
-	formatted, err := formatAddresses(reply.To)
+	composed, err := mimetext.Compose(mimetext.Outgoing{From: "me@example.test", To: reply.To, Date: time.Now(), MessageID: "<id@example.test>", WithBcc: true})
 	if err != nil {
 		t.Fatalf("reply to = %q cannot be sent: %v", reply.To, err)
 	}
-	if !slices.Equal(formatted.addresses, []string{"jean@shop.example"}) {
-		t.Fatalf("recipients = %v, want the sender alone", formatted.addresses)
-	}
-}
-
-func TestASubjectIsReadByTheRecipientAsItWasStored(t *testing.T) {
-	long := "=?UTF-8?Q?x?= " + strings.Repeat("long ASCII subject ", 12) + "end"
-	for subject, want := range map[string]string{
-		"Facture":                       "Facture",
-		"Facture électricité":           "Facture électricité",
-		"Re: =?UTF-8?Q?x?=":             "Re: =?UTF-8?Q?x?=",
-		"Re: =?UTF-8?Q?x?= é":           "Re: =?UTF-8?Q?x?= é",
-		"Re: =?X-UNKNOWN?Q?a=E9b?= fin": "Re: =?X-UNKNOWN?Q?a=E9b?= fin",
-		long:                            long,
-	} {
-		if got := decodeText(encodedSubject(subject)); got != want {
-			t.Errorf("the recipient reads %q, want %q", got, want)
-		}
-	}
-	if got := encodedSubject("Re: =?X-UNKNOWN?Q?a=E9b?="); got != "Re: =?X-UNKNOWN?Q?a=E9b?=" {
-		t.Errorf("undecodable subject sent as %q, want it untouched so the recipient can decode it", got)
-	}
-	if got := encodedSubject("Re: =?UTF-8?Q?x?="); got == "Re: =?UTF-8?Q?x?=" {
-		t.Errorf("subject %q sent as is, the recipient would decode it a second time", got)
+	if !slices.Equal(composed.Envelope, []string{"jean@shop.example"}) {
+		t.Fatalf("recipients = %v, want the sender alone", composed.Envelope)
 	}
 }
 

@@ -1,4 +1,4 @@
-package mail
+package mimetext
 
 import (
 	"strings"
@@ -6,7 +6,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-func htmlText(markup string) string {
+// HTMLText returns the readable text of an HTML document, its scripts and styles left out.
+func HTMLText(markup string) string {
 	if markup == "" {
 		return ""
 	}

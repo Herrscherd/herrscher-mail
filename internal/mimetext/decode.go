@@ -1,4 +1,4 @@
-package mail
+package mimetext
 
 import (
 	"bytes"
@@ -56,7 +56,8 @@ func strictCharsetReader(label string, input io.Reader) (io.Reader, error) {
 	return bytes.NewReader(decoded), nil
 }
 
-func decodeText(text string) string {
+// DecodeText returns text with its RFC 2047 encoded words decoded, and text unchanged when a word cannot be read.
+func DecodeText(text string) string {
 	if !strings.Contains(text, encodedWordOpen) {
 		return text
 	}
@@ -75,13 +76,14 @@ func decodeRun(run string) string {
 		parts = append(parts, text)
 	}
 	text := strings.Join(parts, "")
-	if !utf8.ValidString(text) || hasControl(text) {
+	if !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0 {
 		return run
 	}
 	return text
 }
 
-func displayAddresses(header string) string {
+// DisplayAddresses returns an address list as the operator reads it: decoded display names, bare addresses kept exact.
+func DisplayAddresses(header string) string {
 	list, err := addressesWithEncodedNames(header)
 	if err != nil {
 		return header
@@ -110,8 +112,8 @@ func addressesWithEncodedNames(header string) ([]*mail.Address, error) {
 
 func displayAddress(address *mail.Address) string {
 	spec := (&mail.Address{Address: address.Address}).String()
-	switch name := decodeText(strings.ReplaceAll(address.Name, "\t", " ")); {
-	case name == "" || hasControl(name):
+	switch name := DecodeText(strings.ReplaceAll(address.Name, "\t", " ")); {
+	case name == "" || strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return spec[1 : len(spec)-1]
 	case needsQuotes(name):
 		return quotedName(name) + " " + spec
@@ -128,8 +130,4 @@ func needsQuotes(name string) bool {
 
 func quotedName(name string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
-}
-
-func hasControl(text string) bool {
-	return strings.IndexFunc(text, unicode.IsControl) >= 0
 }

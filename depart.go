@@ -8,6 +8,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 var errBuildMessage = errors.New("the stored message cannot be built")
@@ -324,8 +326,8 @@ func (a *account) outgoingBytes(store *library, record outboxRecord, sentAt time
 	return message.Data, nil
 }
 
-func readAttachments(store *library, record outboxRecord) ([]attachmentBody, error) {
-	attachments := make([]attachmentBody, 0, len(record.Draft.Attachments))
+func readAttachments(store *library, record outboxRecord) ([]mimetext.File, error) {
+	attachments := make([]mimetext.File, 0, len(record.Draft.Attachments))
 	if len(record.Draft.Attachments) == 0 {
 		return attachments, nil
 	}
@@ -338,7 +340,7 @@ func readAttachments(store *library, record outboxRecord) ([]attachmentBody, err
 		if err != nil {
 			return nil, errors.Join(err, root.Close())
 		}
-		attachments = append(attachments, attachmentBody{Name: item.Name, Data: data})
+		attachments = append(attachments, mimetext.File{Name: item.Name, Data: data})
 	}
 	return attachments, root.Close()
 }

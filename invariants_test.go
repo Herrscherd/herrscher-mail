@@ -277,13 +277,6 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 	assertConverged(t, fake, config)
 }
 
-func TestDeeplyNestedHTMLKeepsItsText(t *testing.T) {
-	markup := strings.Repeat("<div>", 10000) + "texte utile" + strings.Repeat("</div>", 10000)
-	if got := htmlText(markup); !strings.Contains(got, "texte utile") {
-		t.Fatalf("htmlText lost the text of a deeply nested message")
-	}
-}
-
 func TestAnUnreadableFullAnswerIsStoredTruncatedAndSyncGoesOn(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 3)

@@ -13,7 +13,11 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
+
+const messageLineLimit = 998
 
 var errInjected = errors.New("injected failure")
 
@@ -400,8 +404,8 @@ func TestAnAttachmentNameOf255BytesIsSentAndOf256IsRefused(t *testing.T) {
 		t.Fatalf("sends = %d, want 1", got)
 	}
 	for _, line := range strings.Split(string(fake.sends[0]), "\n") {
-		if len(line) > 998 {
-			t.Fatalf("line of %d bytes exceeds the 998 limit", len(line))
+		if len(line) > messageLineLimit {
+			t.Fatalf("line of %d bytes exceeds the %d limit", len(line), messageLineLimit)
 		}
 	}
 }
@@ -569,10 +573,10 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 
 func TestAHeaderThatCannotBeFoldedIsRefusedBeforeTheQueue(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	unbroken := strings.Repeat("a", maxHeaderLine)
+	unbroken := strings.Repeat("a", messageLineLimit)
 	for name, values := range map[string]map[string]string{
-		headerSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
-		headerTo:      {paramSubject: "Bonjour", paramRecipients: unbroken + "@partner.test"},
+		mimetext.HeaderSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
+		mimetext.HeaderTo:      {paramSubject: "Bonjour", paramRecipients: unbroken + "@partner.test"},
 	} {
 		values[paramFrom] = fakeAddress
 		values[paramBody] = "Corps"

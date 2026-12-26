@@ -12,7 +12,6 @@ import (
 
 const (
 	settingFollowup     = "followup"
-	headerAutoSubmitted = "Auto-Submitted"
 	offValue            = "off"
 	followWaiting       = "waiting"
 	followUnanswered    = "unanswered"

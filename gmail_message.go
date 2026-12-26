@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"slices"
 	"strings"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -15,17 +17,17 @@ func newMessage(raw rawMessage) Message {
 	message := Message{
 		ID:            raw.ID,
 		Thread:        raw.ThreadID,
-		From:          raw.headerValue(headerFrom),
-		Sender:        raw.headerValue(headerSender),
-		ReplyTo:       raw.headerValue(headerReplyTo),
-		To:            raw.headerValue(headerTo),
-		Cc:            raw.headerValue(headerCc),
-		Bcc:           raw.headerValue(headerBcc),
-		Subject:       raw.headerValue(headerSubject),
-		MessageID:     raw.headerValue(headerMessageID),
-		InReplyTo:     raw.headerValue(headerInReplyTo),
-		References:    raw.headerValue(headerReferences),
-		AutoSubmitted: raw.headerValue(headerAutoSubmitted),
+		From:          raw.headerValue(mimetext.HeaderFrom),
+		Sender:        raw.headerValue(mimetext.HeaderSender),
+		ReplyTo:       raw.headerValue(mimetext.HeaderReplyTo),
+		To:            raw.headerValue(mimetext.HeaderTo),
+		Cc:            raw.headerValue(mimetext.HeaderCc),
+		Bcc:           raw.headerValue(mimetext.HeaderBcc),
+		Subject:       raw.headerValue(mimetext.HeaderSubject),
+		MessageID:     raw.headerValue(mimetext.HeaderMessageID),
+		InReplyTo:     raw.headerValue(mimetext.HeaderInReplyTo),
+		References:    raw.headerValue(mimetext.HeaderReferences),
+		AutoSubmitted: raw.headerValue(mimetext.HeaderAutoSubmitted),
 		ContentType:   raw.Payload.MimeType,
 		Date:          raw.date(),
 		Snippet:       raw.Snippet,
@@ -36,15 +38,15 @@ func newMessage(raw rawMessage) Message {
 }
 
 func (m Message) displayed() Message {
-	m.From = displayAddresses(m.From)
-	m.Sender = displayAddresses(m.Sender)
-	m.ReplyTo = displayAddresses(m.ReplyTo)
-	m.To = displayAddresses(m.To)
-	m.Cc = displayAddresses(m.Cc)
-	m.Bcc = displayAddresses(m.Bcc)
-	m.Subject = decodeText(m.Subject)
+	m.From = mimetext.DisplayAddresses(m.From)
+	m.Sender = mimetext.DisplayAddresses(m.Sender)
+	m.ReplyTo = mimetext.DisplayAddresses(m.ReplyTo)
+	m.To = mimetext.DisplayAddresses(m.To)
+	m.Cc = mimetext.DisplayAddresses(m.Cc)
+	m.Bcc = mimetext.DisplayAddresses(m.Bcc)
+	m.Subject = mimetext.DecodeText(m.Subject)
 	for index := range m.Attachments {
-		m.Attachments[index].Name = decodeText(m.Attachments[index].Name)
+		m.Attachments[index].Name = mimetext.DecodeText(m.Attachments[index].Name)
 	}
 	return m
 }
@@ -60,7 +62,7 @@ func bodyOf(payload messagePart) string {
 	if text := firstPart(payload, "text/plain"); text != "" {
 		return text
 	}
-	return htmlText(firstPart(payload, "text/html"))
+	return mimetext.HTMLText(firstPart(payload, "text/html"))
 }
 
 func firstPart(part messagePart, mimeType string) string {

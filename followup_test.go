@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -1016,5 +1018,5 @@ func reportMessage(raw rawMessage) rawMessage {
 }
 
 func autoMessage(raw rawMessage) rawMessage {
-	return withHeader(raw, headerAutoSubmitted, "auto-replied")
+	return withHeader(raw, mimetext.HeaderAutoSubmitted, "auto-replied")
 }
