@@ -188,10 +188,11 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 			}
 			current = fresh
 		}
-		if err := a.eraseExcludedDigests(current); err != nil {
-			return errors.Join(err, a.closePass(current, changedByOperator))
+		erasure := a.eraseExcludedDigests(current)
+		if erasure != nil && !errors.Is(erasure, ErrDigestsUnreadable) {
+			return errors.Join(erasure, a.closePass(current, changedByOperator))
 		}
-		localErr := errors.Join(current.DropWhere(a.exclusions.ExcludesMessage), a.evict(current))
+		localErr := errors.Join(erasure, current.DropWhere(a.exclusions.ExcludesMessage), a.evict(current))
 		return errors.Join(localErr, a.closePass(current, changedByOperator))
 	})
 }

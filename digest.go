@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	maxThreadMessages     = 20
-	threadDataBytes       = 4 << 20
+	maxThreadMessages     = 15
+	threadDataBytes       = 16 << 20
 	paramSummary          = "summary"
 	paramPoints           = "points"
 	keyBadDigest          = "mail.error.bad_digest"

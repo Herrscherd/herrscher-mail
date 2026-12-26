@@ -2,9 +2,12 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -146,6 +149,9 @@ func TestAThreadHidesExcludedMessagesAsReadDoes(t *testing.T) {
 	if len(listing.Messages) != 1 || listing.Digest == nil || listing.Digest.Stale {
 		t.Fatalf("thread = %+v, want d1 alone with its current summary", listing)
 	}
+	if _, err := runDigestOp(t, instance, config, operationDigest, map[string]string{paramID: "b1", paramSummary: "résumé caché"}); !errors.Is(err, ErrNoMessage) {
+		t.Fatalf("summary of an excluded message error = %v, want ErrNoMessage", err)
+	}
 	if _, err := threadOf(t, instance, config, "b1"); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("thread of an excluded message error = %v, want ErrNoMessage", err)
 	}
@@ -260,6 +266,67 @@ func TestRemovingASummaryClearsItsThreadOnce(t *testing.T) {
 	}
 	if listing := digestListingOf(t, instance, config); len(listing.Entries) != 0 {
 		t.Fatalf("entries = %+v, want none", listing.Entries)
+	}
+}
+
+func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	subject := strings.Repeat("<", mailbox.MaxFieldBytes)
+	body := strings.Repeat("<", 64<<10)
+	for index := range maxThreadMessages {
+		raw := gmailMessage(messageIDAt(index), friendAddress, subject, body, []string{mailbox.InboxLabel}, base.Add(time.Duration(index+1)*time.Minute))
+		raw.ThreadID = digestThread
+		fake.add(raw)
+	}
+	syncOK(t, connector, config, fake)
+
+	listing, err := threadOf(t, instance, config, messageIDAt(0))
+	if err != nil {
+		t.Fatalf("thread of %d heavy messages: %v", maxThreadMessages, err)
+	}
+	if listing.Truncated || len(listing.Messages) != maxThreadMessages {
+		t.Fatalf("thread = %d messages, truncated %v, want %d whole", len(listing.Messages), listing.Truncated, maxThreadMessages)
+	}
+	encoded, err := json.Marshal(listing)
+	if err != nil || len(encoded) > threadDataBytes {
+		t.Fatalf("encoded thread = %d bytes, %v, want at most %d", len(encoded), err, threadDataBytes)
+	}
+}
+
+func TestAnUnreadableSummaryFileDoesNotBlockTheExclusion(t *testing.T) {
+	fake, connector, config := storedBankAndFriend(t)
+	path := filepath.Join(instanceRoot(config), "digests.json")
+	if err := os.WriteFile(path, []byte("{pas du json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncOnce(connector, config, fake); !errors.Is(err, ErrDigestsUnreadable) {
+		t.Fatalf("sync error = %v, want ErrDigestsUnreadable", err)
+	}
+	ids := storedIDs(t, config)
+	if slices.Contains(ids, "b01") {
+		t.Error("a message excluded stayed on disk because the summaries were unreadable")
+	}
+	if !slices.Contains(ids, "b02") {
+		t.Error("a message that is not excluded was removed with the summaries")
+	}
+	if kept, err := os.ReadFile(path); err != nil || string(kept) != "{pas du json" {
+		t.Fatalf("summaries file = %q, %v, want kept as it was", kept, err)
+	}
+}
+
+func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
+	fake, connector, config := storedBankAndFriend(t)
+	if err := os.Mkdir(filepath.Join(instanceRoot(config), "digests.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncOnce(connector, config, fake); err == nil {
+		t.Fatal("an erasure that cannot read the summaries returned no error")
+	}
+	if ids := storedIDs(t, config); !slices.Contains(ids, "b01") {
+		t.Error("an excluded message was dropped although the summaries could not be erased")
 	}
 }
 
