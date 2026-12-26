@@ -1,4 +1,4 @@
-package mail
+package gmail
 
 import (
 	"context"
@@ -24,8 +24,8 @@ func TestAThrottledGmailIsRetriedThenAnswers(t *testing.T) {
 		writeJSON(w, map[string]any{"labels": []mailbox.Label{{ID: "INBOX", Name: "INBOX"}}})
 	}))
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
-	found, err := client.labels(context.Background())
+	client := New(server.URL, server.Client(), "token", time.Millisecond)
+	found, err := client.Labels(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,10 +44,10 @@ func TestAPersistentServerErrorStopsAfterTheAttemptBound(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
-	_, err := client.labels(context.Background())
-	var failure *apiError
-	if !errors.As(err, &failure) || failure.code != http.StatusServiceUnavailable {
+	client := New(server.URL, server.Client(), "token", time.Millisecond)
+	_, err := client.Labels(context.Background())
+	var failure StatusError
+	if !errors.As(err, &failure) || failure.Code != http.StatusServiceUnavailable {
 		t.Fatalf("error = %v, want an apiError with status 503", err)
 	}
 	if calls.Load() != maxAttempts {
@@ -64,8 +64,8 @@ func TestACancelledContextStopsTheBackoffWait(t *testing.T) {
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Hour}
-	_, err := client.labels(ctx)
+	client := New(server.URL, server.Client(), "token", time.Hour)
+	_, err := client.Labels(ctx)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want the context deadline", err)
 	}
@@ -81,8 +81,8 @@ func TestARevokedTokenIsNotRetried(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "token", backoff: time.Millisecond}
-	if _, err := client.labels(context.Background()); !errors.Is(err, ErrSignInExpired) {
+	client := New(server.URL, server.Client(), "token", time.Millisecond)
+	if _, err := client.Labels(context.Background()); !errors.Is(err, ErrSignInExpired) {
 		t.Fatalf("error = %v, want ErrSignInExpired", err)
 	}
 	if calls.Load() != 1 {
@@ -91,7 +91,7 @@ func TestARevokedTokenIsNotRetried(t *testing.T) {
 }
 
 func TestTheBackoffDoublesAndStaysWithinItsCap(t *testing.T) {
-	client := gmailClient{backoff: time.Second}
+	client := &Client{backoff: time.Second}
 	cases := []struct {
 		name       string
 		attempt    int
@@ -130,12 +130,6 @@ func TestRetryAfterIsReadInWholeSeconds(t *testing.T) {
 	}
 }
 
-func TestTheDefaultClientGivesUpAfterSixtySeconds(t *testing.T) {
-	if got := defaultClient().Timeout; got != 60*time.Second {
-		t.Fatalf("default client timeout = %v, want 60s", got)
-	}
-}
-
 func TestAnAnswerOfExactlyTheReadLimitIsRead(t *testing.T) {
 	const document = `{"labels":[]}`
 	body := document + strings.Repeat(" ", maxResponseBytes-len(document))
@@ -145,8 +139,8 @@ func TestAnAnswerOfExactlyTheReadLimitIsRead(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t"}
-	if _, err := client.labels(context.Background()); err != nil {
+	client := New(server.URL, server.Client(), "t", 0)
+	if _, err := client.Labels(context.Background()); err != nil {
 		t.Fatalf("labels of an answer exactly at the limit = %v, want it read", err)
 	}
 }
@@ -169,10 +163,10 @@ func TestARedirectionIsNotReadAsAnAnswerEvenWithJSON(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t"}
-	_, err := client.labels(context.Background())
-	var failure *apiError
-	if !errors.As(err, &failure) || failure.code != http.StatusMultipleChoices {
+	client := New(server.URL, server.Client(), "t", 0)
+	_, err := client.Labels(context.Background())
+	var failure StatusError
+	if !errors.As(err, &failure) || failure.Code != http.StatusMultipleChoices {
 		t.Fatalf("labels = %v, want an apiError with status 300", err)
 	}
 }

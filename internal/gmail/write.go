@@ -1,4 +1,4 @@
-package mail
+package gmail
 
 import (
 	"bytes"
@@ -24,22 +24,19 @@ const (
 	outcomeUnsent
 )
 
-const (
-	gmailModifyScope = "https://www.googleapis.com/auth/gmail.modify"
-	pathBatchModify  = "/messages/batchModify"
-)
+const pathBatchModify = "/messages/batchModify"
 
-type modifyRequest struct {
+type ModifyRequest struct {
 	IDs            []string `json:"ids"`
 	AddLabelIDs    []string `json:"addLabelIds,omitempty"`
 	RemoveLabelIDs []string `json:"removeLabelIds,omitempty"`
 }
 
-func (c gmailClient) batchModify(ctx context.Context, request modifyRequest) error {
+func (c *Client) BatchModify(ctx context.Context, request ModifyRequest) error {
 	return c.write(ctx, pathBatchModify, request, true)
 }
 
-func (c gmailClient) write(ctx context.Context, path string, body any, idempotent bool) error {
+func (c *Client) write(ctx context.Context, path string, body any, idempotent bool) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
@@ -72,37 +69,14 @@ func (o attemptOutcome) retryable(idempotent bool) bool {
 	return o == outcomeThrottled || o == outcomeUnsent || (o == outcomeAmbiguous && idempotent)
 }
 
-type unknownOutcomeError struct {
-	err error
-}
-
-func (e *unknownOutcomeError) Error() string {
-	return e.err.Error()
-}
-
-func (e *unknownOutcomeError) Unwrap() error {
-	return e.err
-}
-
 func withOutcome(unknown bool, err error) error {
 	if unknown {
-		return &unknownOutcomeError{err: err}
+		return UncertainError{Err: err}
 	}
 	return err
 }
 
-func definitelyNotApplied(err error) bool {
-	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
-		return false
-	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) || isBudgetSpent(err) {
-		return true
-	}
-	refusal, refused := errors.AsType[*apiError](err)
-	return refused && refusal.code >= http.StatusBadRequest && refusal.code < http.StatusInternalServerError
-}
-
-func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (time.Duration, attemptOutcome, error) {
+func (c *Client) sendOnce(ctx context.Context, target string, raw []byte) (time.Duration, attemptOutcome, error) {
 	response, connected, err := c.post(ctx, target, "application/json", bytes.NewReader(raw))
 	if err == nil {
 		return writeAnswer(response)
@@ -117,7 +91,7 @@ func (c gmailClient) sendOnce(ctx context.Context, target string, raw []byte) (t
 	return 0, outcome, ErrUnreachable
 }
 
-func (c gmailClient) post(ctx context.Context, target, contentType string, body io.Reader) (*http.Response, bool, error) {
+func (c *Client) post(ctx context.Context, target, contentType string, body io.Reader) (*http.Response, bool, error) {
 	var connected atomic.Bool
 	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
 	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, target, body)
@@ -140,17 +114,17 @@ func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error)
 	case status >= http.StatusOK && status < http.StatusMultipleChoices:
 		return 0, outcomeDone, closeErr
 	case status == http.StatusUnauthorized:
-		return 0, outcomeRefused, errors.Join(ErrSignInExpired, &apiError{code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(ErrSignInExpired, StatusError{Code: status}, closeErr)
 	case status == http.StatusTooManyRequests || (status == http.StatusForbidden && quotaExceeded(raw)):
-		return retryAfterOf(response), outcomeThrottled, errors.Join(&apiError{code: status}, closeErr)
+		return retryAfterOf(response), outcomeThrottled, errors.Join(StatusError{Code: status}, closeErr)
 	case status == http.StatusForbidden:
-		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorForbidden, &apiError{code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorForbidden, StatusError{Code: status}, closeErr)
 	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
-		return 0, outcomeAmbiguous, errors.Join(&apiError{code: status}, closeErr)
+		return 0, outcomeAmbiguous, errors.Join(StatusError{Code: status}, closeErr)
 	case status >= http.StatusInternalServerError:
-		return 0, outcomeAmbiguous, errors.Join(&apiError{code: status}, closeErr)
+		return 0, outcomeAmbiguous, errors.Join(StatusError{Code: status}, closeErr)
 	default:
-		return 0, outcomeRefused, errors.Join(&apiError{code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(StatusError{Code: status}, closeErr)
 	}
 }
 

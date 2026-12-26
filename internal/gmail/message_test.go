@@ -1,8 +1,9 @@
-package mail
+package gmail
 
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestAMessageKeepsItsThreadingHeadersBccAndAttachmentsWithoutTheirContent(t 
 			},
 		},
 	}
-	message := newMessage(raw)
+	message := raw.message()
 	if message.Bcc != "hidden@bank.example" || message.MessageID != "<m1@shop.example>" {
 		t.Fatalf("Bcc %q and Message-ID %q, want both kept", message.Bcc, message.MessageID)
 	}
@@ -60,7 +61,7 @@ func TestTheBodyFallsBackToTheTextOfTheHTMLWithoutScriptOrStyle(t *testing.T) {
 	raw := rawMessage{Payload: messagePart{MimeType: "multipart/alternative", Parts: []messagePart{
 		{MimeType: "text/html", Body: encodedPart(markup)},
 	}}}
-	if got := newMessage(raw).Body; got != "Bonjour Anne\nMerci" {
+	if got := raw.message().Body; got != "Bonjour Anne\nMerci" {
 		t.Fatalf("body = %q, want the visible text of the HTML", got)
 	}
 }
@@ -70,18 +71,14 @@ func TestAPlainTextBodyIsPreferredOverTheHTML(t *testing.T) {
 		{MimeType: "text/html", Body: encodedPart("<p>html</p>")},
 		{MimeType: "text/plain", Body: encodedPart("plain")},
 	}}}
-	if got := newMessage(raw).Body; got != "plain" {
+	if got := raw.message().Body; got != "plain" {
 		t.Fatalf("body = %q, want the text/plain part", got)
 	}
 }
 
-func TestABccAddressInAnExcludedDomainExcludesTheMessage(t *testing.T) {
+func TestABccAddressIsInTheMetadataAddresses(t *testing.T) {
 	raw := rawMessage{Payload: messagePart{Headers: []header{{Name: "Bcc", Value: "x@bank.example"}}}}
-	if !mustExclude(t, "bank.example").Excludes(raw.addresses()...) {
-		t.Fatal("a Bcc address in an excluded domain does not exclude the metadata")
-	}
-	stored := newMessage(raw)
-	if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
-		t.Fatal("a stored Bcc address in an excluded domain does not exclude the message")
+	if got := (Metadata{raw: raw}).Addresses(); !slices.Contains(got, "x@bank.example") {
+		t.Fatalf("addresses = %q, want the Bcc address", got)
 	}
 }

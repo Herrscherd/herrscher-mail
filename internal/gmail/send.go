@@ -1,11 +1,10 @@
-package mail
+package gmail
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -15,36 +14,13 @@ import (
 )
 
 const (
-	pathMessageSend    = "/messages/send"
-	maxSendBytes       = 35 << 20
-	keyMessageTooLarge = "mail.error.message_too_large"
+	pathMessageSend = "/messages/send"
+	maxSendBytes    = 35 << 20
 )
 
-var (
-	errSendRefused = errors.New("gmail refused the message before storing it")
-	errSendTooBig  = errors.New("the message is larger than Gmail accepts")
-)
-
-type messageTooLargeError struct {
-	size  int
-	limit int
-}
-
-func (e messageTooLargeError) Error() string {
-	return fmt.Sprintf("the message weighs %d bytes, above the %d bytes Gmail accepts", e.size, e.limit)
-}
-
-func (e messageTooLargeError) MessageKey() string {
-	return keyMessageTooLarge
-}
-
-func (e messageTooLargeError) MessageParams() map[string]any {
-	return map[string]any{"size": e.size, "limit": e.limit}
-}
-
-func sendableSize(size int) error {
+func CheckSize(size int) error {
 	if size > maxSendBytes {
-		return messageTooLargeError{size: size, limit: maxSendBytes}
+		return TooLargeError{Size: size, Limit: maxSendBytes}
 	}
 	return nil
 }
@@ -88,9 +64,9 @@ func sendBody(threadID string, raw []byte) (*bytes.Buffer, string, error) {
 	return &body, "multipart/related; boundary=" + writer.Boundary(), nil
 }
 
-func (c gmailClient) sendMessage(ctx context.Context, threadID string, raw []byte) error {
-	if err := sendableSize(len(raw)); err != nil {
-		return errors.Join(errSendRefused, errSendTooBig, err)
+func (c *Client) SendMessage(ctx context.Context, threadID string, raw []byte) error {
+	if err := CheckSize(len(raw)); err != nil {
+		return errors.Join(ErrSendRefused, ErrSendTooBig, err)
 	}
 	body, contentType, err := sendBody(threadID, raw)
 	if err != nil {
@@ -108,7 +84,7 @@ func (c gmailClient) sendMessage(ctx context.Context, threadID string, raw []byt
 	case outcomeDone:
 		return nil
 	case outcomeRefused, outcomeThrottled:
-		return errors.Join(errSendRefused, err)
+		return errors.Join(ErrSendRefused, err)
 	case outcomeAmbiguous, outcomeUnsent:
 		return err
 	}
