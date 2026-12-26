@@ -425,7 +425,7 @@ func TestIMAPKindDeclaresTheSecretPassword(t *testing.T) {
 }
 
 func TestIMAPWindowIsNewestFirstAndSharedAcrossFolders(t *testing.T) {
-	s := &imapSync{examined: maxStoredMessages - 2}
+	s := &imapSync{remaining: 2}
 	if got := s.window([]uint32{1, 4, 2, 3}); !slices.Equal(got, []uint32{4, 3}) {
 		t.Fatalf("window = %v, want the two newest UIDs [4 3]", got)
 	}
@@ -475,7 +475,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
-	s := newIMAPSync(lib, nil, "", nil, guard)
+	s := newIMAPSync(lib, nil, "", nil, guard, maxStoredMessages)
 	s.observed = guard.now()
 	state := &imapFolder{Known: map[uint32]string{7: identity}, Retired: []string{identity}}
 	if err := s.purgeRetired(state); err != nil {
@@ -483,6 +483,35 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	}
 	if !lib.has(identity) {
 		t.Fatal("an identity still known was purged as retired")
+	}
+}
+
+func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *testing.T) {
+	for _, room := range []int{0, 1} {
+		t.Run(fmt.Sprintf("room for %d of 2", room), func(t *testing.T) {
+			fake := newFakeIMAP(t, true, false)
+			fake.addFolder("INBOX", `\HasNoChildren`)
+			archive := fake.addFolder("Archive", `\HasNoChildren`)
+			fake.add(archive, fakeRawFrom("alice@example.test", "One", "1"))
+			fake.add(archive, fakeRawFrom("alice@example.test", "Two", "2"))
+			a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+			before := syncIMAP(t, a).identifiers()
+
+			fake.setValidity(archive, 2)
+			a.examinable = room
+			narrow := syncIMAP(t, a)
+			for _, identity := range before {
+				if !narrow.has(identity) {
+					t.Fatalf("entry %s was removed, want it kept: the folder was not wholly re-read", identity)
+				}
+			}
+
+			a.examinable = maxStoredMessages
+			after := syncIMAP(t, a).identifiers()
+			if len(after) != 2 || slices.ContainsFunc(after, func(identity string) bool { return slices.Contains(before, identity) }) {
+				t.Fatalf("entries after a whole re-read = %v, want two new ones and none of %v", after, before)
+			}
+		})
 	}
 }
 

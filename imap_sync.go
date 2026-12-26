@@ -43,12 +43,12 @@ type imapSync struct {
 	observed uint64
 	messages int
 	bytes    int
-	examined int
+	remaining int
 	partial  bool
 }
 
-func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard) *imapSync {
-	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard}
+func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
+	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
 }
 
 func (a *account) imapPass(ctx context.Context, lib *library, settings imapSettings) (bool, error) {
@@ -67,7 +67,7 @@ func (a *account) imapPass(ctx context.Context, lib *library, settings imapSetti
 	if err := conn.login(settings.user, secret.Reveal()); err != nil {
 		return false, err
 	}
-	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root))
+	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
 	if err := mailbox.run(ctx); err != nil {
 		return false, err
 	}
@@ -261,8 +261,10 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 	}
 	if !s.allHeld(state, window) {
 		s.partial = true
-	} else if err := s.purgeRetired(state); err != nil {
-		return err
+	} else if coversFolder(window, uids) {
+		if err := s.purgeRetired(state); err != nil {
+			return err
+		}
 	}
 	if s.spent() {
 		return nil
@@ -273,10 +275,13 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 func (s *imapSync) window(uids []uint32) []uint32 {
 	newest := slices.Clone(uids)
 	slices.SortFunc(newest, func(a, b uint32) int { return cmp.Compare(b, a) })
-	budget := max(maxStoredMessages-s.examined, 0)
-	kept := newest[:min(len(newest), budget)]
-	s.examined += len(kept)
+	kept := newest[:min(len(newest), s.remaining)]
+	s.remaining -= len(kept)
 	return kept
+}
+
+func coversFolder(window, uids []uint32) bool {
+	return len(window) == len(uids)
 }
 
 func (s *imapSync) dropVanished(state *imapFolder, uids []uint32) error {

@@ -162,7 +162,7 @@ func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
-	s := newIMAPSync(lib, nil, "", nil, guard)
+	s := newIMAPSync(lib, nil, "", nil, guard, maxStoredMessages)
 	s.observed = guard.now()
 	if err := guard.mutate([]string{"igone"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
