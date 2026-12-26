@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/imap"
 )
 
 const (
@@ -37,7 +39,15 @@ type imapSettings struct {
 	pinned   bool
 	pin      [sha256.Size]byte
 	exclude  string
-	timeouts imapTimeouts
+	timeouts imap.Timeouts
+}
+
+func (s imapSettings) config() imap.Config {
+	config := imap.Config{Host: s.host, Port: s.port, ImplicitTLS: s.security == securityTLS, Timeouts: s.timeouts}
+	if s.pinned {
+		config.Pin = &s.pin
+	}
+	return config
 }
 
 func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
@@ -47,7 +57,7 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 		user:     strings.TrimSpace(config.Get(settingUser)),
 		address:  strings.TrimSpace(config.Get(settingAddress)),
 		exclude:  config.Get(settingExclude),
-		timeouts: defaultIMAPTimeouts(),
+		timeouts: imap.DefaultTimeouts(),
 	}
 	if settings.security == "" {
 		settings.security = securityTLS
@@ -58,7 +68,7 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	if !plainToken(settings.host) || !plainToken(settings.user) {
 		return imapSettings{}, ErrIMAPSetting
 	}
-	if !asciiOnly(settings.user) {
+	if !imap.ASCIIOnly(settings.user) {
 		return imapSettings{}, ErrIMAPNonASCII
 	}
 	if settings.address == "" {
