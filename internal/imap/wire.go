@@ -227,6 +227,7 @@ func quoteIMAP(text string) string {
 
 type commandReply struct {
 	lines [][]value
+	final []value
 }
 
 func (c *Client) run(command string) (commandReply, error) {
@@ -239,7 +240,11 @@ func (c *Client) run(command string) (commandReply, error) {
 	if _, err := io.WriteString(c.conn, tag+" "+command+"\r\n"); err != nil {
 		return commandReply{}, networkError(err)
 	}
-	return c.readReply(tag)
+	reply, err := c.readReply(tag)
+	if err != nil && !errors.Is(err, ErrRefused) {
+		return reply, &UncertainError{Cause: err}
+	}
+	return reply, err
 }
 
 func (c *Client) armDeadline() error {
@@ -257,6 +262,7 @@ func (c *Client) readReply(tag string) (commandReply, error) {
 			return result, networkError(err)
 		}
 		if isTagged(line, tag) {
+			result.final = line
 			return result, statusError(line)
 		}
 		if err := result.add(line); err != nil {

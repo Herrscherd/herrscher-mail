@@ -51,6 +51,19 @@ func (e *CertificateError) Unwrap() error {
 	return e.Cause
 }
 
+// UncertainError reports a command that was sent and whose answer was lost or unreadable: its effect is unknown.
+type UncertainError struct {
+	Cause error
+}
+
+func (e *UncertainError) Error() string {
+	return e.Cause.Error()
+}
+
+func (e *UncertainError) Unwrap() error {
+	return e.Cause
+}
+
 func networkError(err error) error {
 	var protocol *protocolError
 	var network *NetworkError
