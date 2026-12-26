@@ -181,7 +181,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles()}
+	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles(), provider: gmailProvider{}}
 	guard := a.guards.of(root)
 	stale, err := openLibrary(root)
 	if err != nil {
