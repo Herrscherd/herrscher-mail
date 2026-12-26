@@ -2,6 +2,7 @@ package mail
 
 import (
 	"cmp"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -69,8 +70,16 @@ type followChange struct {
 
 type ownership []string
 
+type followScope struct {
+	own      ownership
+	setting  time.Duration
+	excluded func(Message) bool
+	live     func(Message) bool
+}
+
 type followPlan struct {
 	open     []followTrack
+	retired  []followTrack
 	answered []string
 }
 
@@ -179,8 +188,23 @@ func (x threadIndex) answers(track followTrack, own ownership) bool {
 	})
 }
 
+func sendKey(message Message) string {
+	if header := firstMessageID(message.MessageID); header != "" {
+		return "m" + fingerprint(header)
+	}
+	return message.ID
+}
+
+func sendKeys(messages []Message) map[string]bool {
+	keys := make(map[string]bool, len(messages))
+	for position := range messages {
+		keys[sendKey(messages[position])] = true
+	}
+	return keys
+}
+
 func (t followTrack) noticeID() string {
-	return "followup:" + t.message.ID + ":" + strconv.FormatInt(t.due.Unix(), 10)
+	return "followup:" + sendKey(t.message) + ":" + strconv.FormatInt(t.due.Unix(), 10)
 }
 
 func (t followTrack) entry(now time.Time, state followState) followEntry {
@@ -212,14 +236,21 @@ func followDelay(rule followRule, ruled bool, sent Message, state followState, s
 	return 0, false
 }
 
-func trackedSends(messages []Message, own ownership, state followState, setting time.Duration) []followTrack {
+func (s followScope) supersedes(candidate, latest Message) bool {
+	if order := candidate.Date.Compare(latest.Date); order != 0 {
+		return order > 0
+	}
+	return s.live(candidate) && !s.live(latest)
+}
+
+func trackedSends(messages []Message, state followState, scope followScope) []followTrack {
 	latest := make(map[string]int)
 	for position := range messages {
-		if !own.sentToOthers(messages[position]) {
+		if !scope.own.sentToOthers(messages[position]) {
 			continue
 		}
 		thread := messages[position].Thread
-		if current, found := latest[thread]; found && !messages[position].Date.After(messages[current].Date) {
+		if current, found := latest[thread]; found && !scope.supersedes(messages[position], messages[current]) {
 			continue
 		}
 		latest[thread] = position
@@ -228,7 +259,7 @@ func trackedSends(messages []Message, own ownership, state followState, setting 
 	for thread, position := range latest {
 		sent := messages[position]
 		rule, ruled := state.Rules[thread]
-		if delay, followed := followDelay(rule, ruled, sent, state, setting); followed {
+		if delay, followed := followDelay(rule, ruled, sent, state, scope.setting); followed {
 			tracks = append(tracks, followTrack{message: sent, delay: delay, due: sent.Date.Add(delay)})
 		}
 	}
@@ -238,16 +269,18 @@ func trackedSends(messages []Message, own ownership, state followState, setting 
 	return tracks
 }
 
-func planFollowups(messages []Message, own ownership, state followState, setting time.Duration, excluded func(Message) bool) followPlan {
+func planFollowups(messages []Message, state followState, scope followScope) followPlan {
 	replies := indexThreads(messages)
 	var plan followPlan
-	tracks := trackedSends(messages, own, state, setting)
+	tracks := trackedSends(messages, state, scope)
 	for position := range tracks {
 		track := tracks[position]
 		switch {
-		case excluded(track.message):
-		case state.Answered[track.message.ID] || replies.answers(track, own):
-			plan.answered = append(plan.answered, track.message.ID)
+		case scope.excluded(track.message):
+		case state.Answered[sendKey(track.message)] || replies.answers(track, scope.own):
+			plan.answered = append(plan.answered, sendKey(track.message))
+		case !scope.live(track.message):
+			plan.retired = append(plan.retired, track)
 		default:
 			plan.open = append(plan.open, track)
 		}
@@ -267,12 +300,16 @@ func (p followPlan) due(now time.Time, state followState) []followTrack {
 	return due
 }
 
-func (p followPlan) noticeIDs() map[string]string {
-	ids := make(map[string]string, len(p.open))
-	for position := range p.open {
-		ids[p.open[position].message.ID] = p.open[position].noticeID()
+func noticeIDs(tracks []followTrack) map[string]string {
+	ids := make(map[string]string, len(tracks))
+	for position := range tracks {
+		ids[sendKey(tracks[position].message)] = tracks[position].noticeID()
 	}
 	return ids
+}
+
+func (r *syncReport) complete() bool {
+	return r != nil && !r.failed
 }
 
 func (s *followState) checked(due time.Time) bool {
@@ -289,25 +326,17 @@ func (s *followState) activate(setting time.Duration, now time.Time) {
 }
 
 func (s *followState) recordSync(report *syncReport) {
-	if report != nil && !report.failed {
+	if report.complete() {
 		s.Synced = report.started
 	}
 }
 
-func (s *followState) markAnswered(ids []string) {
-	for _, id := range ids {
-		s.Answered[id] = true
+func (s *followState) markAnswered(keys []string) {
+	for _, key := range keys {
+		s.Answered[key] = true
 	}
 }
 
-func (s *followState) prune(messages []Message) {
-	known := make(map[string]bool, len(messages))
-	for index := range messages {
-		known[messages[index].ID] = true
-	}
-	for identifier := range s.Answered {
-		if !known[identifier] {
-			delete(s.Answered, identifier)
-		}
-	}
+func (s *followState) prune(stored map[string]bool) {
+	maps.DeleteFunc(s.Answered, func(key string, _ bool) bool { return !stored[key] })
 }

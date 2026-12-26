@@ -13,6 +13,7 @@ type provider interface {
 	ownAddress(a *account) (string, error)
 	selfAddresses(a *account) ([]string, error)
 	writable() bool
+	liveCopies(lib *library) (func(Message) bool, error)
 }
 
 type gmailProvider struct{}
@@ -51,6 +52,10 @@ func (gmailProvider) writable() bool {
 	return true
 }
 
+func (gmailProvider) liveCopies(*library) (func(Message) bool, error) {
+	return func(Message) bool { return true }, nil
+}
+
 type imapProvider struct {
 	settings imapSettings
 }
@@ -69,6 +74,20 @@ func (p *imapProvider) selfAddresses(*account) ([]string, error) {
 
 func (p *imapProvider) writable() bool {
 	return false
+}
+
+func (p *imapProvider) liveCopies(lib *library) (func(Message) bool, error) {
+	state, err := lib.imapState()
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]bool)
+	for _, folder := range state.Folders {
+		for _, identity := range folder.Known {
+			known[identity] = true
+		}
+	}
+	return func(message Message) bool { return known[message.ID] }, nil
 }
 
 func providerFor(config contracts.ConnectorConfig) (provider, error) {

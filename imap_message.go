@@ -118,8 +118,12 @@ func threadOf(identity, references, inReplyTo, messageID string) string {
 	if root == "" {
 		return identity
 	}
-	sum := sha256.Sum256([]byte(root))
-	return "t" + hex.EncodeToString(sum[:16])
+	return "t" + fingerprint(root)
+}
+
+func fingerprint(messageID string) string {
+	sum := sha256.Sum256([]byte(messageID))
+	return hex.EncodeToString(sum[:16])
 }
 
 func firstMessageID(text string) string {

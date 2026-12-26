@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -80,53 +81,85 @@ func (l *library) forgetLastSync() error {
 	return err
 }
 
-func (a *account) followUp(guard *mailboxGuard, now time.Time, report *syncReport) error {
-	return guard.hold(func() error { return a.followUpNow(guard, now, report) })
+type followSettlement struct {
+	current map[string]string
+	due     []followTrack
+	unread  func(key string) bool
 }
 
-func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncReport) error {
+func (a *account) followUp(guard *mailboxGuard, now time.Time, report *syncReport) error {
+	return guard.hold(func() error { return a.followUpNow(guard, now, report, func(*followState) {}) })
+}
+
+func (a *account) followScope(lib *library) (followScope, error) {
+	selves, err := a.selfAddresses()
+	if err != nil {
+		return followScope{}, err
+	}
+	live, err := a.provider.liveCopies(lib)
+	if err != nil {
+		return followScope{}, err
+	}
+	return followScope{own: selves, setting: a.followDelay, excluded: a.exclusions.excludesMessage, live: live}, nil
+}
+
+func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncReport, change func(*followState)) error {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return err
 	}
-	selves, err := a.selfAddresses()
+	scope, err := a.followScope(lib)
 	if err != nil {
 		return err
 	}
-	var current map[string]string
-	var due []followTrack
+	var settlement followSettlement
 	if err := lib.updateFollowState(func(state *followState) bool {
+		change(state)
 		messages := lib.list()
+		stored := sendKeys(messages)
 		state.activate(a.followDelay, now)
 		state.recordSync(report)
-		state.prune(messages)
-		plan := planFollowups(messages, ownership(selves), *state, a.followDelay, a.exclusions.excludesMessage)
+		if report.complete() {
+			state.prune(stored)
+		}
+		plan := planFollowups(messages, *state, scope)
 		state.markAnswered(plan.answered)
-		current, due = plan.noticeIDs(), plan.due(now, *state)
+		settlement = plan.settle(now, *state, stored, report.complete())
 		return true
 	}); err != nil {
 		return err
 	}
-	return guard.settleFollowups(lib, current, due)
+	return guard.settleFollowups(lib, settlement)
 }
 
-func (g *mailboxGuard) settleFollowups(store *library, current map[string]string, due []followTrack) error {
+func (p followPlan) settle(now time.Time, state followState, stored map[string]bool, complete bool) followSettlement {
+	if complete {
+		return followSettlement{current: noticeIDs(p.open), due: p.due(now, state), unread: func(string) bool { return false }}
+	}
+	return followSettlement{
+		current: noticeIDs(slices.Concat(p.open, p.retired)),
+		due:     p.due(now, state),
+		unread:  func(key string) bool { return !stored[key] },
+	}
+}
+
+func (g *mailboxGuard) settleFollowups(store *library, settlement followSettlement) error {
 	g.noticeMu.Lock()
 	defer g.noticeMu.Unlock()
 	return store.updateNotices(func(state *noticeState) bool {
-		withdrawn := state.withdrawFollowups(current)
-		return state.raiseFollowups(due) || withdrawn
+		withdrawn := state.withdrawFollowups(settlement)
+		return state.raiseFollowups(settlement.due) || withdrawn
 	})
 }
 
-func (s *noticeState) withdrawFollowups(current map[string]string) bool {
+func (s *noticeState) withdrawFollowups(settlement followSettlement) bool {
 	changed := false
-	for identifier, noticeID := range s.Notified {
-		if current[identifier] == noticeID {
+	for key, noticeID := range s.Notified {
+		if settlement.current[key] == noticeID || settlement.unread(key) {
 			continue
 		}
 		s.replace(noticeEntry{ID: noticeID, Withdraw: true})
-		delete(s.Notified, identifier)
+		delete(s.Notified, key)
 		changed = true
 	}
 	return changed
@@ -135,8 +168,8 @@ func (s *noticeState) withdrawFollowups(current map[string]string) bool {
 func (s *noticeState) raiseFollowups(due []followTrack) bool {
 	changed := false
 	for position := range due {
-		identifier := due[position].message.ID
-		if _, notified := s.Notified[identifier]; notified {
+		key := sendKey(due[position].message)
+		if _, notified := s.Notified[key]; notified {
 			continue
 		}
 		if s.Notified == nil {
@@ -144,7 +177,7 @@ func (s *noticeState) raiseFollowups(due []followTrack) bool {
 		}
 		notice := followupNotice(due[position])
 		s.replace(notice)
-		s.Notified[identifier] = notice.ID
+		s.Notified[key] = notice.ID
 		changed = true
 	}
 	return changed
@@ -155,11 +188,11 @@ func (a *account) followProtected(lib *library) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
-	selves, err := a.selfAddresses()
+	scope, err := a.followScope(lib)
 	if err != nil {
 		return nil, err
 	}
-	plan := planFollowups(lib.list(), ownership(selves), state, a.followDelay, a.exclusions.excludesMessage)
+	plan := planFollowups(lib.list(), state, scope)
 	protected := make(map[string]time.Time, len(plan.open))
 	for position := range plan.open {
 		protected[plan.open[position].message.ID] = time.Time{}

@@ -24,12 +24,11 @@ func BenchmarkFollowupPass(b *testing.B) {
 		Rules:     make(map[string]followRule),
 		Answered:  make(map[string]bool),
 	}
-	own := ownership{fakeAddress}
+	scope := followScopeOf(3 * followDay)
 	now := base.Add(10 * followDay)
-	none := func(Message) bool { return false }
 	b.ResetTimer()
 	for range b.N {
-		plan := planFollowups(messages, own, state, 3*followDay, none)
+		plan := planFollowups(messages, state, scope)
 		_ = plan.due(now, state)
 	}
 }

@@ -68,13 +68,7 @@ func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout plac
 	if err != nil {
 		return err
 	}
-	if err := lib.updateFollowState(func(state *followState) bool {
-		state.Rules[message.Thread] = rule
-		return true
-	}); err != nil {
-		return err
-	}
-	return a.followUpNow(guard, a.clock(), nil)
+	return a.followUpNow(guard, a.clock(), nil, func(state *followState) { state.Rules[message.Thread] = rule })
 }
 
 func (a *account) followTarget(lib *library, layout placement, folder, identifier string) (Message, error) {
@@ -108,11 +102,11 @@ func followups(_ context.Context, mailbox *account, _ contracts.OperationCall) (
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	selves, err := mailbox.selfAddresses()
+	scope, err := mailbox.followScope(lib)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	plan := planFollowups(lib.list(), ownership(selves), state, mailbox.followDelay, mailbox.exclusions.excludesMessage)
+	plan := planFollowups(lib.list(), state, scope)
 	now := mailbox.clock()
 	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.open)}
 	for position := range plan.open {

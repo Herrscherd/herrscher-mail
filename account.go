@@ -184,7 +184,7 @@ func (a *account) evict(lib *library) error {
 		return err
 	}
 	followed, err := a.followProtected(lib)
-	if errors.Is(err, ErrFollowupsUnreadable) {
+	if errors.Is(err, ErrFollowupsUnreadable) || errors.Is(err, ErrIMAPState) {
 		return nil
 	}
 	if err != nil {

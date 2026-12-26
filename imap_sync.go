@@ -34,17 +34,17 @@ type imapFolder struct {
 }
 
 type imapSync struct {
-	lib      *library
-	excluded exclusions
-	exclude  string
-	conn     *imapConn
-	guard    *mailboxGuard
-	state    imapState
-	observed uint64
-	messages int
-	bytes    int
+	lib       *library
+	excluded  exclusions
+	exclude   string
+	conn      *imapConn
+	guard     *mailboxGuard
+	state     imapState
+	observed  uint64
+	messages  int
+	bytes     int
 	remaining int
-	partial  bool
+	partial   bool
 }
 
 func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
@@ -168,17 +168,19 @@ func (s *imapSync) removeFolder(state *imapFolder) (bool, error) {
 	return complete, result
 }
 
-func (s *imapSync) loadState() error {
+func (l *library) imapState() (imapState, error) {
 	var state imapState
-	found, err := s.lib.readJSON(imapStateFile, &state)
+	_, err := l.readJSON(imapStateFile, &state)
 	if errors.Is(err, errCorrupt) {
-		return ErrIMAPState
+		return imapState{}, ErrIMAPState
 	}
+	return state, err
+}
+
+func (s *imapSync) loadState() error {
+	state, err := s.lib.imapState()
 	if err != nil {
 		return err
-	}
-	if !found {
-		state = imapState{}
 	}
 	if state.Folders == nil {
 		state.Folders = make(map[string]*imapFolder)

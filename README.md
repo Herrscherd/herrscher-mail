@@ -658,7 +658,7 @@ again.
 When the delay has passed without reply, one operator notice names the recipient,
 the subject and the delay. The notice is withdrawn when a reply arrives, when the
 tracking stops, when the due time changes with the delay, or when the message is no
-longer stored. After a longer delay, a new notice comes at the new due time. A new
+longer stored after a complete pass. After a longer delay, a new notice comes at the new due time. A new
 send in the same thread moves the tracking to that send. Nothing is ever sent to the
 recipient.
 
@@ -682,12 +682,20 @@ ever returning it keeps the due follow-ups in the stale state, and a reply beyon
 5000 examined messages is not seen. The Sent folder is the one the server marks
 `\Sent`, whatever its name: without that mark, nothing is tracked. A send moved out of
 it is no longer tracked. Without the `aliases` setting, a send from an alias is not
-tracked, and a message from an alias in the thread counts as a reply. When a folder is
-re-read after a UIDVALIDITY change, its sends get new identifiers: a notice already
-raised for one of them can be withdrawn and raised once more.
+tracked, and a message from an alias in the thread counts as a reply.
+
+After a UIDVALIDITY change, an old entry that was not read again is not tracked, and
+eviction can remove it: a send known only by such an entry raises no notice. It still
+counts as the latest send of its thread, and an old entry of a reply still answers. The
+answered state and the notices follow the `Message-Id` of the send, so reading a folder
+again neither forgets an answer nor raises a notice twice, except for a send without
+`Message-Id`. A pass that is not complete withdraws no notice, and forgets no answer,
+because a send was not read again yet.
 
 Eviction never removes an unanswered tracked send, so that its notice can still be
-raised. An unreadable follow-up file evicts nothing.
+raised. An unreadable follow-up file evicts nothing, and neither does an unreadable
+`imap.json`: the follow-ups of the box are then refused, and no notice is raised or
+withdrawn.
 
 The `followups` operation (read only) lists the open follow-ups only, that is the
 tracked sends without reply, nearest due first, with their due date and state:
