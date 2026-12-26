@@ -24,7 +24,7 @@ func BenchmarkFollowupPass(b *testing.B) {
 		Rules:     make(map[string]followRule),
 		Answered:  make(map[string]bool),
 	}
-	scope := followScopeOf(3 * followDay)
+	scope := threeDayScope()
 	now := base.Add(10 * followDay)
 	b.ResetTimer()
 	for range b.N {

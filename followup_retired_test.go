@@ -138,16 +138,21 @@ func TestIMAPRetiredCopyNeitherRaisesNorWithdrawsANotice(t *testing.T) {
 			if entries := followupsOf(t, box.account).Entries; len(entries) != 0 {
 				t.Fatalf("follow-ups = %+v, want none", entries)
 			}
-			box.account.capacity = 1
-			syncIMAP(t, box.account)
-			if copies := box.questions(t); len(copies) != 0 {
-				t.Fatalf("stored copies of the send = %+v, want the retired one evicted", copies)
-			}
-			syncIMAP(t, box.account)
-			if standing := standingNotices(t, box.account); len(standing) != 0 {
-				t.Fatalf("notices = %v, want none once the send is no longer stored", standing)
-			}
+			assertEvictionWithdrawsTheNotice(t, box)
 		})
+	}
+}
+
+func assertEvictionWithdrawsTheNotice(t *testing.T, box *imapFollowBox) {
+	t.Helper()
+	box.account.capacity = 1
+	syncIMAP(t, box.account)
+	if copies := box.questions(t); len(copies) != 0 {
+		t.Fatalf("stored copies of the send = %+v, want the retired one evicted", copies)
+	}
+	syncIMAP(t, box.account)
+	if standing := standingNotices(t, box.account); len(standing) != 0 {
+		t.Fatalf("notices = %v, want none once the send is no longer stored", standing)
 	}
 }
 
@@ -221,7 +226,7 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 }
 
 func liveOnly(identifiers ...string) followScope {
-	scope := followScopeOf(3 * followDay)
+	scope := threeDayScope()
 	scope.live = func(message Message) bool { return slices.Contains(identifiers, message.ID) }
 	return scope
 }

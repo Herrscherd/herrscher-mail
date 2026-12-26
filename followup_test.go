@@ -86,10 +86,10 @@ func sentFrom(id, thread, to string, when time.Time) Message {
 	return Message{ID: id, Thread: thread, From: fakeAddress, To: to, Date: when, LabelIDs: []string{gmailSent}}
 }
 
-func followScopeOf(setting time.Duration) followScope {
+func threeDayScope() followScope {
 	return followScope{
 		own:      ownership{fakeAddress},
-		setting:  setting,
+		setting:  3 * followDay,
 		excluded: func(Message) bool { return false },
 		live:     func(Message) bool { return true },
 	}
@@ -178,7 +178,7 @@ func TestADraftIsNeitherTrackedNorAnAnswer(t *testing.T) {
 	sent := sentFrom("s1", "t", friendAddress, base)
 	draft := Message{ID: "d", Thread: "t", From: fakeAddress, To: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
 	draftReply := Message{ID: "dr", Thread: "t", From: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
-	tracks := trackedSends([]Message{sent, draft}, state, followScopeOf(3*followDay))
+	tracks := trackedSends([]Message{sent, draft}, state, threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s1" {
 		t.Fatalf("tracks = %+v, want only the real send, not the draft", tracks)
 	}
@@ -198,7 +198,7 @@ func TestTheLatestSendOfAThreadIsTheTrackedOne(t *testing.T) {
 		sentFrom("second", "t", friendAddress, base.Add(time.Hour)),
 		sentFrom("self", "u", fakeAddress, base),
 	}
-	tracks := trackedSends(messages, state, followScopeOf(3*followDay))
+	tracks := trackedSends(messages, state, threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "second" || !tracks[0].due.Equal(base.Add(time.Hour+3*followDay)) {
 		t.Fatalf("tracks = %+v, want only the latest send of the thread, due after its delay", tracks)
 	}
@@ -211,14 +211,14 @@ func TestTheRuleOfAThreadCoversItsLaterSends(t *testing.T) {
 	state := func(rules map[string]followRule) followState {
 		return followState{Activated: base.Add(-time.Hour), Rules: rules}
 	}
-	tracks := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Delay: 5 * followDay}}), followScopeOf(3*followDay))
+	tracks := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Delay: 5 * followDay}}), threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 5*followDay {
 		t.Fatalf("tracks after a 5d rule on the thread = %+v, want the later send under 5d", tracks)
 	}
-	if off := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Off: true}}), followScopeOf(3*followDay)); len(off) != 0 {
+	if off := trackedSends([]Message{first, later}, state(map[string]followRule{"t": {Off: true}}), threeDayScope()); len(off) != 0 {
 		t.Fatalf("tracks after an off rule on the thread = %+v, want none", off)
 	}
-	tracks = trackedSends([]Message{first, later}, state(map[string]followRule{"other": {Off: true}}), followScopeOf(3*followDay))
+	tracks = trackedSends([]Message{first, later}, state(map[string]followRule{"other": {Off: true}}), threeDayScope())
 	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 3*followDay {
 		t.Fatalf("tracks after an off rule on another thread = %+v, want the later send under the setting", tracks)
 	}
@@ -228,7 +228,7 @@ func TestAStoredSendToAnExcludedRecipientIsAbsentFromThePlan(t *testing.T) {
 	base := syncWhen()
 	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule), Answered: make(map[string]bool)}
 	messages := []Message{sentFrom("bank", "t", bankAddress, base)}
-	scope := followScopeOf(3 * followDay)
+	scope := threeDayScope()
 	scope.excluded = func(message Message) bool { return message.To == bankAddress }
 	plan := planFollowups(messages, state, scope)
 	if len(plan.open) != 0 || len(plan.answered) != 0 {
@@ -247,7 +247,7 @@ func TestAMessageSentBeforeActivationOrOffOrWithAnOwnRuleIsTracked(t *testing.T)
 		Rules:     map[string]followRule{"c": {Off: true}, "d": {Delay: time.Hour}},
 	}
 	tracked := make(map[string]bool)
-	for _, track := range trackedSends([]Message{before, after, off, ruled}, state, followScopeOf(3*followDay)) {
+	for _, track := range trackedSends([]Message{before, after, off, ruled}, state, threeDayScope()) {
 		tracked[track.message.ID] = true
 	}
 	if tracked["before"] || tracked["off"] || !tracked["after"] || !tracked["ruled"] {
@@ -737,8 +737,8 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 			fake.add(sentMail("s3", "other@mail.example", "thread-2", base.Add(time.Hour)))
 			now = base.Add(time.Hour)
 			syncOK(t, connector, config, fake)
-			setFollowDelay(t, instance, config, "s1", tc.first)
-			setFollowDelay(t, instance, config, "s1", tc.last)
+			setFollowDelay(t, instance, config, tc.first)
+			setFollowDelay(t, instance, config, tc.last)
 			now = base.Add(time.Hour + 4*followDay)
 			syncOK(t, connector, config, fake)
 			notices := pendingNotices(t, connector, config)
@@ -758,9 +758,9 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 	}
 }
 
-func setFollowDelay(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, identifier, delay string) {
+func setFollowDelay(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, delay string) {
 	t.Helper()
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: identifier, paramDelay: delay})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
 		t.Fatal(err)
 	}
 }

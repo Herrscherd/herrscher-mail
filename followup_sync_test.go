@@ -18,6 +18,7 @@ var (
 
 type steppedProvider struct {
 	provider
+
 	step func(run func() (bool, error)) (bool, error)
 }
 
@@ -222,11 +223,11 @@ func TestADelayChangedBackBeforeTheAcknowledgementLeavesOneNotice(t *testing.T) 
 	now = base.Add(time.Hour + 4*followDay)
 	syncOK(t, connector, config, fake)
 	first := pendingNotices(t, connector, config)
-	setFollowDelay(t, instance, config, "s1", "10d")
+	setFollowDelay(t, instance, config, "10d")
 	if notices := pendingNotices(t, connector, config); len(first) != 1 || len(notices) != 1 || !notices[0].Withdraw || notices[0].ID != first[0].ID {
 		t.Fatalf("notices = %+v after 10d, want the withdrawal of %+v", notices, first)
 	}
-	setFollowDelay(t, instance, config, "s1", "3d")
+	setFollowDelay(t, instance, config, "3d")
 	if notices := pendingNotices(t, connector, config); len(notices) != 1 || notices[0].Withdraw || notices[0].ID != first[0].ID {
 		t.Fatalf("notices = %+v back at 3d, want only %+v", notices, first)
 	}
