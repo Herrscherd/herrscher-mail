@@ -58,7 +58,7 @@ func (s Snoozes) Doubtful(now time.Time, inbox string, stored func(string) (Mess
 	var doubtful []string
 	for _, identifier := range slices.Sorted(maps.Keys(s)) {
 		message, indexed := stored(identifier)
-		if indexed && s[identifier].After(now) && message.HasID(inbox) {
+		if indexed && !hasCome(s[identifier], now) && message.HasID(inbox) {
 			doubtful = append(doubtful, identifier)
 		}
 	}
