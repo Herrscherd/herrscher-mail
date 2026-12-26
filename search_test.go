@@ -196,7 +196,7 @@ func TestSearchDateIntervalIsHalfOpen(t *testing.T) {
 
 func TestSearchRefusesEachInvalidParameterByName(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	long := strings.Repeat("a", mailbox.MaxQueryBytes+1)
+	long := strings.Repeat("a", 257)
 	refusals := []struct {
 		values map[string]string
 		name   string

@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -10,18 +11,35 @@ func TestAFieldBeyondItsBoundIsCutAndMarkedTruncated(t *testing.T) {
 	if len(message.Subject) != MaxFieldBytes || !message.Truncated {
 		t.Fatalf("subject = %d bytes, truncated = %v, want %d bytes marked truncated", len(message.Subject), message.Truncated, MaxFieldBytes)
 	}
+	message = Message{Snippet: strings.Repeat("s", maxSnippetBytes+1)}.Bounded()
+	if len(message.Snippet) != maxSnippetBytes || !message.Truncated {
+		t.Fatalf("snippet = %d bytes, truncated = %v, want %d bytes marked truncated", len(message.Snippet), message.Truncated, maxSnippetBytes)
+	}
 }
 
-func TestAMessageWhoseDomainListIsCutIsExcludedByAnyExclusion(t *testing.T) {
+func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testing.T) {
 	excluded, err := ParseExclusions("bank.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut := Message{DomainsCut: true}
-	if !excluded.ExcludesMessage(cut) {
-		t.Error("a message whose domain list is cut is not excluded by an existing exclusion")
+	var many strings.Builder
+	for index := range maxDomains {
+		fmt.Fprintf(&many, "p%d@d%d.example, ", index, index)
 	}
-	if (Exclusions{}).ExcludesMessage(cut) {
-		t.Error("a message is excluded although no domain is")
+	cases := map[string]string{
+		"too many domains":  many.String() + "x@zz.example",
+		"a domain too long": "x@" + strings.Repeat("a.", maxDomainBytes) + "example",
+	}
+	for name, recipients := range cases {
+		stored := Message{To: recipients}.Bounded()
+		if len(stored.Domains) > maxDomains {
+			t.Errorf("%s: %d domains stored, want at most %d", name, len(stored.Domains), maxDomains)
+		}
+		if !excluded.ExcludesMessage(stored) {
+			t.Errorf("%s: an incomplete record is not excluded", name)
+		}
+		if (Exclusions{}).ExcludesMessage(stored) {
+			t.Errorf("%s: a message is excluded although no domain is", name)
+		}
 	}
 }

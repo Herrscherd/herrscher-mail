@@ -10,6 +10,7 @@ import (
 
 var messageIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
+// Labels every provider shares.
 const (
 	UnreadLabel  = "UNREAD"
 	StarredLabel = "STARRED"

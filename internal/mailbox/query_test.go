@@ -10,9 +10,8 @@ import (
 )
 
 func criterionOf(err error) string {
-	var criterion CriterionError
-	if errors.As(err, &criterion) {
-		return criterion.Criterion
+	if refused, ok := errors.AsType[CriterionError](err); ok {
+		return refused.Criterion
 	}
 	return ""
 }
@@ -21,11 +20,11 @@ func TestQueryRefusesEachCriterionByName(t *testing.T) {
 	refusals := []struct {
 		name, words, from, to, criterion string
 	}{
-		{"words too long", strings.Repeat("a", MaxQueryBytes+1), "", "", CriterionQuery},
+		{"words too long", strings.Repeat("a", maxQueryBytes+1), "", "", CriterionQuery},
 		{"too many words", "a b c d e f g h i", "", "", CriterionQuery},
 		{"open quote", `"budget`, "", "", CriterionQuery},
-		{"sender too long", "", strings.Repeat("a", MaxQueryBytes+1), "", CriterionFrom},
-		{"recipient too long", "", "", strings.Repeat("a", MaxQueryBytes+1), CriterionTo},
+		{"sender too long", "", strings.Repeat("a", maxQueryBytes+1), "", CriterionFrom},
+		{"recipient too long", "", "", strings.Repeat("a", maxQueryBytes+1), CriterionTo},
 	}
 	for _, refusal := range refusals {
 		_, err := NewQuery(refusal.words, refusal.from, refusal.to)
@@ -36,7 +35,7 @@ func TestQueryRefusesEachCriterionByName(t *testing.T) {
 }
 
 func TestQueryRefusesTheFirstInvalidCriterionFirst(t *testing.T) {
-	long := strings.Repeat("a", MaxQueryBytes+1)
+	long := strings.Repeat("a", maxQueryBytes+1)
 	if _, err := NewQuery(long, long, long); criterionOf(err) != CriterionQuery {
 		t.Fatalf("error %v, want the words refused first", err)
 	}

@@ -6,10 +6,8 @@ import (
 	"unicode"
 )
 
-// MaxQueryBytes bounds the words of a search and each of its address filters.
-const MaxQueryBytes = 256
-
 const (
+	maxQueryBytes   = 256
 	maxQueryTerms   = 8
 	corpusSeparator = "\x1f"
 )
@@ -117,7 +115,7 @@ func (q Query) Excerpt(message Message) string {
 }
 
 func queryTerms(folds *foldTable, raw string) ([]string, error) {
-	if len(raw) > MaxQueryBytes {
+	if len(raw) > maxQueryBytes {
 		return nil, CriterionError{Criterion: CriterionQuery}
 	}
 	words, closed := splitQuery(raw)
@@ -163,7 +161,7 @@ func splitQuery(raw string) ([]string, bool) {
 
 func addressFilter(folds *foldTable, raw, criterion string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if len(trimmed) > MaxQueryBytes {
+	if len(trimmed) > maxQueryBytes {
 		return "", CriterionError{Criterion: criterion}
 	}
 	return folds.text(trimmed), nil

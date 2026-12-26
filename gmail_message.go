@@ -32,18 +32,18 @@ func newMessage(raw rawMessage) mailbox.Message {
 	return mailbox.WithLabels(displayed(message), raw.LabelIDs).Bounded()
 }
 
-func displayed(m mailbox.Message) mailbox.Message {
-	m.From = mimetext.DisplayAddresses(m.From)
-	m.Sender = mimetext.DisplayAddresses(m.Sender)
-	m.ReplyTo = mimetext.DisplayAddresses(m.ReplyTo)
-	m.To = mimetext.DisplayAddresses(m.To)
-	m.Cc = mimetext.DisplayAddresses(m.Cc)
-	m.Bcc = mimetext.DisplayAddresses(m.Bcc)
-	m.Subject = mimetext.DecodeText(m.Subject)
-	for index := range m.Attachments {
-		m.Attachments[index].Name = mimetext.DecodeText(m.Attachments[index].Name)
+func displayed(message mailbox.Message) mailbox.Message {
+	message.From = mimetext.DisplayAddresses(message.From)
+	message.Sender = mimetext.DisplayAddresses(message.Sender)
+	message.ReplyTo = mimetext.DisplayAddresses(message.ReplyTo)
+	message.To = mimetext.DisplayAddresses(message.To)
+	message.Cc = mimetext.DisplayAddresses(message.Cc)
+	message.Bcc = mimetext.DisplayAddresses(message.Bcc)
+	message.Subject = mimetext.DecodeText(message.Subject)
+	for index := range message.Attachments {
+		message.Attachments[index].Name = mimetext.DecodeText(message.Attachments[index].Name)
 	}
-	return m
+	return message
 }
 
 func bodyOf(payload messagePart) string {
