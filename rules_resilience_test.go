@@ -60,8 +60,8 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 	corruptFile(t, config, storedHorizonFile)
 	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
 	err := syncOnce(connector, config, fake)
-	if err == nil {
-		t.Error("sync with an unreadable horizon reported nothing while the box has rules")
+	if !errors.Is(err, ErrHorizonUnreadable) || errors.Is(err, disk.ErrCorrupt) {
+		t.Errorf("sync with an unreadable horizon while the box has rules = %v, want only ErrHorizonUnreadable", err)
 	}
 	if !slices.Contains(storedIDs(t, config), "m9") {
 		t.Fatal("a message did not arrive because the horizon file is unreadable")
@@ -104,6 +104,27 @@ func TestEvictionWritesTheHorizonBeforeRemoving(t *testing.T) {
 	}
 	if got := len(lib.List()); got != 3 {
 		t.Errorf("%d messages left after a failed horizon write, want all 3 kept", got)
+	}
+}
+
+func TestEvictionBehindACorruptHorizonIsRefusedAndKeepsEveryMessage(t *testing.T) {
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"1", "2"} {
+		if err = lib.Put(mailbox.Message{ID: id, Date: ruleFuture()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = os.WriteFile(filepath.Join(lib.Root(), storedHorizonFile), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = lib.evict(1, nil); !errors.Is(err, ErrHorizonUnreadable) || errors.Is(err, disk.ErrCorrupt) {
+		t.Errorf("eviction = %v, want only ErrHorizonUnreadable", err)
+	}
+	if got := len(lib.List()); got != 2 {
+		t.Errorf("%d messages left, want both kept", got)
 	}
 }
 

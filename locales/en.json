@@ -955,6 +955,16 @@
     "other": "the file of follow-ups cannot be read: it is kept as it is"
   },
   {
+    "id": "mail.error.horizon_unreadable",
+    "description": "Error for a date of the last eviction that cannot be read",
+    "other": "the date of the last eviction cannot be read: its file is kept as it is, nothing is evicted and no rule applies"
+  },
+  {
+    "id": "mail.error.notices_unreadable",
+    "description": "Error for a file of notices that cannot be read",
+    "other": "the file of notices cannot be read: it is kept as it is"
+  },
+  {
     "id": "mail.kind.imap",
     "description": "Help of the kind imap",
     "other": "IMAP mailbox read over TLS or STARTTLS, such as Proton Mail Bridge"

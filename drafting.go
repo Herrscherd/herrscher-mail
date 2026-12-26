@@ -13,18 +13,18 @@ import (
 )
 
 type drafting struct {
-	identity   *account
+	box        *account
 	guard      *mailboxGuard
 	exclusions mailbox.Exclusions
 	returns    func(identifier string) error
 }
 
 func (a *account) drafting() *drafting {
-	return &drafting{identity: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: func(identifier string) error { return a.outbox().completeReturn(identifier) }}
+	return &drafting{box: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: func(identifier string) error { return a.outbox().completeReturn(identifier) }}
 }
 
 func (d *drafting) store() *library {
-	return d.identity.draftStore()
+	return d.box.draftStore()
 }
 
 func (e draftEdit) everyone() (bool, error) {
@@ -110,7 +110,7 @@ func (d *drafting) visibleDraft(store *library, identifier string) (mailbox.Draf
 
 func (d *drafting) applyDraftFields(draft mailbox.Draft, edit draftEdit) (mailbox.Draft, error) {
 	if edit.from.ok && edit.from.value != "" {
-		sender, err := d.identity.chooseSender(edit.from.value)
+		sender, err := d.box.chooseSender(edit.from.value)
 		if err != nil {
 			return mailbox.Draft{}, err
 		}
@@ -131,7 +131,7 @@ func (d *drafting) applyDraftFields(draft mailbox.Draft, edit draftEdit) (mailbo
 		}
 	}
 	if draft.From == "" {
-		sender, err := d.identity.defaultSender()
+		sender, err := d.box.defaultSender()
 		if err != nil {
 			return mailbox.Draft{}, err
 		}
@@ -148,7 +148,7 @@ func (d *drafting) applyDraftFields(draft mailbox.Draft, edit draftEdit) (mailbo
 }
 
 func (d *drafting) answer(draft *mailbox.Draft, identifier string, everyone bool, edit draftEdit) error {
-	message, err := d.identity.message(identifier)
+	message, err := d.box.message(identifier)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (d *drafting) answer(draft *mailbox.Draft, identifier string, everyone bool
 	if senderErr := d.answerSender(draft, message, edit); senderErr != nil {
 		return senderErr
 	}
-	selves, err := d.identity.selfAddresses()
+	selves, err := d.box.selfAddresses()
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (d *drafting) answerSender(draft *mailbox.Draft, message mailbox.Message, e
 	if edit.from.ok {
 		return nil
 	}
-	pick, err := d.identity.replySender(message)
+	pick, err := d.box.replySender(message)
 	if err != nil || !pick.found {
 		return err
 	}

@@ -89,6 +89,8 @@ const (
 	keyCopyRecipients    = "mail.error.copy_recipients"
 	keyAllNeedsReply     = "mail.error.all_needs_reply"
 	keyRulesUnreadable   = "mail.error.rules_unreadable"
+	keyHorizonUnreadable = "mail.error.horizon_unreadable"
+	keyNoticesUnreadable = "mail.error.notices_unreadable"
 	keyRuleNotFound      = "mail.error.rule_not_found"
 	keyTooManyRules      = "mail.error.too_many_rules"
 	keyNoRuleAction      = "mail.error.no_rule_action"
@@ -153,6 +155,10 @@ var (
 	ErrAllNeedsReply = &messageError{text: "all copies the recipients of a message: it needs reply", key: keyAllNeedsReply}
 	// ErrRulesUnreadable reports a file of rules that cannot be read: it is kept as it is, and no rule applies.
 	ErrRulesUnreadable = &messageError{text: "the file of rules cannot be read: it is kept as it is, and no rule applies", key: keyRulesUnreadable}
+	// ErrHorizonUnreadable reports a date of eviction that cannot be read: nothing is evicted and no rule applies.
+	ErrHorizonUnreadable = &messageError{text: "the date of the last eviction cannot be read: its file is kept as it is, nothing is evicted and no rule applies", key: keyHorizonUnreadable}
+	// ErrNoticesUnreadable reports a file of notices that cannot be read: it is kept as it is.
+	ErrNoticesUnreadable = &messageError{text: "the file of notices cannot be read: it is kept as it is", key: keyNoticesUnreadable}
 	// ErrRuleNotFound reports a rule name the mailbox does not hold.
 	ErrRuleNotFound = &messageError{text: "no such rule in this mailbox", key: keyRuleNotFound}
 	// ErrTooManyRules reports a new rule once the mailbox holds the most rules it may.

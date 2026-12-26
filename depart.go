@@ -81,7 +81,7 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 }
 
 func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
-	own, err := o.identity.sentFromOwn(record.Draft)
+	own, err := o.box.sentFromOwn(record.Draft)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
@@ -91,7 +91,7 @@ func (o *outbox) departureSender(ctx context.Context, link transport, record mai
 	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	verified, err := o.identity.senderVerified(record.Draft.From)
+	verified, err := o.box.senderVerified(record.Draft.From)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}

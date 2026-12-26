@@ -345,9 +345,18 @@ func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	aged.now = aged.sent.Add(4 * mailbox.Day)
-	for range 2 {
-		if err := aged.account.sync(t.Context()); !errors.Is(err, disk.ErrCorrupt) {
-			t.Fatalf("sync = %v, want the unreadable file reported", err)
+	config := contracts.ConnectorConfig{Instance: mustName(t), Dir: filepath.Dir(aged.account.root)}
+	sync := func() error { return aged.account.sync(t.Context()) }
+	read := func() error {
+		_, err := notifyOperator(aged.account.guards)(t.Context(), config, nil)
+		return err
+	}
+	acknowledge := func() error {
+		return acknowledgeOperator(aged.account.guards)(t.Context(), config, nil, []string{"any"})
+	}
+	for index, use := range []func() error{sync, sync, read, acknowledge} {
+		if err := use(); !errors.Is(err, ErrNoticesUnreadable) || errors.Is(err, disk.ErrCorrupt) {
+			t.Fatalf("use %d = %v, want only ErrNoticesUnreadable", index, err)
 		}
 		if raw, err := os.ReadFile(path); err != nil || string(raw) != "{not json" {
 			t.Fatalf("file = %q and %v, want it kept", raw, err)
