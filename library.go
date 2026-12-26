@@ -3,7 +3,6 @@ package mail
 import (
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -75,48 +74,17 @@ func storeRefusal(err error) error {
 	return err
 }
 
-func (l *library) evict(limit int, waiting map[string]time.Time) error {
+func (l *library) evict(limit int, protected mailbox.Protected) error {
 	if l.Count() <= limit {
 		return nil
 	}
-	victims := l.victims(limit, waiting)
-	if err := l.RaiseHorizon(latestDate(victims)); err != nil {
+	eviction := mailbox.Evict(l.List(), limit, protected)
+	if err := l.RaiseHorizon(eviction.Horizon); err != nil {
 		return err
 	}
 	var failures []error
-	for index := range victims {
-		failures = append(failures, l.Remove(victims[index].ID))
+	for index := range eviction.Victims {
+		failures = append(failures, l.Remove(eviction.Victims[index].ID))
 	}
 	return errors.Join(failures...)
-}
-
-func (l *library) victims(limit int, waiting map[string]time.Time) []mailbox.Message {
-	oldest := l.List()
-	slices.Reverse(oldest)
-	var victims []mailbox.Message
-	for index := range oldest {
-		if l.Count()-len(victims) <= limit {
-			break
-		}
-		if oldest[index].Starred || hasWaiting(waiting, oldest[index].ID) {
-			continue
-		}
-		victims = append(victims, oldest[index])
-	}
-	return victims
-}
-
-func latestDate(messages []mailbox.Message) time.Time {
-	var latest time.Time
-	for index := range messages {
-		if messages[index].Date.After(latest) {
-			latest = messages[index].Date
-		}
-	}
-	return latest
-}
-
-func hasWaiting(waiting map[string]time.Time, identifier string) bool {
-	_, found := waiting[identifier]
-	return found
 }

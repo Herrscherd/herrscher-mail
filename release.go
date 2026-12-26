@@ -3,8 +3,6 @@ package mail
 import (
 	"context"
 	"errors"
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -38,12 +36,7 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	var doubtful []string
 	err := s.guard.hold(func() error {
 		dates, err := s.library.snoozeDates()
-		for _, identifier := range slices.Sorted(maps.Keys(dates)) {
-			message, stored := s.library.Indexed(identifier)
-			if stored && dates[identifier].After(now) && hasAnyLabel(message, gmailInbox) {
-				doubtful = append(doubtful, identifier)
-			}
-		}
+		doubtful = dates.Doubtful(now, gmailInbox, s.library.Indexed)
 		return err
 	})
 	return doubtful, err
@@ -53,7 +46,7 @@ func (s *gmailSync) waits(identifier string) (bool, error) {
 	var waiting bool
 	err := s.guard.hold(func() error {
 		dates, err := s.library.snoozeDates()
-		waiting = hasWaiting(dates, identifier)
+		waiting = dates.Holds(identifier)
 		return err
 	})
 	if errors.Is(err, ErrSnoozesUnreadable) {
@@ -65,9 +58,9 @@ func (s *gmailSync) waits(identifier string) (bool, error) {
 func (s *gmailSync) dueIdentifiers(now time.Time) ([]string, error) {
 	var due []string
 	err := s.guard.hold(func() error {
-		entries, err := s.library.dueSnoozes(now)
-		for _, entry := range entries {
-			due = append(due, entry.ID)
+		reports, err := s.library.dueSnoozes(now)
+		for _, report := range reports {
+			due = append(due, report.ID)
 		}
 		return err
 	})
@@ -80,7 +73,7 @@ func (s *gmailSync) releaseOne(ctx context.Context, identifier string) error {
 
 func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	decision, err := s.decideRelease(identifier)
-	if err != nil || decision != releaseNow {
+	if err != nil || decision != mailbox.ReportRelease {
 		return err
 	}
 	err = s.client.batchModify(ctx, modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{gmailInbox, mailbox.UnreadLabel}})
@@ -93,12 +86,12 @@ func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	return s.guard.mutate([]string{identifier}, func() error { return s.putReleased(identifier) })
 }
 
-func (s *gmailSync) decideRelease(identifier string) (releaseDecision, error) {
-	var decision releaseDecision
+func (s *gmailSync) decideRelease(identifier string) (mailbox.ReportAction, error) {
+	var decision mailbox.ReportAction
 	err := s.guard.hold(func() error {
 		var err error
 		decision, err = s.library.releaseDecisionFor(identifier, s.clock())
-		if err != nil || decision != releaseDrop {
+		if err != nil || decision != mailbox.ReportDrop {
 			return err
 		}
 		return s.library.forgetSnoozes(identifier)
@@ -114,7 +107,7 @@ func (s *gmailSync) putReleased(identifier string) error {
 	if err != nil {
 		return err
 	}
-	if hasAnyLabel(message, gmailTrash, gmailSpam) {
+	if message.HasAnyID(gmailTrash, gmailSpam) {
 		return s.library.forgetSnoozes(identifier)
 	}
 	released := mailbox.Change{Add: []string{gmailInbox, mailbox.UnreadLabel}}

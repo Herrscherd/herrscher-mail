@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -193,7 +194,9 @@ func (a *account) evict(lib *library) error {
 	if err != nil {
 		return err
 	}
-	return lib.evict(a.capacity, mergeProtected(dates, followed))
+	protected := dates.Protected()
+	maps.Copy(protected, followed)
+	return lib.evict(a.capacity, protected)
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {

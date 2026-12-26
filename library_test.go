@@ -79,7 +79,7 @@ func snoozedLibrary(t *testing.T, labels ...string) *library {
 	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: labels}); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.saveSnoozes(map[string]time.Time{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+	if err := lib.SaveReports(map[string]time.Time{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 	return lib
