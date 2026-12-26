@@ -1,4 +1,4 @@
-package mail
+package mailbox
 
 import (
 	"strings"
@@ -34,5 +34,12 @@ func TestExcerptStartsAtTheFirstMatchOfTheOriginalText(t *testing.T) {
 	}
 	if got = folds.excerpt("Bonjour", []string{"absent"}); got != "" {
 		t.Fatalf("excerpt = %q, want none without a match", got)
+	}
+}
+
+func BenchmarkFoldOfANonLatinBody(b *testing.B) {
+	body := strings.Repeat("Счёт за март готов ", 5000)
+	for range b.N {
+		newFoldTable().text(body)
 	}
 }

@@ -107,7 +107,7 @@ func evaluateRules(message mailbox.Message, pending []storedRule, labels []mailb
 			return ruleVerdict{}, err
 		}
 		verdict.seen = append(verdict.seen, rule.Name)
-		if !request.matches(message) {
+		if !request.query.Matches(message) {
 			continue
 		}
 		verdict.matched = append(verdict.matched, rule.Name)
