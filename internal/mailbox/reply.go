@@ -17,8 +17,8 @@ func InReplyTo(message Message) string {
 	return inReplyTo
 }
 
-// References returns the reference chain a reply carries: those of the message, then the message itself.
-func References(message Message) string {
+// ReplyReferences returns the reference chain a reply carries: those of the message, then the message itself.
+func ReplyReferences(message Message) string {
 	chain := IdentifiersIn(message.References)
 	if inReplyTo := InReplyTo(message); inReplyTo != "" {
 		chain = append(chain, inReplyTo)
@@ -26,8 +26,8 @@ func References(message Message) string {
 	return strings.Join(chain, " ")
 }
 
-// Target returns the addresses a reply to the message goes to, without the addresses of the operator.
-func Target(message Message, selves []string) string {
+// ReplyTarget returns the addresses a reply to the message goes to, without the addresses of the operator.
+func ReplyTarget(message Message, selves []string) string {
 	target := replyRecipient(message)
 	if !slices.ContainsFunc(AddressesIn(target), Ownership(selves).Has) {
 		return target
@@ -46,13 +46,13 @@ func Target(message Message, selves []string) string {
 	return recipients
 }
 
-// Copies returns the addresses a reply to all copies in cc: the recipients of the message, minus the operator and the addresses already addressed.
-func Copies(message Message, to string, selves []string) (string, error) {
+// ReplyCopies returns the addresses a reply to all copies in cc: the recipients of the message, minus the operator and the addresses already addressed.
+func ReplyCopies(message Message, to string, selves []string) (string, error) {
 	return withoutAddresses(JoinAddresses(message.To, message.Cc), append(slices.Clone(selves), AddressesIn(to)...))
 }
 
-// Subject returns the subject of a reply: the subject of the message under a single Re: prefix.
-func Subject(subject string) string {
+// ReplySubject returns the subject of a reply: the subject of the message under a single Re: prefix.
+func ReplySubject(subject string) string {
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(subject)), replySubjectPrefix) {
 		return subject
 	}

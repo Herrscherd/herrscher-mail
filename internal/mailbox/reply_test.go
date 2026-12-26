@@ -13,7 +13,7 @@ const (
 
 func TestAReplyNeverAddressesTheOperator(t *testing.T) {
 	message := Message{From: operatorAddress, To: senderAddress, Subject: "hello"}
-	got := Target(message, []string{operatorAddress})
+	got := ReplyTarget(message, []string{operatorAddress})
 	if got != "<"+senderAddress+">" {
 		t.Fatalf("a reply to a message the operator sent = %q, want the sender", got)
 	}
@@ -21,7 +21,7 @@ func TestAReplyNeverAddressesTheOperator(t *testing.T) {
 
 func TestAReplyToTheOperatorsOwnMessageTargetsItsRecipients(t *testing.T) {
 	message := Message{From: operatorAddress, To: senderAddress + ", " + copyAddress}
-	got := Target(message, []string{operatorAddress})
+	got := ReplyTarget(message, []string{operatorAddress})
 	if got != "<"+senderAddress+">, <"+copyAddress+">" {
 		t.Fatalf("target = %q, want the recipients of the message", got)
 	}
@@ -29,7 +29,7 @@ func TestAReplyToTheOperatorsOwnMessageTargetsItsRecipients(t *testing.T) {
 
 func TestACopyDropsTheOperatorAndTheAddressedRecipient(t *testing.T) {
 	message := Message{From: senderAddress, To: operatorAddress + ", " + copyAddress, Cc: "carol@example.test"}
-	got, err := Copies(message, senderAddress, []string{operatorAddress})
+	got, err := ReplyCopies(message, senderAddress, []string{operatorAddress})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestACopyDropsTheOperatorAndTheAddressedRecipient(t *testing.T) {
 
 func TestACopyListThatDoesNotParseIsRefused(t *testing.T) {
 	message := Message{From: senderAddress, To: "not an address <<<"}
-	_, err := Copies(message, senderAddress, nil)
+	_, err := ReplyCopies(message, senderAddress, nil)
 	var refusal *RefusalError
 	if !errors.As(err, &refusal) || refusal.Reason != ReasonCopyUnparsable {
 		t.Fatalf("copies of an unparsable list = %v, want ReasonCopyUnparsable", err)
@@ -54,8 +54,8 @@ func TestASubjectGetsASingleReplyPrefix(t *testing.T) {
 		"  RE: hello": "  RE: hello",
 	}
 	for subject, want := range cases {
-		if got := Subject(subject); got != want {
-			t.Errorf("Subject(%q) = %q, want %q", subject, got, want)
+		if got := ReplySubject(subject); got != want {
+			t.Errorf("ReplySubject(%q) = %q, want %q", subject, got, want)
 		}
 	}
 }
@@ -66,8 +66,8 @@ func TestTheReferenceChainEndsWithTheMessage(t *testing.T) {
 		t.Errorf("InReplyTo = %q", got)
 	}
 	want := "<m0@example.test> <m1@example.test> <m2@example.test>"
-	if got := References(message); got != want {
-		t.Errorf("References = %q, want %q", got, want)
+	if got := ReplyReferences(message); got != want {
+		t.Errorf("ReplyReferences = %q, want %q", got, want)
 	}
 }
 
@@ -86,7 +86,7 @@ func TestJoinAddressesSkipsEmptyParts(t *testing.T) {
 
 func TestACopyNeverRepeatsTheAddressedRecipient(t *testing.T) {
 	message := Message{From: senderAddress, To: operatorAddress, Cc: copyAddress + ", carol@example.test"}
-	got, err := Copies(message, copyAddress, []string{operatorAddress})
+	got, err := ReplyCopies(message, copyAddress, []string{operatorAddress})
 	if err != nil {
 		t.Fatal(err)
 	}

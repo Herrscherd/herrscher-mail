@@ -13,20 +13,18 @@ import (
 )
 
 type drafting struct {
-	identity *account
-	returns  func(store *library, guard *mailboxGuard, identifier string) error
+	identity   *account
+	guard      *mailboxGuard
+	exclusions mailbox.Exclusions
+	returns    func(store *library, guard *mailboxGuard, identifier string) error
 }
 
 func (a *account) drafting() *drafting {
-	return &drafting{identity: a, returns: a.completeReturn}
+	return &drafting{identity: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: a.completeReturn}
 }
 
 func (d *drafting) store() *library {
 	return d.identity.draftStore()
-}
-
-func (d *drafting) guard() *mailboxGuard {
-	return d.identity.guards.of(d.identity.root)
 }
 
 func (e draftEdit) everyone() (bool, error) {
@@ -60,11 +58,11 @@ func (d *drafting) writeDraft(edit draftEdit) (mailbox.Draft, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.Draft{}, ErrNoDraft
 	}
-	if err := d.returns(d.store(), d.guard(), identifier); err != nil {
+	if err := d.returns(d.store(), d.guard, identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
 	var result mailbox.Draft
-	err := d.guard().mutate([]string{identifier}, func() error {
+	err := d.guard.mutate([]string{identifier}, func() error {
 		store := d.store()
 		draft, err := d.draftToWrite(store, identifier, existing)
 		if err != nil {
@@ -104,7 +102,7 @@ func (d *drafting) visibleDraft(store *library, identifier string) (mailbox.Draf
 	if err != nil {
 		return mailbox.Draft{}, err
 	}
-	if draft.ExcludedBy(d.identity.exclusions) {
+	if draft.ExcludedBy(d.exclusions) {
 		return mailbox.Draft{}, ErrNoDraft
 	}
 	return draft, nil
@@ -142,7 +140,7 @@ func (d *drafting) applyDraftFields(draft mailbox.Draft, edit draftEdit) (mailbo
 	if err := validateDraft(draft); err != nil {
 		return mailbox.Draft{}, err
 	}
-	if draft.ExcludedBy(d.identity.exclusions) {
+	if draft.ExcludedBy(d.exclusions) {
 		return mailbox.Draft{}, ErrExcludedAddress
 	}
 	draft.Updated = time.Now().UTC()
@@ -160,7 +158,7 @@ func (d *drafting) answer(draft *mailbox.Draft, identifier string, everyone bool
 	}
 	draft.ReplyTo = message.ID
 	draft.InReplyTo = mailbox.InReplyTo(message)
-	draft.References = mailbox.References(message)
+	draft.References = mailbox.ReplyReferences(message)
 	draft.ThreadID = message.Thread
 	if senderErr := d.answerSender(draft, message, edit); senderErr != nil {
 		return senderErr
@@ -170,13 +168,13 @@ func (d *drafting) answer(draft *mailbox.Draft, identifier string, everyone bool
 		return err
 	}
 	if !edit.to.ok {
-		draft.To = mailbox.Target(message, selves)
+		draft.To = mailbox.ReplyTarget(message, selves)
 	}
 	if !edit.subject.ok {
-		draft.Subject = mailbox.Subject(message.Subject)
+		draft.Subject = mailbox.ReplySubject(message.Subject)
 	}
 	if copiesCc {
-		copies, err := mailbox.Copies(message, draft.To, selves)
+		copies, err := mailbox.ReplyCopies(message, draft.To, selves)
 		if err != nil {
 			return refusalError(err)
 		}
@@ -217,7 +215,7 @@ func (d *drafting) visibleDrafts() ([]mailbox.Draft, []string, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		if !draft.ExcludedBy(d.identity.exclusions) {
+		if !draft.ExcludedBy(d.exclusions) {
 			kept = append(kept, draft)
 		}
 	}
@@ -236,7 +234,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 		return mailbox.Draft{}, ErrNoDraft
 	}
 	store := d.store()
-	if returnErr := d.returns(store, d.guard(), identifier); returnErr != nil {
+	if returnErr := d.returns(store, d.guard, identifier); returnErr != nil {
 		return mailbox.Draft{}, returnErr
 	}
 	if _, visibleErr := d.editableDraft(store, identifier); visibleErr != nil {
@@ -247,7 +245,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 		return mailbox.Draft{}, err
 	}
 	var result mailbox.Draft
-	err = d.guard().mutate([]string{identifier}, func() error {
+	err = d.guard.mutate([]string{identifier}, func() error {
 		var placeErr error
 		result, placeErr = d.placeAttachment(store, identifier, name, staged)
 		return placeErr
@@ -286,10 +284,10 @@ func (d *drafting) placeAttachment(store *library, identifier, name string, stag
 func (d *drafting) detachFile(identifier, name string) (mailbox.Draft, error) {
 	var result mailbox.Draft
 	store := d.store()
-	if err := d.returns(store, d.guard(), identifier); err != nil {
+	if err := d.returns(store, d.guard, identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
-	err := d.guard().mutate([]string{identifier}, func() error {
+	err := d.guard.mutate([]string{identifier}, func() error {
 		draft, err := d.editableDraft(store, identifier)
 		if err != nil {
 			return err
@@ -312,10 +310,10 @@ func (d *drafting) discardDraft(store *library, identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoDraft)
 	}
-	if err := d.returns(store, d.guard(), identifier); err != nil {
+	if err := d.returns(store, d.guard, identifier); err != nil {
 		return unsent(err)
 	}
-	return d.guard().mutate([]string{identifier}, func() error {
+	return d.guard.mutate([]string{identifier}, func() error {
 		if queued, err := store.HasOutgoing(identifier); err != nil || queued {
 			return errors.Join(err, inOutbox(queued))
 		}
