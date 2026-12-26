@@ -660,12 +660,12 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 	root := instanceRoot(config)
 	files := disk.OSFiles()
 	var refused []string
-	files.Rename = func(oldpath, newpath string) error {
-		if filepath.Base(newpath) == id+".json" {
-			refused = append(refused, newpath)
+	files.Rename = func(store *os.Root, oldname, newname string) error {
+		if filepath.Base(newname) == id+".json" {
+			refused = append(refused, newname)
 			return errors.New("disk full")
 		}
-		return os.Rename(oldpath, newpath)
+		return store.Rename(oldname, newname)
 	}
 	box := &account{root: root, guards: newGuardTable(0), files: files}
 	if _, err := box.drafting().attachFile(id, "notes.txt", strings.NewReader("new")); err == nil {
