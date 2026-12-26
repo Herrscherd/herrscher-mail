@@ -74,6 +74,10 @@ func (r remote) BatchModify(ctx context.Context, request gmail.ModifyRequest) er
 	return remoteError(r.client.BatchModify(ctx, request))
 }
 
+func (r remote) relabel(ctx context.Context, ids []string, change mailbox.Change) error {
+	return r.BatchModify(ctx, gmail.ModifyRequest{IDs: ids, AddLabelIDs: change.Add, RemoveLabelIDs: change.Remove})
+}
+
 func (r remote) SendMessage(ctx context.Context, threadID string, raw []byte) error {
 	return remoteError(r.client.SendMessage(ctx, threadID, raw))
 }
