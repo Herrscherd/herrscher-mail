@@ -281,7 +281,7 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
-	sync := &gmailSync{library: lib}
+	sync := &rulesPass{library: lib}
 	verdicts, err := sync.planRules(stored, nil)
 	if err == nil {
 		t.Error("the illegible stored message went unreported")
@@ -317,7 +317,7 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}},
 		{Message: mailbox.Message{ID: "n2", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
 	}
-	if err = sync.commitRules(context.Background(), verdicts, guard.now()); err == nil {
+	if err = sync.rules.commitRules(context.Background(), verdicts, guard.now()); err == nil {
 		t.Error("the refused batch went unreported")
 	}
 	if got := fake.labelsOf("n2"); !slices.Contains(got, mailbox.StarredLabel) {
@@ -428,7 +428,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
-	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
+	if err = sync.rules.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	message, err := lib.Get("n1")

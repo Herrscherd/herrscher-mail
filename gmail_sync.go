@@ -57,6 +57,7 @@ type gmailSync struct {
 	between    func()
 	partial    bool
 	clock      func() time.Time
+	rules      *rulesPass
 }
 
 func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
@@ -67,11 +68,12 @@ func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guar
 	} else if err != nil {
 		return nil, err
 	}
-	return &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: clock}, nil
+	s := &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard, clock: clock}
+	s.rules = &rulesPass{library: lib, exclusions: excluded, guard: guard, writer: client}
+	return s, nil
 }
 
 func (s *gmailSync) run(ctx context.Context) error {
-	s.client = s.client.WithBudget(requestsPerPass)
 	passErr := s.pass(ctx)
 	s.partial = anyError(passErr, isBudgetSpent)
 	err := withoutBudgetSpent(passErr)
@@ -156,7 +158,7 @@ func (s *gmailSync) messages(ctx context.Context) error {
 		return err
 	}
 	s.departBetween()
-	rulesErr := s.applyRules(ctx)
+	rulesErr := s.rules.apply(ctx)
 	if stopsPass(ctx, rulesErr) {
 		return errors.Join(rulesErr, ctx.Err())
 	}
