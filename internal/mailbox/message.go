@@ -90,6 +90,11 @@ func (m Message) HasID(labelID string) bool {
 	return slices.Contains(m.LabelIDs, labelID)
 }
 
+// HasAnyID reports whether the message carries one of the labels.
+func (m Message) HasAnyID(labelIDs ...string) bool {
+	return slices.ContainsFunc(labelIDs, m.HasID)
+}
+
 // Indexed returns the message without its body, as the index keeps it.
 func (m Message) Indexed() Message {
 	m.Body = ""
