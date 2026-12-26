@@ -3,6 +3,7 @@ package mail
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -58,6 +59,27 @@ func (l *library) Remove(identifier string) error {
 		return err
 	}
 	return l.forgetWaiting(identifier)
+}
+
+func (l *library) Horizon() (time.Time, error) {
+	horizon, err := l.Store.Horizon()
+	return horizon, unreadableAs(err, ErrHorizonUnreadable)
+}
+
+func (l *library) RaiseHorizon(date time.Time) error {
+	return unreadableAs(l.Store.RaiseHorizon(date), ErrHorizonUnreadable)
+}
+
+func (l *library) Notices() (mailbox.NoticeState, error) {
+	state, err := l.Store.Notices()
+	return state, unreadableAs(err, ErrNoticesUnreadable)
+}
+
+func unreadableAs(err, refusal error) error {
+	if errors.Is(err, disk.ErrCorrupt) {
+		return refusal
+	}
+	return err
 }
 
 func storeRefusal(err error) error {

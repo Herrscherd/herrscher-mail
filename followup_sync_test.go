@@ -346,7 +346,7 @@ func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 	}
 	aged.now = aged.sent.Add(4 * mailbox.Day)
 	for range 2 {
-		if err := aged.account.sync(t.Context()); !errors.Is(err, disk.ErrCorrupt) {
+		if err := aged.account.sync(t.Context()); !errors.Is(err, ErrNoticesUnreadable) || errors.Is(err, disk.ErrCorrupt) {
 			t.Fatalf("sync = %v, want the unreadable file reported", err)
 		}
 		if raw, err := os.ReadFile(path); err != nil || string(raw) != "{not json" {
