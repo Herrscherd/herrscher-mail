@@ -12,9 +12,9 @@ import (
 )
 
 func TestAPassKeepsTheOrderOfItsSteps(t *testing.T) {
-	fake, _, _, config := writeMailbox(t)
-	setDate(t, config, "0a1", time.Now().Add(time.Hour))
-	setDate(t, config, "0d4", time.Now().Add(-time.Minute))
+	fake, _, _, config := writeMailboxAt(t, syncWhen)
+	setDate(t, config, "0a1", syncWhen().Add(time.Hour))
+	setDate(t, config, "0d4", syncWhen().Add(-time.Minute))
 	fake.add(gmailMessage("0e5", "Shop <a@shop.example>", "Nouveau", "Arrivage", []string{mailbox.InboxLabel}, ruleFuture()))
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
@@ -27,7 +27,7 @@ func TestAPassKeepsTheOrderOfItsSteps(t *testing.T) {
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	client := newRemote(server.URL+"/users/me", server.Client(), fake.token, time.Millisecond)
-	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.Root()), time.Now)
+	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.Root()), syncWhen)
 	if err != nil {
 		t.Fatal(err)
 	}
