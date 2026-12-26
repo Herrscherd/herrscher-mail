@@ -13,6 +13,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -112,11 +113,11 @@ func TestWithoutBudgetSpentKeepsOtherErrors(t *testing.T) {
 		err  error
 		want error
 	}{
-		{name: "budget alone is silent", err: errBudgetSpent},
-		{name: "wrapped budget is silent", err: fmt.Errorf("list: %w", errBudgetSpent)},
-		{name: "budget joined with a rules failure keeps the failure", err: errors.Join(errBudgetSpent, ErrRulesUnreadable), want: ErrRulesUnreadable},
-		{name: "nested join keeps the failure", err: errors.Join(errors.Join(ErrRulesUnreadable, errBudgetSpent), disk.ErrCorrupt), want: disk.ErrCorrupt},
-		{name: "wrapped join keeps the failure", err: fmt.Errorf("pass: %w", errors.Join(errBudgetSpent, ErrRulesUnreadable)), want: ErrRulesUnreadable},
+		{name: "budget alone is silent", err: gmail.ErrBudgetSpent},
+		{name: "wrapped budget is silent", err: fmt.Errorf("list: %w", gmail.ErrBudgetSpent)},
+		{name: "budget joined with a rules failure keeps the failure", err: errors.Join(gmail.ErrBudgetSpent, ErrRulesUnreadable), want: ErrRulesUnreadable},
+		{name: "nested join keeps the failure", err: errors.Join(errors.Join(ErrRulesUnreadable, gmail.ErrBudgetSpent), disk.ErrCorrupt), want: disk.ErrCorrupt},
+		{name: "wrapped join keeps the failure", err: fmt.Errorf("pass: %w", errors.Join(gmail.ErrBudgetSpent, ErrRulesUnreadable)), want: ErrRulesUnreadable},
 		{name: "other error is kept", err: disk.ErrCorrupt, want: disk.ErrCorrupt},
 	}
 	for _, tc := range cases {
@@ -127,7 +128,7 @@ func TestWithoutBudgetSpentKeepsOtherErrors(t *testing.T) {
 			}
 			continue
 		}
-		if !errors.Is(got, tc.want) || errors.Is(got, errBudgetSpent) {
+		if !errors.Is(got, tc.want) || errors.Is(got, gmail.ErrBudgetSpent) {
 			t.Errorf("%s: withoutBudgetSpent = %v, want %v and no budget", tc.name, got, tc.want)
 		}
 	}

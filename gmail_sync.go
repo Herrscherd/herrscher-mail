@@ -19,8 +19,6 @@ const (
 	requestsPerNewMessage = 2
 )
 
-var errBudgetSpent = errors.New("the request budget of this pass is spent")
-
 type historyKind int
 
 const (
@@ -106,7 +104,7 @@ func withoutBudgetSpent(err error) error {
 }
 
 func isBudgetSpent(err error) bool {
-	return errors.Is(err, errBudgetSpent)
+	return errors.Is(err, gmail.ErrBudgetSpent)
 }
 
 func endsPass(err error) bool {
@@ -448,7 +446,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.Discard(identifier) })
 	}
 	if !s.client.Covers(requestsPerNewMessage) {
-		return errBudgetSpent
+		return gmail.ErrBudgetSpent
 	}
 	metadata, err := s.client.Metadata(ctx, identifier)
 	if isNotFound(err) {

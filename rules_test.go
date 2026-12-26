@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -199,8 +200,8 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}}
 	err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0)
-	if !errors.Is(err, errBudgetSpent) {
-		t.Fatalf("commit with a spent budget = %v, want errBudgetSpent", err)
+	if !errors.Is(err, gmail.ErrBudgetSpent) {
+		t.Fatalf("commit with a spent budget = %v, want ErrBudgetSpent", err)
 	}
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes with a spent budget, want none", got)

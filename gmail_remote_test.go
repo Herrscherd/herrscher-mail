@@ -47,9 +47,9 @@ func TestRemoteErrorTranslatesEachCaseAndKeepsItsAnswers(t *testing.T) {
 		{name: "unreachable alone", in: gmail.ErrUnreachable, wantIs: []error{ErrUnreachable}, wantKey: keyUnreachable, wantText: "Gmail could not be reached: try again later"},
 		{name: "response too large alone", in: gmail.ErrResponseTooLarge, wantIs: []error{ErrResponseTooLarge}, wantKey: keyTooLarge, unreadable: true},
 		{name: "unreadable answer alone", in: gmail.ErrUnreadableAnswer, wantIs: []error{errUnreadableAnswer}, wantKey: keyUnreadableAnswer, unreadable: true},
-		{name: "budget spent alone", in: gmail.ErrBudgetSpent, wantIs: []error{errBudgetSpent}, notApplied: true, endsPass: true, stopsRules: true},
-		{name: "send refused alone", in: gmail.ErrSendRefused, wantIs: []error{errSendRefused}},
-		{name: "send too big alone", in: gmail.ErrSendTooBig, wantIs: []error{errSendTooBig}},
+		{name: "budget spent alone", in: gmail.ErrBudgetSpent, wantIs: []error{gmail.ErrBudgetSpent}, notApplied: true, endsPass: true, stopsRules: true},
+		{name: "send refused alone", in: gmail.ErrSendRefused, wantIs: []error{gmail.ErrSendRefused}},
+		{name: "send too big alone", in: gmail.ErrSendTooBig, wantIs: []error{gmail.ErrSendTooBig}},
 		{
 			name:       "connector unsent joined with unreachable",
 			in:         errors.Join(contracts.ErrConnectorUnsent, gmail.ErrUnreachable),
@@ -70,14 +70,14 @@ func TestRemoteErrorTranslatesEachCaseAndKeepsItsAnswers(t *testing.T) {
 		{
 			name:           "refused joined with too large",
 			in:             errors.Join(gmail.ErrSendRefused, gmail.ErrSendTooBig, tooLarge),
-			wantIs:         []error{errSendRefused, errSendTooBig},
+			wantIs:         []error{gmail.ErrSendRefused, gmail.ErrSendTooBig},
 			wantKey:        keyMessageTooLarge,
 			outlivesBudget: true,
 		},
 		{
 			name:           "budget joined with 503 inside unknown outcome",
 			in:             gmail.UncertainError{Err: errors.Join(gmail.ErrBudgetSpent, gmail.StatusError{Code: http.StatusServiceUnavailable})},
-			wantIs:         []error{errBudgetSpent},
+			wantIs:         []error{gmail.ErrBudgetSpent},
 			wantKey:        keyRemoteStatus,
 			wantUnknown:    true,
 			wantStatus:     http.StatusServiceUnavailable,
@@ -155,7 +155,7 @@ func checkOnlyTheBudgetIsRemoved(t *testing.T, err error) {
 
 func TestRemovingTheSpentBudgetKeepsTheOtherRefusals(t *testing.T) {
 	refusal := remoteError(errors.Join(gmail.ErrSendRefused, gmail.ErrSendTooBig))
-	if remaining := withoutBudgetSpent(refusal); remaining == nil || !errors.Is(remaining, errSendRefused) {
+	if remaining := withoutBudgetSpent(refusal); remaining == nil || !errors.Is(remaining, gmail.ErrSendRefused) {
 		t.Errorf("withoutBudgetSpent dropped a refusal it does not own: %v", remaining)
 	}
 }

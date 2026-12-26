@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -362,7 +363,7 @@ func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
 		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, want: true},
 		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, want: true},
 		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, want: true},
-		{name: "spent budget stops", err: errBudgetSpent, want: true},
+		{name: "spent budget stops", err: gmail.ErrBudgetSpent, want: true},
 		{name: "expired sign-in stops", err: ErrSignInExpired, want: true},
 		{name: "cancelled context stops", cancelled: true, err: &apiError{code: http.StatusBadRequest}, want: true},
 	}

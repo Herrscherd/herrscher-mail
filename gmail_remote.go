@@ -122,12 +122,6 @@ func sentinelError(err error) error {
 		return ErrResponseTooLarge
 	case errors.Is(err, gmail.ErrUnreadableAnswer):
 		return errUnreadableAnswer
-	case errors.Is(err, gmail.ErrBudgetSpent):
-		return errBudgetSpent
-	case errors.Is(err, gmail.ErrSendRefused):
-		return errSendRefused
-	case errors.Is(err, gmail.ErrSendTooBig):
-		return errSendTooBig
 	}
 	return err
 }
@@ -143,11 +137,6 @@ func (e *unknownOutcomeError) Error() string {
 func (e *unknownOutcomeError) Unwrap() error {
 	return e.err
 }
-
-var (
-	errSendRefused = errors.New("gmail refused the message before storing it")
-	errSendTooBig  = errors.New("the message is larger than Gmail accepts")
-)
 
 type messageTooLargeError struct {
 	size  int

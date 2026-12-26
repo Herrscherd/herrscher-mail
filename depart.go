@@ -9,6 +9,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
@@ -100,7 +101,7 @@ func (a *account) departureSender(ctx context.Context, client remote, store *lib
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	if !verified {
-		return errors.Join(errSendRefused, ErrSenderUnverified)
+		return errors.Join(gmail.ErrSendRefused, ErrSenderUnverified)
 	}
 	return nil
 }
@@ -172,7 +173,7 @@ func (a *account) settle(store *library, guard *mailboxGuard, record mailbox.Out
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return a.returnRecord(store, guard, record, &notice)
-		case errors.Is(sendErr, errSendRefused):
+		case errors.Is(sendErr, gmail.ErrSendRefused):
 			notice := refusedNotice(record)
 			return a.returnRecord(store, guard, record, &notice)
 		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
@@ -301,11 +302,11 @@ func restoreDraft(store *library, record mailbox.Outgoing) error {
 func (a *account) outgoingBytes(store *library, record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
 	attachments, err := readAttachments(store, record)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
 	}
 	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
 	}
 	return message.Data, nil
 }

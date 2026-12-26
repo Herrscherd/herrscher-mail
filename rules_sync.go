@@ -114,7 +114,7 @@ func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 }
 
 func stopsRules(ctx context.Context, err error) bool {
-	if ctx.Err() != nil || errors.Is(err, errBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
+	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
 		return true
 	}
 	status, found := errors.AsType[*apiError](err)
