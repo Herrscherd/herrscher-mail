@@ -79,8 +79,8 @@ func TestAnAttachmentNameCannotLeaveItsDraftFolder(t *testing.T) {
 func TestACopyThatCannotBePlacedOrRemovedReportsTheFailure(t *testing.T) {
 	placeErr, removeErr := errors.New("the folder refuses the new name"), errors.New("the copy is held open")
 	files := OSFiles()
-	files.Rename = func(string, string) error { return placeErr }
-	files.Remove = func(string) error { return removeErr }
+	files.Rename = func(*os.Root, string, string) error { return placeErr }
+	files.Remove = func(*os.Root, string) error { return removeErr }
 	store := New(t.TempDir(), files)
 	staged, err := store.StageAttachment(draftTestID, strings.NewReader("notes"))
 	if err != nil {
@@ -95,7 +95,8 @@ func TestACopyThatCannotBePlacedOrRemovedReportsTheFailure(t *testing.T) {
 }
 
 func TestAnAbandonedCopyAlreadyGoneIsNotAnError(t *testing.T) {
-	store := New(t.TempDir(), OSFiles())
+	root := t.TempDir()
+	store := New(root, OSFiles())
 	staged, err := store.StageAttachment(draftTestID, strings.NewReader("notes"))
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +106,7 @@ func TestAnAbandonedCopyAlreadyGoneIsNotAnError(t *testing.T) {
 			t.Fatalf("AbandonStaged = %v, want nil", err)
 		}
 	}
-	if _, err := os.Stat(filepath.Dir(staged.Path)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, filepath.Dir(staged.Path))); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the emptied attachments folder is still there: %v", err)
 	}
 }

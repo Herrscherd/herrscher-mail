@@ -87,12 +87,12 @@ func TestIMAPRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	id := bySubject(t, syncIMAP(t, a))["Expunged"].ID
 	fake.remove(inbox, gone)
 	failures := 1
-	a.files.Remove = func(path string) error {
+	a.files.Remove = func(store *os.Root, path string) error {
 		if failures > 0 && filepath.Base(path) == id+".json" {
 			failures--
 			return errors.New("disk busy")
 		}
-		return os.Remove(path)
+		return store.Remove(path)
 	}
 	lib, err := passIMAP(t, a)
 	if err == nil {
@@ -118,12 +118,12 @@ func TestIMAPFolderRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	id := bySubject(t, syncIMAP(t, a))["Archived"].ID
 	fake.dropFolder("Archive")
 	failures := 1
-	a.files.Remove = func(path string) error {
+	a.files.Remove = func(store *os.Root, path string) error {
 		if failures > 0 && filepath.Base(path) == id+".json" {
 			failures--
 			return errors.New("disk busy")
 		}
-		return os.Remove(path)
+		return store.Remove(path)
 	}
 	if _, err := passIMAP(t, a); err == nil {
 		t.Fatal("pass with a failing folder removal = nil, want an error")

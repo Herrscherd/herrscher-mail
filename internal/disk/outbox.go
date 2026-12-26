@@ -2,7 +2,6 @@ package disk
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -50,9 +49,6 @@ func (s *Store) HasOutgoing(identifier string) (bool, error) {
 
 // SaveOutgoing replaces the file of a waiting message, and creates the outbox when it is missing.
 func (s *Store) SaveOutgoing(record mailbox.Outgoing) error {
-	if err := os.MkdirAll(filepath.Join(s.root, outboxDir), dirMode); err != nil {
-		return err
-	}
 	return s.WriteJSON(outgoingFile(record.ID), record)
 }
 
@@ -63,10 +59,7 @@ func (s *Store) RemoveOutgoing(identifier string) error {
 
 // OutgoingIDs lists the outbox: an absent outbox holds nothing.
 func (s *Store) OutgoingIDs() (OutgoingIndex, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, outboxDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return OutgoingIndex{}, nil
-	}
+	entries, err := s.listDir(outboxDir)
 	if err != nil {
 		return OutgoingIndex{}, err
 	}

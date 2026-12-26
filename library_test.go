@@ -140,7 +140,7 @@ func TestEvictionRaisesTheHorizonBeforeDroppingAnyMessage(t *testing.T) {
 		}
 	}
 	files := disk.OSFiles()
-	files.Rename = func(string, string) error { return os.ErrPermission }
+	files.Rename = func(*os.Root, string, string) error { return os.ErrPermission }
 	refused, err := openLibraryWith(root, files)
 	if err != nil {
 		t.Fatal(err)
