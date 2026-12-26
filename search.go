@@ -177,9 +177,14 @@ func parseSearch(call contracts.OperationCall) (searchRequest, error) {
 }
 
 func criterionRefusal(err error) error {
-	var criterion mailbox.CriterionError
-	if errors.As(err, &criterion) {
-		return badParamError{name: criterion.Criterion}
+	params := map[string]string{
+		mailbox.CriterionQuery: paramQuery,
+		mailbox.CriterionFrom:  paramFrom,
+		mailbox.CriterionTo:    paramTo,
+		mailbox.CriterionUntil: paramUntil,
+	}
+	if refused, ok := errors.AsType[mailbox.CriterionError](err); ok {
+		return badParamError{name: params[refused.Criterion]}
 	}
 	return err
 }
