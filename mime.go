@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -15,7 +16,7 @@ const (
 	mimeBoundaryPrefix  = "herrscher-"
 )
 
-func buildOutgoing(draft Draft, files []mimetext.File, messageID string, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
+func buildOutgoing(draft mailbox.Draft, files []mimetext.File, messageID string, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
 	outgoing := mimetext.Outgoing{
 		From:       draft.From,
 		To:         draft.To,

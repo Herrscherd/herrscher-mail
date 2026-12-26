@@ -17,6 +17,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -97,12 +99,12 @@ func outboxFixture(t *testing.T) (*contracts.ConnectorInstance, *contracts.Conne
 	return mailboxWith(t, newFakeGmail())
 }
 
-func queuedDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) Draft {
+func queuedDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) mailbox.Draft {
 	t.Helper()
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps du message",
 	})
-	values := map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}
+	values := map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}
 	if _, err := runDraftOp(t, instance, config, operationSend, values); err != nil {
 		t.Fatalf("send = %v", err)
 	}
@@ -361,8 +363,8 @@ func TestAnUnacceptedAlertRefusesWithItsCodesOnly(t *testing.T) {
 		t.Fatalf("send = %v, want alerts pending", err)
 	}
 	params := pending.MessageParams()
-	if codes, ok := params["codes"].(string); !ok || codes != alertExternalRecipient {
-		t.Errorf("codes = %v, want only %s", params["codes"], alertExternalRecipient)
+	if codes, ok := params["codes"].(string); !ok || codes != string(mailbox.AlertExternalRecipient) {
+		t.Errorf("codes = %v, want only %s", params["codes"], mailbox.AlertExternalRecipient)
 	}
 	if strings.Contains(pending.Error(), "partner.test") {
 		t.Errorf("the refusal names an address: %s", pending.Error())
@@ -378,8 +380,8 @@ func TestSchedulingRefusesAnUnacceptedAlert(t *testing.T) {
 	if !errors.As(err, &pending) {
 		t.Fatalf("schedule = %v, want alerts pending", err)
 	}
-	if codes, ok := pending.MessageParams()["codes"].(string); !ok || codes != alertExternalRecipient {
-		t.Errorf("codes = %v, want only %s", codes, alertExternalRecipient)
+	if codes, ok := pending.MessageParams()["codes"].(string); !ok || codes != string(mailbox.AlertExternalRecipient) {
+		t.Errorf("codes = %v, want only %s", codes, mailbox.AlertExternalRecipient)
 	}
 }
 
@@ -387,7 +389,7 @@ func TestAScheduledSendDepartsTenSecondsAfterItsInstant(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
 	instant := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
-	values := map[string]string{paramID: draft.ID, paramUntil: instant.Format(time.RFC3339), paramAccept: alertExternalRecipient}
+	values := map[string]string{paramID: draft.ID, paramUntil: instant.Format(time.RFC3339), paramAccept: string(mailbox.AlertExternalRecipient)}
 	if _, err := runDraftOp(t, instance, config, operationSchedule, values); err != nil {
 		t.Fatalf("schedule = %v", err)
 	}
@@ -500,7 +502,7 @@ func pendingNotices(t *testing.T, connector *contracts.Connector, config contrac
 }
 
 func TestTheGmailCopyCarriesItsBccHeaderAndTheSMTPCopyDoesNot(t *testing.T) {
-	draft := Draft{From: fakeAddress, To: "alice@partner.test", Bcc: "audit@partner.test", Subject: "Bonjour", Body: "Corps"}
+	draft := mailbox.Draft{From: fakeAddress, To: "alice@partner.test", Bcc: "audit@partner.test", Subject: "Bonjour", Body: "Corps"}
 	at := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
 	withBcc, err := buildOutgoing(draft, nil, "<id@example.test>", at, true)
 	if err != nil {
@@ -522,7 +524,7 @@ func TestTheGmailCopyCarriesItsBccHeaderAndTheSMTPCopyDoesNot(t *testing.T) {
 }
 
 func TestAHeaderBreakInTheSubjectCannotInjectAHeader(t *testing.T) {
-	draft := Draft{From: fakeAddress, To: "alice@partner.test", Subject: "Bonjour\r\nBcc: spy@partner.test", Body: "Corps"}
+	draft := mailbox.Draft{From: fakeAddress, To: "alice@partner.test", Subject: "Bonjour\r\nBcc: spy@partner.test", Body: "Corps"}
 	message, err := buildOutgoing(draft, nil, "<id@example.test>", time.Now(), true)
 	if err != nil {
 		t.Fatal(err)
@@ -571,7 +573,7 @@ func TestCancelOfABlockedMessageReturnsTheDraftWithItsAttachments(t *testing.T) 
 	if _, err := attachTo(t, instance, config, draft.ID, "note.txt", strings.NewReader("contenu")); err != nil {
 		t.Fatalf("attach = %v", err)
 	}
-	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); err != nil {
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}); err != nil {
 		t.Fatalf("send = %v", err)
 	}
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))

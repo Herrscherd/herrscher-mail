@@ -5,14 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"net/mail"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
@@ -24,9 +20,6 @@ const (
 	draftsDir           = "drafts"
 	draftFilesSuffix    = ".files"
 	draftCopyPrefix     = ".copy-"
-	maxDraftBody        = 256 << 10
-	maxDraftAttachments = 20
-	maxAttachmentBytes  = 25 << 20
 	draftIDBytes        = 16
 	operationDrafts     = "drafts"
 	operationDraftRead  = "draft-read"
@@ -50,83 +43,12 @@ const (
 
 const staleCopyAge = time.Hour
 
-const identifierPattern = `<[^<>\s\p{Cc}]+>`
-
-var (
-	messageReference = regexp.MustCompile("^" + identifierPattern + "$")
-	identifierInText = regexp.MustCompile(identifierPattern)
-)
-
-func identifiersIn(text string) []string {
-	return identifierInText.FindAllString(text, -1)
-}
-
-// Draft is a local message being composed, kept until it is discarded.
-type Draft struct {
-	ID          string            `json:"id"`
-	From        string            `json:"from"`
-	To          string            `json:"to"`
-	Cc          string            `json:"cc"`
-	Bcc         string            `json:"bcc"`
-	Subject     string            `json:"subject"`
-	Body        string            `json:"body"`
-	ReplyTo     string            `json:"reply_to"`
-	InReplyTo   string            `json:"in_reply_to"`
-	References  string            `json:"references"`
-	ThreadID    string            `json:"thread_id,omitempty"`
-	Attachments []draftAttachment `json:"attachments"`
-	Created     time.Time         `json:"created"`
-	Updated     time.Time         `json:"updated"`
-}
-
-type draftAttachment struct {
-	Name string `json:"name"`
-	File string `json:"file"`
-	Size int64  `json:"size"`
-}
-
-func newDraft(identifier string) Draft {
-	now := time.Now().UTC()
-	return Draft{ID: identifier, Created: now, Updated: now}
-}
-
 func newDraftID() (string, error) {
 	raw := make([]byte, draftIDBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(raw), nil
-}
-
-func (d *Draft) excludedBy(exclusions mailbox.Exclusions) bool {
-	return exclusions.Excludes(d.From, d.To, d.Cc, d.Bcc)
-}
-
-func (d *Draft) attachment(name string) (int, bool) {
-	index := slices.IndexFunc(d.Attachments, func(item draftAttachment) bool { return item.Name == name })
-	return index, index >= 0
-}
-
-func (d *Draft) setAttachment(item draftAttachment) {
-	index, found := d.attachment(item.Name)
-	if found {
-		d.Attachments[index] = item
-		return
-	}
-	d.Attachments = append(d.Attachments, item)
-}
-
-func (d *Draft) holdsFile(file string) bool {
-	return slices.ContainsFunc(d.Attachments, func(item draftAttachment) bool { return item.File == file })
-}
-
-func (d *Draft) dropAttachment(name string) bool {
-	index, found := d.attachment(name)
-	if !found {
-		return false
-	}
-	d.Attachments = slices.Delete(d.Attachments, index, index+1)
-	return true
 }
 
 func draftFile(identifier string) string {
@@ -159,8 +81,8 @@ func (l *library) draftIDs() ([]string, error) {
 	return ids, nil
 }
 
-func (l *library) loadDraft(identifier string) (Draft, error) {
-	var draft Draft
+func (l *library) loadDraft(identifier string) (mailbox.Draft, error) {
+	var draft mailbox.Draft
 	if !mailbox.ValidMessageID(identifier) {
 		return draft, ErrNoDraft
 	}
@@ -174,7 +96,7 @@ func (l *library) loadDraft(identifier string) (Draft, error) {
 	return draft, err
 }
 
-func (l *library) saveDraft(draft Draft) error {
+func (l *library) saveDraft(draft mailbox.Draft) error {
 	if err := os.MkdirAll(filepath.Join(l.root, draftsDir), storeDirMode); err != nil {
 		return err
 	}
@@ -202,8 +124,8 @@ func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAt
 	if err != nil {
 		return stagedAttachment{}, err
 	}
-	written, copyErr := io.Copy(temporary, io.LimitReader(source, maxAttachmentBytes+1))
-	if copyErr == nil && written > maxAttachmentBytes {
+	written, copyErr := io.Copy(temporary, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
+	if copyErr == nil && written > mailbox.MaxAttachmentBytes {
 		copyErr = contracts.ErrConnectorTooLarge
 	}
 	if copyErr != nil {
@@ -226,14 +148,14 @@ func (l *library) removeAttachment(identifier, file string) error {
 	return l.removeFile(filepath.Join(draftFilesDir(identifier), file))
 }
 
-func (l *library) sweepAttachments(identifier string, draft Draft) {
+func (l *library) sweepAttachments(identifier string, draft mailbox.Draft) {
 	dir := filepath.Join(l.root, draftFilesDir(identifier))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		if draft.holdsFile(entry.Name()) || isLiveCopy(entry) {
+		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
 			continue
 		}
 		if err := removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
@@ -270,77 +192,44 @@ func removeIfPresent(path string) error {
 	return nil
 }
 
-const maxAttachmentNameBytes = 255
-
-func attachmentName(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	switch {
-	case name == "", name == ".", name == "..", strings.HasPrefix(name, "."):
-		return "", ErrBadAttachmentName
-	case len(name) > maxAttachmentNameBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
-		return "", ErrBadAttachmentName
-	}
-	return name, nil
+func validateDraft(draft mailbox.Draft) error {
+	return refusalError(draft.Validate())
 }
 
-func checkLine(value string) error {
-	if strings.IndexFunc(value, unicode.IsControl) >= 0 {
+func refusalError(err error) error {
+	var refusal *mailbox.RefusalError
+	if !errors.As(err, &refusal) {
+		return err
+	}
+	switch refusal.Reason {
+	case mailbox.ReasonHeaderBreak:
 		return ErrHeaderBreak
-	}
-	return nil
-}
-
-func checkAddresses(list string) error {
-	if strings.TrimSpace(list) == "" {
-		return nil
-	}
-	if _, err := mail.ParseAddressList(list); err != nil {
+	case mailbox.ReasonBadAddress:
 		return ErrBadAddress
-	}
-	return nil
-}
-
-func checkReferences(list string) error {
-	for _, identifier := range strings.Fields(list) {
-		if !messageReference.MatchString(identifier) {
-			return ErrBadReference
-		}
-	}
-	return nil
-}
-
-func (d *Draft) validate() error {
-	fields := []struct {
-		name  string
-		value string
-	}{
-		{mimetext.HeaderFrom, d.From},
-		{mimetext.HeaderTo, d.To},
-		{mimetext.HeaderCc, d.Cc},
-		{mimetext.HeaderBcc, d.Bcc},
-		{mimetext.HeaderSubject, d.Subject},
-	}
-	for _, field := range fields {
-		if err := checkLine(field.value); err != nil {
-			return err
-		}
-		if len(field.value) > mailbox.MaxFieldBytes {
-			return fieldError{field: field.name}
-		}
-	}
-	for _, header := range []string{d.From, d.To, d.Cc, d.Bcc} {
-		if err := checkAddresses(header); err != nil {
-			return err
-		}
-	}
-	if err := checkReferences(d.InReplyTo); err != nil {
-		return err
-	}
-	if err := checkReferences(d.References); err != nil {
-		return err
-	}
-	if len(d.Body) > maxDraftBody {
+	case mailbox.ReasonBadReference:
+		return ErrBadReference
+	case mailbox.ReasonFieldTooLarge:
+		return fieldError{field: headerName(refusal.Field)}
+	case mailbox.ReasonBodyTooLarge:
 		return ErrBodyTooLarge
+	case mailbox.ReasonBadAttachmentName:
+		return ErrBadAttachmentName
 	}
-	return nil
+	return err
+}
+
+func headerName(field mailbox.Field) string {
+	switch field {
+	case mailbox.FieldFrom:
+		return mimetext.HeaderFrom
+	case mailbox.FieldTo:
+		return mimetext.HeaderTo
+	case mailbox.FieldCc:
+		return mimetext.HeaderCc
+	case mailbox.FieldBcc:
+		return mimetext.HeaderBcc
+	case mailbox.FieldSubject:
+		return mimetext.HeaderSubject
+	}
+	return string(field)
 }

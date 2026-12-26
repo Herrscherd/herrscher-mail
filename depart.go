@@ -9,6 +9,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -119,7 +120,7 @@ func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier st
 		if current.State != outboxQueued || now.Before(current.Departs) {
 			return nil
 		}
-		if current.Draft.excludedBy(a.exclusions) {
+		if current.Draft.ExcludedBy(a.exclusions) {
 			return a.block(store, guard, current)
 		}
 		if now.Sub(current.Departs) > lateAfter {
@@ -173,7 +174,7 @@ func (a *account) settle(store *library, guard *mailboxGuard, record outboxRecor
 		case sendErr == nil:
 			record.State = outboxSent
 			record.Updated = now
-			record.Draft = Draft{}
+			record.Draft = mailbox.Draft{}
 			if err := store.saveRecord(record); err != nil {
 				return err
 			}

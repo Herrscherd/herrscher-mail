@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const forgeTimeout = 5 * time.Second
@@ -22,18 +24,8 @@ const (
 	repoUnverified
 )
 
-type forgeRepo struct {
-	Host  string
-	Owner string
-	Name  string
-}
-
-func (r forgeRepo) String() string {
-	return r.Host + "/" + r.Owner + "/" + r.Name
-}
-
-func (r forgeRepo) url() string {
-	return "https://" + r.String()
+func repositoryURL(repo mailbox.Repository) string {
+	return "https://" + repo.String()
 }
 
 type forgeProbe struct {
@@ -49,8 +41,8 @@ func defaultForgeClient() *http.Client {
 	}
 }
 
-func (p forgeProbe) visibility(ctx context.Context, repo forgeRepo) repoVisibility {
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, repo.url(), http.NoBody)
+func (p forgeProbe) visibility(ctx context.Context, repo mailbox.Repository) repoVisibility {
+	request, err := http.NewRequestWithContext(ctx, http.MethodHead, repositoryURL(repo), http.NoBody)
 	if err != nil {
 		return repoUnverified
 	}
@@ -65,7 +57,7 @@ func (p forgeProbe) visibility(ctx context.Context, repo forgeRepo) repoVisibili
 	return statusVisibility(status, location, repo)
 }
 
-func statusVisibility(status int, location string, repo forgeRepo) repoVisibility {
+func statusVisibility(status int, location string, repo mailbox.Repository) repoVisibility {
 	switch status {
 	case http.StatusOK:
 		return repoPublic
@@ -78,8 +70,8 @@ func statusVisibility(status int, location string, repo forgeRepo) repoVisibilit
 	return repoUnverified
 }
 
-func redirectsToSignIn(location string, repo forgeRepo) bool {
-	base, err := url.Parse(repo.url())
+func redirectsToSignIn(location string, repo mailbox.Repository) bool {
+	base, err := url.Parse(repositoryURL(repo))
 	if err != nil {
 		return false
 	}
