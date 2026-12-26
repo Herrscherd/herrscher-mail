@@ -44,15 +44,12 @@ func (l *library) followState() (followState, error) {
 }
 
 func emptyFollowState() followState {
-	return followState{Rules: make(map[string]followRule), Notified: make(map[string]string), Answered: make(map[string]bool)}
+	return followState{Rules: make(map[string]followRule), Answered: make(map[string]bool)}
 }
 
 func (s *followState) normalize() {
 	if s.Rules == nil {
 		s.Rules = make(map[string]followRule)
-	}
-	if s.Notified == nil {
-		s.Notified = make(map[string]string)
 	}
 	if s.Answered == nil {
 		s.Answered = make(map[string]bool)
@@ -63,34 +60,24 @@ func (l *library) saveFollowState(state followState) error {
 	return l.writeJSON(followupsFile, state)
 }
 
-func (l *library) replaceNotice(notice noticeEntry) error {
-	state, err := l.noticeState()
-	if err != nil {
+func (l *library) updateFollowState(change func(*followState) bool) error {
+	state, err := l.followState()
+	if err != nil || !change(&state) {
 		return err
 	}
-	state.Pending = removeNotice(state.Pending, notice.ID)
-	state.Pending = append(state.Pending, notice)
-	return l.writeJSON(noticesFile, state)
+	return l.saveFollowState(state)
 }
 
-func (g *mailboxGuard) replaceNotice(store *library, notice noticeEntry) error {
-	g.noticeMu.Lock()
-	defer g.noticeMu.Unlock()
-	return store.replaceNotice(notice)
-}
-
-func forgetLastSync(guard *mailboxGuard, lib *library) error {
-	return guard.hold(func() error {
-		state, err := lib.followState()
-		if errors.Is(err, ErrFollowupsUnreadable) {
-			return nil
-		}
-		if err != nil || state.Synced.IsZero() {
-			return err
-		}
+func (l *library) forgetLastSync() error {
+	err := l.updateFollowState(func(state *followState) bool {
+		recorded := !state.Synced.IsZero()
 		state.Synced = time.Time{}
-		return lib.saveFollowState(state)
+		return recorded
 	})
+	if errors.Is(err, ErrFollowupsUnreadable) {
+		return nil
+	}
+	return err
 }
 
 func (a *account) followUp(guard *mailboxGuard, now time.Time, report *syncReport) error {
@@ -102,52 +89,65 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 	if err != nil {
 		return err
 	}
-	state, err := lib.followState()
-	if err != nil {
-		return err
-	}
 	selves, err := a.selfAddresses()
 	if err != nil {
 		return err
 	}
-	messages := lib.list()
-	state.activate(a.followDelay, now)
-	state.recordSync(report)
-	state.prune(messages)
-	plan := planFollowups(messages, ownership(selves), state, a.followDelay, a.exclusions.excludesMessage)
-	state.markAnswered(plan.answered)
-	if err := withdrawFollowups(guard, lib, &state, plan.noticeIDs()); err != nil {
+	var current map[string]string
+	var due []followTrack
+	if err := lib.updateFollowState(func(state *followState) bool {
+		messages := lib.list()
+		state.activate(a.followDelay, now)
+		state.recordSync(report)
+		state.prune(messages)
+		plan := planFollowups(messages, ownership(selves), *state, a.followDelay, a.exclusions.excludesMessage)
+		state.markAnswered(plan.answered)
+		current, due = plan.noticeIDs(), plan.due(now, *state)
+		return true
+	}); err != nil {
 		return err
 	}
-	if err := raiseFollowups(guard, lib, &state, plan, now); err != nil {
-		return err
-	}
-	return lib.saveFollowState(state)
+	return guard.settleFollowups(lib, current, due)
 }
 
-func raiseFollowups(guard *mailboxGuard, lib *library, state *followState, plan followPlan, now time.Time) error {
-	due := plan.due(now, *state)
-	for position := range due {
-		notice := followupNotice(due[position])
-		if err := guard.replaceNotice(lib, notice); err != nil {
-			return err
-		}
-		state.Notified[due[position].message.ID] = notice.ID
-	}
-	return nil
+func (g *mailboxGuard) settleFollowups(store *library, current map[string]string, due []followTrack) error {
+	g.noticeMu.Lock()
+	defer g.noticeMu.Unlock()
+	return store.updateNotices(func(state *noticeState) bool {
+		withdrawn := state.withdrawFollowups(current)
+		return state.raiseFollowups(due) || withdrawn
+	})
 }
 
-func withdrawFollowups(guard *mailboxGuard, lib *library, state *followState, current map[string]string) error {
-	for identifier, noticeID := range state.Notified {
+func (s *noticeState) withdrawFollowups(current map[string]string) bool {
+	changed := false
+	for identifier, noticeID := range s.Notified {
 		if current[identifier] == noticeID {
 			continue
 		}
-		if err := guard.replaceNotice(lib, noticeEntry{ID: noticeID, Withdraw: true}); err != nil {
-			return err
-		}
-		delete(state.Notified, identifier)
+		s.replace(noticeEntry{ID: noticeID, Withdraw: true})
+		delete(s.Notified, identifier)
+		changed = true
 	}
-	return nil
+	return changed
+}
+
+func (s *noticeState) raiseFollowups(due []followTrack) bool {
+	changed := false
+	for position := range due {
+		identifier := due[position].message.ID
+		if _, notified := s.Notified[identifier]; notified {
+			continue
+		}
+		if s.Notified == nil {
+			s.Notified = make(map[string]string)
+		}
+		notice := followupNotice(due[position])
+		s.replace(notice)
+		s.Notified[identifier] = notice.ID
+		changed = true
+	}
+	return changed
 }
 
 func (a *account) followProtected(lib *library) (map[string]time.Time, error) {

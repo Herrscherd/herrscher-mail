@@ -22,7 +22,6 @@ func BenchmarkFollowupPass(b *testing.B) {
 		Activated: base,
 		Synced:    base.Add(time.Hour),
 		Rules:     make(map[string]followRule),
-		Notified:  make(map[string]string),
 		Answered:  make(map[string]bool),
 	}
 	own := ownership{fakeAddress}

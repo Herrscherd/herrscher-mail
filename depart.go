@@ -21,7 +21,7 @@ func (a *account) departDue(ctx context.Context, store *library, guard *mailboxG
 	for _, name := range index.names {
 		errs = append(errs, guard.raise(store, unreadableNotice(name)))
 	}
-	errs = append(errs, store.pruneSeen(index.names))
+	errs = append(errs, guard.pruneSeen(store, index.names))
 	for _, identifier := range index.ids {
 		errs = append(errs, a.departOne(ctx, store, guard, identifier))
 	}

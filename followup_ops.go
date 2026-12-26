@@ -68,12 +68,10 @@ func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout plac
 	if err != nil {
 		return err
 	}
-	state, err := lib.followState()
-	if err != nil {
-		return err
-	}
-	state.Rules[message.Thread] = rule
-	if err := lib.saveFollowState(state); err != nil {
+	if err := lib.updateFollowState(func(state *followState) bool {
+		state.Rules[message.Thread] = rule
+		return true
+	}); err != nil {
 		return err
 	}
 	return a.followUpNow(guard, a.clock(), nil)

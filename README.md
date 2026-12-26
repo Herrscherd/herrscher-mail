@@ -688,9 +688,15 @@ also what a due follow-up shows during a pass and after one that did not complet
 The listing is bounded like the other listings: at most 200 entries, with the total
 and a line saying the listing was cut.
 
-The tracking state lives in `followups.json` in the box's local storage. A file that
-cannot be read is reported as an error and kept as it is; it is never deleted or
-rebuilt.
+The tracking state lives in `followups.json` in the box's local storage, and the
+notices already raised in `notices.json`, next to the pending ones. The tracking state
+is written first: when that write is refused, no notice is raised or withdrawn. When
+the write of the notices is refused, the next sync or follow-up change makes up for it,
+even for a notice already acknowledged.
+
+A file that cannot be read is reported as an error at each pass and kept as it is; it
+is never deleted or rebuilt. While either file is unreadable, no follow-up notice is
+raised or withdrawn, so one already raised stays, even after a reply.
 
 ## Errors
 

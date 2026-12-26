@@ -493,7 +493,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 			t.Error(err)
 		}
 	})
-	if _, err := excludingInstance.Run(context.Background(), operationFollowup, editCall(t, excluding, folderAll, map[string]string{paramID: "m2", paramDelay: "5d"})); err != nil {
+	if _, err := excludingInstance.Run(context.Background(), operationFollowup, editCall(t, excluding, folderAll, map[string]string{paramID: "m2", paramDelay: "3d"})); err != nil {
 		t.Fatal(err)
 	}
 	after := pendingNotices(t, connector, excluding)
@@ -597,8 +597,8 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, notified := state.Notified["s1"]; notified || !state.Answered["s1"] {
-		t.Fatalf("state = %+v, want the send answered and no notice after the reply was evicted", state)
+	if notified := noticeStateOf(t, a).Notified; len(notified) != 0 || !state.Answered["s1"] {
+		t.Fatalf("notified %v and state %+v, want the send answered and no notice after the reply was evicted", notified, state)
 	}
 }
 
@@ -843,8 +843,8 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if state := followStateOf(t, a); len(state.Notified) != 0 {
-		t.Fatalf("notified = %v after the thread was fully evicted, want none: the off rule of the thread still applies", state.Notified)
+	if notified := noticeStateOf(t, a).Notified; len(notified) != 0 {
+		t.Fatalf("notified = %v after the thread was fully evicted, want none: the off rule of the thread still applies", notified)
 	}
 	if listing := followupsOf(t, a); len(listing.Entries) != 0 {
 		t.Fatalf("follow-ups = %+v, want none", listing.Entries)
@@ -875,23 +875,23 @@ func followupsOf(t *testing.T, a *account) followupsListing {
 
 func assertFollowedState(t *testing.T, a *account, followed bool, identifier string, due time.Time, delay time.Duration) {
 	t.Helper()
-	state := followStateOf(t, a)
+	notified := noticeStateOf(t, a).Notified
 	listing := followupsOf(t, a)
 	if !followed {
-		if len(state.Notified) != 0 || len(listing.Entries) != 0 {
-			t.Fatalf("notified %v, follow-ups %+v, want none under an off rule", state.Notified, listing.Entries)
+		if len(notified) != 0 || len(listing.Entries) != 0 {
+			t.Fatalf("notified %v, follow-ups %+v, want none under an off rule", notified, listing.Entries)
 		}
 		return
 	}
 	if due.After(a.clock()) {
-		if len(state.Notified) != 0 {
-			t.Fatalf("notified %v before the delay %v, want none", state.Notified, delay)
+		if len(notified) != 0 {
+			t.Fatalf("notified %v before the delay %v, want none", notified, delay)
 		}
 		return
 	}
 	want := fmt.Sprintf("followup:%s:%d", identifier, due.Unix())
-	if state.Notified[identifier] != want {
-		t.Fatalf("notified = %v, want %s after the delay %v", state.Notified, want, delay)
+	if notified[identifier] != want {
+		t.Fatalf("notified = %v, want %s after the delay %v", notified, want, delay)
 	}
 }
 

@@ -37,7 +37,6 @@ type followState struct {
 	Activated time.Time             `json:"activated"`
 	Synced    time.Time             `json:"synced"`
 	Rules     map[string]followRule `json:"rules"`
-	Notified  map[string]string     `json:"notified"`
 	Answered  map[string]bool       `json:"answered"`
 }
 
@@ -260,7 +259,7 @@ func (p followPlan) due(now time.Time, state followState) []followTrack {
 	var due []followTrack
 	for position := range p.open {
 		track := p.open[position]
-		if _, notified := state.Notified[track.message.ID]; notified || now.Before(track.due) || !state.checked(track.due) {
+		if now.Before(track.due) || !state.checked(track.due) {
 			continue
 		}
 		due = append(due, track)
