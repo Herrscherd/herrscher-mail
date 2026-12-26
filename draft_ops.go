@@ -232,7 +232,7 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 		draft.Subject = replySubject(message.Subject)
 	}
 	if copiesCc {
-		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, addressesIn(draft.To)...))
+		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, mailbox.AddressesIn(draft.To)...))
 		if err != nil {
 			return err
 		}
@@ -255,7 +255,7 @@ func (a *account) answerSender(draft *Draft, message mailbox.Message, call contr
 
 func replyTarget(message mailbox.Message, selves []string) string {
 	target := replyRecipient(message)
-	if !slices.ContainsFunc(addressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
+	if !slices.ContainsFunc(mailbox.AddressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
 		return target
 	}
 	kept, err := withoutAddresses(target, selves)
@@ -270,18 +270,6 @@ func replyTarget(message mailbox.Message, selves []string) string {
 		return ""
 	}
 	return recipients
-}
-
-func addressesIn(list string) []string {
-	parsed, err := mail.ParseAddressList(list)
-	if err != nil {
-		return nil
-	}
-	addresses := make([]string, 0, len(parsed))
-	for _, address := range parsed {
-		addresses = append(addresses, address.Address)
-	}
-	return addresses
 }
 
 func withoutAddresses(list string, selves []string) (string, error) {

@@ -90,11 +90,11 @@ func unseenRules(stored []storedRule, entry mailbox.Message) []storedRule {
 func arrived(entry mailbox.Message) bool {
 	for _, labelID := range entry.LabelIDs {
 		switch labelID {
-		case gmailDraft, gmailSpam, gmailTrash:
+		case mailbox.DraftLabel, gmailSpam, gmailTrash:
 			return false
 		}
 	}
-	return !slices.Contains(entry.LabelIDs, gmailSent) || slices.Contains(entry.LabelIDs, gmailInbox)
+	return !slices.Contains(entry.LabelIDs, mailbox.SentLabel) || slices.Contains(entry.LabelIDs, gmailInbox)
 }
 
 func evaluateRules(message mailbox.Message, pending []storedRule, labels []mailbox.Label) (ruleVerdict, error) {

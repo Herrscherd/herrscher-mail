@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 var (
@@ -40,8 +42,8 @@ func newAgedSend(t *testing.T) *agedSend {
 	aged.account = evictionAccount(t, aged.fake, followClock(&aged.now), maxStoredMessages)
 	syncAt(t, aged.account, &aged.now, aged.now)
 	aged.fake.add(sentMail("s1", friendAddress, "thread-1", aged.sent))
-	syncAt(t, aged.account, &aged.now, aged.sent.Add(2*followDay))
-	aged.now = aged.sent.Add(2*followDay + time.Hour)
+	syncAt(t, aged.account, &aged.now, aged.sent.Add(2*mailbox.Day))
+	aged.now = aged.sent.Add(2*mailbox.Day + time.Hour)
 	return aged
 }
 
@@ -113,7 +115,7 @@ func assertStaleWithoutNotice(t *testing.T, a *account) {
 	if standing := standingNotices(t, a); len(standing) != 0 {
 		t.Fatalf("notices = %v, want none before a complete pass", standing)
 	}
-	if entries := followupsOf(t, a).Entries; len(entries) != 1 || entries[0].State != followStale {
+	if entries := followupsOf(t, a).Entries; len(entries) != 1 || entries[0].State != mailbox.StateStale {
 		t.Fatalf("follow-ups = %+v, want one stale entry", entries)
 	}
 }
@@ -131,7 +133,7 @@ func TestAShorterDelayAfterAPassThatDidNotCompleteRaisesNothing(t *testing.T) {
 			setAccountDelay(t, aged.account, "1d")
 			assertStaleWithoutNotice(t, aged.account)
 			aged.account.provider = healthy
-			aged.fake.add(replyMail("r1", "thread-1", friendAddress, aged.sent.Add(2*followDay+time.Minute)))
+			aged.fake.add(replyMail("r1", "thread-1", friendAddress, aged.sent.Add(2*mailbox.Day+time.Minute)))
 			syncAt(t, aged.account, &aged.now, aged.now.Add(time.Hour))
 			if standing := standingNotices(t, aged.account); len(standing) != 0 {
 				t.Fatalf("notices = %v once the reply is read, want none", standing)
@@ -193,19 +195,19 @@ func TestAPassDoesNotStartWhenTheLastSyncCannotBeForgotten(t *testing.T) {
 func TestALongerDelayWithdrawsTheNoticeAndRaisesItAgainAtTheNewDueTime(t *testing.T) {
 	changes := map[string]func(*testing.T, *account){
 		"rule of the thread": func(t *testing.T, a *account) { t.Helper(); setAccountDelay(t, a, "10d") },
-		"setting of the box": func(_ *testing.T, a *account) { a.followDelay = 10 * followDay },
+		"setting of the box": func(_ *testing.T, a *account) { a.followDelay = 10 * mailbox.Day },
 	}
 	for name, change := range changes {
 		t.Run(name, func(t *testing.T) {
 			aged := newAgedSend(t)
-			syncAt(t, aged.account, &aged.now, aged.sent.Add(4*followDay))
+			syncAt(t, aged.account, &aged.now, aged.sent.Add(4*mailbox.Day))
 			first := standingNotices(t, aged.account)
 			change(t, aged.account)
-			syncAt(t, aged.account, &aged.now, aged.sent.Add(5*followDay))
+			syncAt(t, aged.account, &aged.now, aged.sent.Add(5*mailbox.Day))
 			if standing := standingNotices(t, aged.account); len(first) != 1 || len(standing) != 0 {
 				t.Fatalf("notices = %v then %v after the longer delay, want one then none", first, standing)
 			}
-			syncAt(t, aged.account, &aged.now, aged.sent.Add(11*followDay))
+			syncAt(t, aged.account, &aged.now, aged.sent.Add(11*mailbox.Day))
 			if standing := standingNotices(t, aged.account); len(standing) != 1 || standing[0] == first[0] {
 				t.Fatalf("notices at the new due time = %v, want one that differs from %v", standing, first)
 			}
@@ -220,7 +222,7 @@ func TestADelayChangedBackBeforeTheAcknowledgementLeavesOneNotice(t *testing.T) 
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	first := pendingNotices(t, connector, config)
 	setFollowDelay(t, instance, config, "10d")
@@ -244,10 +246,10 @@ func TestASendStoredByAPassThatFailedRaisesNothingBeforeItsReplyIsRead(t *testin
 	healthy := a.provider
 	a.provider = steppedProvider{provider: healthy, step: func(run func() (bool, error)) (bool, error) {
 		_, err := run()
-		fake.add(replyMail("r1", "thread-1", friendAddress, sent.Add(followDay)))
+		fake.add(replyMail("r1", "thread-1", friendAddress, sent.Add(mailbox.Day)))
 		return false, errors.Join(err, errStoppedPass)
 	}}
-	now = sent.Add(4 * followDay)
+	now = sent.Add(4 * mailbox.Day)
 	if err := a.sync(t.Context()); !errors.Is(err, errStoppedPass) {
 		t.Fatalf("sync = %v, want the interruption", err)
 	}
@@ -267,7 +269,7 @@ func TestARefusedWriteOfTheFollowupsRaisesNothing(t *testing.T) {
 		accept = refuseWritesOf(aged.account, followupsFile)
 		return run()
 	})
-	aged.now = aged.sent.Add(4 * followDay)
+	aged.now = aged.sent.Add(4 * mailbox.Day)
 	if err := aged.account.sync(t.Context()); !errors.Is(err, errRefusedWrite) {
 		t.Fatalf("sync = %v, want the refused write", err)
 	}
@@ -276,7 +278,7 @@ func TestARefusedWriteOfTheFollowupsRaisesNothing(t *testing.T) {
 	if state := noticeStateOf(t, aged.account); len(state.Pending) != 0 || len(state.Notified) != 0 {
 		t.Fatalf("notices = %+v after the refused write, want none", state)
 	}
-	aged.fake.add(replyMail("r1", "thread-1", friendAddress, aged.sent.Add(3*followDay+time.Minute)))
+	aged.fake.add(replyMail("r1", "thread-1", friendAddress, aged.sent.Add(3*mailbox.Day+time.Minute)))
 	syncAt(t, aged.account, &aged.now, aged.now.Add(time.Hour))
 	if pending := noticeStateOf(t, aged.account).Pending; len(pending) != 0 {
 		t.Fatalf("notices = %+v once the reply is read, want none", pending)
@@ -286,7 +288,7 @@ func TestARefusedWriteOfTheFollowupsRaisesNothing(t *testing.T) {
 func TestARefusedWriteOfTheNoticesIsMadeUpByTheNextPass(t *testing.T) {
 	aged := newAgedSend(t)
 	accept := refuseWritesOf(aged.account, noticesFile)
-	aged.now = aged.sent.Add(4 * followDay)
+	aged.now = aged.sent.Add(4 * mailbox.Day)
 	if err := aged.account.sync(t.Context()); !errors.Is(err, errRefusedWrite) {
 		t.Fatalf("sync = %v, want the refused write", err)
 	}
@@ -301,7 +303,7 @@ func TestARefusedWriteOfTheNoticesIsMadeUpByTheNextPass(t *testing.T) {
 
 func TestAnAcknowledgedNoticeStaysClearedAndIsWithdrawnAfterARefusedWrite(t *testing.T) {
 	aged := newAgedSend(t)
-	syncAt(t, aged.account, &aged.now, aged.sent.Add(4*followDay))
+	syncAt(t, aged.account, &aged.now, aged.sent.Add(4*mailbox.Day))
 	raised := acknowledgeAll(t, aged.account)
 	if len(raised) != 1 || raised[0].Withdraw {
 		t.Fatalf("notices = %+v, want the raised notice", raised)
@@ -330,7 +332,7 @@ func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	aged.now = aged.sent.Add(4 * followDay)
+	aged.now = aged.sent.Add(4 * mailbox.Day)
 	for range 2 {
 		if err := aged.account.sync(t.Context()); !errors.Is(err, errCorrupt) {
 			t.Fatalf("sync = %v, want the unreadable file reported", err)
@@ -363,7 +365,7 @@ func TestEveryWriteOfTheNoticesDuringAPassHoldsTheirLock(t *testing.T) {
 		}
 		return rename(from, to)
 	}
-	syncAt(t, aged.account, &aged.now, aged.sent.Add(4*followDay))
+	syncAt(t, aged.account, &aged.now, aged.sent.Add(4*mailbox.Day))
 	if writes != 2 {
 		t.Fatalf("writes = %d, want the pruning then the raised notice", writes)
 	}

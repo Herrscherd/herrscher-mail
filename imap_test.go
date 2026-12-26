@@ -86,7 +86,7 @@ func TestIMAPPassStoresLabelsUnreadStarredAndSpecialUse(t *testing.T) {
 	if got := messages["Lu"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels of a seen message = %v, want no UNREAD", got)
 	}
-	if got := messages["Envoyé"].LabelIDs; !slices.Contains(got, gmailSent) || !slices.Contains(got, mailbox.StarredLabel) || slices.Contains(got, mailbox.UnreadLabel) {
+	if got := messages["Envoyé"].LabelIDs; !slices.Contains(got, mailbox.SentLabel) || !slices.Contains(got, mailbox.StarredLabel) || slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels of a flagged Sent message = %v, want SENT and STARRED", got)
 	}
 	if got := messages["Projet"].LabelIDs; !slices.Equal(got, []string{"folder:Projets &AOk-"}) {

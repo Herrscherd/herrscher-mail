@@ -72,9 +72,9 @@ func TestRuleSystemLabelIsNotAppliedEvenWhenStoredByHand(t *testing.T) {
 func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
 	fake, instance, connector, config := ruleMailbox(t)
 	when := ruleFuture()
-	fake.add(gmailMessage("d1", "Me <me@mail.example>", "Envoi brouillon", "x", []string{gmailDraft}, when))
-	fake.add(gmailMessage("s1", "Me <me@mail.example>", "Envoi envoyé", "x", []string{gmailSent}, when))
-	fake.add(gmailMessage("s2", "Me <me@mail.example>", "Envoi à moi", "x", []string{gmailSent, gmailInbox}, when))
+	fake.add(gmailMessage("d1", "Me <me@mail.example>", "Envoi brouillon", "x", []string{mailbox.DraftLabel}, when))
+	fake.add(gmailMessage("s1", "Me <me@mail.example>", "Envoi envoyé", "x", []string{mailbox.SentLabel}, when))
+	fake.add(gmailMessage("s2", "Me <me@mail.example>", "Envoi à moi", "x", []string{mailbox.SentLabel, gmailInbox}, when))
 	fake.add(gmailMessage("p1", "Pub <p@ads.example>", "Envoi spam", "x", []string{gmailSpam}, when))
 	fake.add(gmailMessage("t1", "Pub <p@ads.example>", "Envoi corbeille", "x", []string{gmailTrash}, when))
 	if err := setRule(instance, config, "envoi", "star", map[string]string{paramQuery: "Envoi"}); err != nil {

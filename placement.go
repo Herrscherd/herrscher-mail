@@ -11,8 +11,6 @@ const (
 	gmailInbox = "INBOX"
 	gmailTrash = "TRASH"
 	gmailSpam  = "SPAM"
-	gmailSent  = "SENT"
-	gmailDraft = "DRAFT"
 
 	folderInbox   = "inbox"
 	folderStarred = "starred"
@@ -45,10 +43,6 @@ type placement struct {
 	users      []string
 	snoozed    map[string]time.Time
 	unreadable error
-}
-
-func isSent(message mailbox.Message) bool {
-	return message.HasID(gmailSent)
 }
 
 func (p placement) known(folder string) bool {
@@ -84,11 +78,11 @@ func (p placement) in(message mailbox.Message, folder string) bool {
 	case folderSnoozed:
 		return p.waiting(message)
 	case folderSent:
-		return isSent(message)
+		return mailbox.IsSent(message)
 	case folderDrafts:
-		return message.HasID(gmailDraft)
+		return message.HasID(mailbox.DraftLabel)
 	case folderArchive:
-		return !message.HasID(gmailInbox) && !p.trashedOrSpam(message) && !message.HasID(gmailDraft) && !message.HasID(gmailSent) && !p.waiting(message)
+		return !message.HasID(gmailInbox) && !p.trashedOrSpam(message) && !message.HasID(mailbox.DraftLabel) && !message.HasID(mailbox.SentLabel) && !p.waiting(message)
 	case folderTrash:
 		return message.HasID(gmailTrash)
 	case folderSpam:
@@ -110,8 +104,8 @@ func (p placement) states(message mailbox.Message) []string {
 		{p.in(message, folderArchive), stateArchived},
 		{message.HasID(gmailTrash), stateTrashed},
 		{message.HasID(gmailSpam), stateSpam},
-		{message.HasID(gmailSent), stateSent},
-		{message.HasID(gmailDraft), stateDraft},
+		{message.HasID(mailbox.SentLabel), stateSent},
+		{message.HasID(mailbox.DraftLabel), stateDraft},
 	}
 	for _, flag := range flags {
 		if flag.on {
