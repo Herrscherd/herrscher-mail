@@ -85,3 +85,23 @@ func TestTheHorizonIsZeroWhenNothingIsEvicted(t *testing.T) {
 		t.Fatalf("horizon %v with no victim, want zero", eviction.Horizon)
 	}
 }
+
+func TestEvictionChoosesNothingWhenEveryMessageIsProtected(t *testing.T) {
+	messages := newestFirst(datedMessage("1", 0), datedMessage("2", 1))
+	protected := Protected{}
+	protected.Protect("1", "2")
+	eviction := Evict(messages, 1, protected)
+	if got := victimIDs(eviction); len(got) != 0 {
+		t.Errorf("victims %v among protected messages, want none", got)
+	}
+	if !eviction.Horizon.IsZero() {
+		t.Errorf("horizon %v with no victim, want zero", eviction.Horizon)
+	}
+}
+
+func TestALimitOfZeroEvictsEveryMessageNotSpared(t *testing.T) {
+	messages := newestFirst(datedMessage("1", 0), datedMessage("2", 1))
+	if got := victimIDs(Evict(messages, 0, nil)); !slices.Equal(got, []string{"1", "2"}) {
+		t.Fatalf("victims %v at a limit of zero, want both", got)
+	}
+}

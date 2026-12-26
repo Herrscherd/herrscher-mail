@@ -34,14 +34,18 @@ func (s Snoozes) Holds(identifier string) bool {
 // IsDue reports whether a waiting message has reached its date at now.
 func (s Snoozes) IsDue(identifier string, now time.Time) bool {
 	until, waiting := s[identifier]
-	return waiting && !until.After(now)
+	return waiting && hasCome(until, now)
+}
+
+func hasCome(until, now time.Time) bool {
+	return !until.After(now)
 }
 
 // Due lists the snoozes whose date has come at now, earliest first.
 func (s Snoozes) Due(now time.Time) []Snooze {
 	var due []Snooze
 	for identifier, until := range s {
-		if !until.After(now) {
+		if hasCome(until, now) {
 			due = append(due, Snooze{ID: identifier, Until: until})
 		}
 	}

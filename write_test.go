@@ -286,7 +286,7 @@ func TestAFailedReleaseKeepsTheDateForTheNextPass(t *testing.T) {
 
 func TestACorruptSnoozesFileIsAVisibleErrorAndIsNeverReplaced(t *testing.T) {
 	_, instance, _, config := writeMailbox(t)
-	path := filepath.Join(config.Dir, config.Instance.String(), disk.SnoozesFile)
+	path := filepath.Join(config.Dir, config.Instance.String(), "snoozes.json")
 	garbage := []byte("{not json")
 	if err := os.WriteFile(path, garbage, 0o600); err != nil {
 		t.Fatal(err)

@@ -25,7 +25,7 @@ func TestAnAbsentSnoozesFileHoldsNoMessage(t *testing.T) {
 func TestAnUnreadableSnoozesFileIsReportedAndKeptAsItIs(t *testing.T) {
 	root := t.TempDir()
 	garbage := []byte("{not json")
-	if err := os.WriteFile(filepath.Join(root, SnoozesFile), garbage, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, snoozesFile), garbage, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store := New(root, OSFiles())
@@ -36,7 +36,7 @@ func TestAnUnreadableSnoozesFileIsReportedAndKeptAsItIs(t *testing.T) {
 	if snoozes != nil {
 		t.Fatalf("snoozes %v from an unreadable file, want none", snoozes)
 	}
-	kept, readErr := os.ReadFile(filepath.Join(root, SnoozesFile))
+	kept, readErr := os.ReadFile(filepath.Join(root, snoozesFile))
 	if readErr != nil || !bytes.Equal(kept, garbage) {
 		t.Fatalf("the unreadable snoozes file changed to %q (%v)", kept, readErr)
 	}
@@ -49,7 +49,7 @@ func TestSavedSnoozesKeepTheirFileFormat(t *testing.T) {
 	if err := store.SaveSnoozes(mailbox.Snoozes{"b": until, "a": until}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(root, SnoozesFile))
+	raw, err := os.ReadFile(filepath.Join(root, snoozesFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestEmptySnoozesRemoveTheirFile(t *testing.T) {
 	if err := store.SaveSnoozes(mailbox.Snoozes{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, SnoozesFile)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(root, snoozesFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the snoozes file of no waiting message is still there: %v", err)
 	}
 }

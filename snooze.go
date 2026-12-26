@@ -16,24 +16,24 @@ func (l *library) Snoozes() (mailbox.Snoozes, error) {
 	return snoozes, nil
 }
 
-func (l *library) withSnoozes(apply func(dates mailbox.Snoozes)) error {
-	dates, err := l.Snoozes()
+func (l *library) withSnoozes(apply func(snoozes mailbox.Snoozes)) error {
+	snoozes, err := l.Snoozes()
 	if err != nil {
 		return err
 	}
-	apply(dates)
-	return l.SaveSnoozes(dates)
+	apply(snoozes)
+	return l.SaveSnoozes(snoozes)
 }
 
 func (l *library) forgetSnoozes(identifiers ...string) error {
-	dates, err := l.Snoozes()
+	snoozes, err := l.Snoozes()
 	if err != nil {
 		return err
 	}
-	if !dates.Forget(identifiers...) {
+	if !snoozes.Forget(identifiers...) {
 		return nil
 	}
-	return l.SaveSnoozes(dates)
+	return l.SaveSnoozes(snoozes)
 }
 
 func (l *library) forgetWaiting(identifiers ...string) error {
@@ -45,19 +45,19 @@ func (l *library) forgetWaiting(identifiers ...string) error {
 }
 
 func (l *library) dueSnoozes(now time.Time) ([]mailbox.Snooze, error) {
-	dates, err := l.Snoozes()
+	snoozes, err := l.Snoozes()
 	if err != nil {
 		return nil, err
 	}
-	return dates.Due(now), nil
+	return snoozes.Due(now), nil
 }
 
 func (l *library) releaseDecisionFor(identifier string, now time.Time) (mailbox.SnoozeAction, error) {
-	dates, err := l.Snoozes()
+	snoozes, err := l.Snoozes()
 	if err != nil {
 		return mailbox.SnoozeWait, err
 	}
-	if !dates.IsDue(identifier, now) {
+	if !snoozes.IsDue(identifier, now) {
 		return mailbox.SnoozeWait, nil
 	}
 	message, err := l.Get(identifier)

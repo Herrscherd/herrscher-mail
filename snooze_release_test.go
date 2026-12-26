@@ -15,7 +15,6 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -118,7 +117,7 @@ func TestAnExcludedMessageKeepsItsReminderUntilItsDate(t *testing.T) {
 
 func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 	_, instance, _, config := writeMailbox(t)
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.SnoozesFile), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), "snoozes.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	reads := map[string]map[string]string{

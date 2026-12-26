@@ -24,7 +24,7 @@ func inOneHour() string {
 func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	garbage := []byte("{not json")
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.SnoozesFile), garbage, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), "snoozes.json"), garbage, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)
@@ -138,7 +138,7 @@ func TestRemovingAMessageIsNotBlockedByAnUnreadableDatesFile(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
 	garbage := []byte("{not json")
-	path := filepath.Join(root, disk.SnoozesFile)
+	path := filepath.Join(root, "snoozes.json")
 	if err := os.WriteFile(path, garbage, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestEvictionKeepsAMessageWithAWaitingDate(t *testing.T) {
 
 func TestAMoveIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.SnoozesFile), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), "snoozes.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := modifyCount(fake)

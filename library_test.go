@@ -161,7 +161,7 @@ func TestAnUnreadableSnoozesFileIsNeverReplacedByAnEmptyOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, disk.SnoozesFile)
+	path := filepath.Join(root, "snoozes.json")
 	corrupt := []byte("{not json")
 	if err = os.WriteFile(path, corrupt, 0o600); err != nil {
 		t.Fatal(err)

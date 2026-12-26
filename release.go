@@ -35,8 +35,8 @@ func (s *gmailSync) confirmSnoozes(ctx context.Context) error {
 func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	var doubtful []string
 	err := s.guard.hold(func() error {
-		dates, err := s.library.Snoozes()
-		doubtful = dates.Doubtful(now, gmailInbox, s.library.Indexed)
+		snoozes, err := s.library.Snoozes()
+		doubtful = snoozes.Doubtful(now, gmailInbox, s.library.Indexed)
 		return err
 	})
 	return doubtful, err
@@ -45,8 +45,8 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 func (s *gmailSync) waits(identifier string) (bool, error) {
 	var waiting bool
 	err := s.guard.hold(func() error {
-		dates, err := s.library.Snoozes()
-		waiting = dates.Holds(identifier)
+		snoozes, err := s.library.Snoozes()
+		waiting = snoozes.Holds(identifier)
 		return err
 	})
 	if errors.Is(err, ErrSnoozesUnreadable) {
