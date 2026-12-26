@@ -3,7 +3,6 @@ package mail
 import (
 	"errors"
 	"maps"
-	"strconv"
 	"time"
 )
 
@@ -18,7 +17,7 @@ var ErrFollowupsUnreadable = &messageError{text: "the file of follow-ups cannot 
 
 func followupNotice(track followTrack) noticeEntry {
 	return noticeEntry{
-		ID:  "followup:" + track.message.ID + ":" + strconv.FormatInt(track.due.Unix(), 10),
+		ID:  track.noticeID(),
 		Key: keyNoticeFollowup,
 		Params: map[string]any{
 			paramTo:      track.message.To,
@@ -80,6 +79,20 @@ func (g *mailboxGuard) replaceNotice(store *library, notice noticeEntry) error {
 	return store.replaceNotice(notice)
 }
 
+func forgetLastSync(guard *mailboxGuard, lib *library) error {
+	return guard.hold(func() error {
+		state, err := lib.followState()
+		if errors.Is(err, ErrFollowupsUnreadable) {
+			return nil
+		}
+		if err != nil || state.Synced.IsZero() {
+			return err
+		}
+		state.Synced = time.Time{}
+		return lib.saveFollowState(state)
+	})
+}
+
 func (a *account) followUp(guard *mailboxGuard, now time.Time, report *syncReport) error {
 	return guard.hold(func() error { return a.followUpNow(guard, now, report) })
 }
@@ -103,10 +116,10 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 	state.prune(messages)
 	plan := planFollowups(messages, ownership(selves), state, a.followDelay, a.exclusions.excludesMessage)
 	state.markAnswered(plan.answered)
-	if err := raiseFollowups(guard, lib, &state, plan, now); err != nil {
+	if err := withdrawFollowups(guard, lib, &state, plan.noticeIDs()); err != nil {
 		return err
 	}
-	if err := withdrawFollowups(guard, lib, &state, plan.openIDs()); err != nil {
+	if err := raiseFollowups(guard, lib, &state, plan, now); err != nil {
 		return err
 	}
 	return lib.saveFollowState(state)
@@ -124,9 +137,9 @@ func raiseFollowups(guard *mailboxGuard, lib *library, state *followState, plan 
 	return nil
 }
 
-func withdrawFollowups(guard *mailboxGuard, lib *library, state *followState, open map[string]bool) error {
+func withdrawFollowups(guard *mailboxGuard, lib *library, state *followState, current map[string]string) error {
 	for identifier, noticeID := range state.Notified {
-		if open[identifier] {
+		if current[identifier] == noticeID {
 			continue
 		}
 		if err := guard.replaceNotice(lib, noticeEntry{ID: noticeID, Withdraw: true}); err != nil {

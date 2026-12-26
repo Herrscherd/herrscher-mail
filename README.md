@@ -651,8 +651,10 @@ again.
 
 When the delay has passed without reply, one operator notice names the recipient,
 the subject and the delay. The notice is withdrawn when a reply arrives, when the
-tracking stops, or when the message is no longer stored. A new send in the same
-thread moves the tracking to that send. Nothing is ever sent to the recipient.
+tracking stops, when the due time changes with the delay, or when the message is no
+longer stored. After a longer delay, a new notice comes at the new due time. A new
+send in the same thread moves the tracking to that send. Nothing is ever sent to the
+recipient.
 
 Acknowledging a notice clears it only if the operator was given that exact notice:
 a withdrawal that was never delivered stays pending, and a notice raised again after
@@ -660,6 +662,10 @@ its withdrawal was delivered stays pending until it is delivered and acknowledge
 
 A notice is raised only after a complete successful pass whose start is at or after
 the due time: a failed or budget-limited pass, or one older than the due time,
+raises nothing. The date of the last complete pass is erased before each pass and
+written again only when that pass is complete, so nothing is raised during a pass or
+after an interrupted one, even when the delay is changed then. A pass does not start
+when the date cannot be erased, except with an unreadable follow-up file, which
 raises nothing. Messages with an excluded participant are hidden from the listing
 and never produce a notice. An exclusion added later withdraws the notices it
 covers at the next sync or follow-up change.
@@ -677,7 +683,8 @@ raised. An unreadable follow-up file evicts nothing.
 
 The `followups` operation (read only) lists the open follow-ups only, that is the
 tracked sends without reply, nearest due first, with their due date and state:
-waiting, unanswered or stale (the last complete sync is older than the due time).
+waiting, unanswered or stale (no complete pass at or after the due time, which is
+also what a due follow-up shows during a pass and after one that did not complete).
 The listing is bounded like the other listings: at most 200 entries, with the total
 and a line saying the listing was cut.
 

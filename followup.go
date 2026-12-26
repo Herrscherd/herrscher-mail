@@ -180,6 +180,10 @@ func (x threadIndex) answers(track followTrack, own ownership) bool {
 	})
 }
 
+func (t followTrack) noticeID() string {
+	return "followup:" + t.message.ID + ":" + strconv.FormatInt(t.due.Unix(), 10)
+}
+
 func (t followTrack) entry(now time.Time, state followState) followEntry {
 	return followEntry{
 		ID: t.message.ID, Thread: t.message.Thread, Recipients: t.message.To, Subject: t.message.Subject,
@@ -264,10 +268,10 @@ func (p followPlan) due(now time.Time, state followState) []followTrack {
 	return due
 }
 
-func (p followPlan) openIDs() map[string]bool {
-	ids := make(map[string]bool, len(p.open))
+func (p followPlan) noticeIDs() map[string]string {
+	ids := make(map[string]string, len(p.open))
 	for position := range p.open {
-		ids[p.open[position].message.ID] = true
+		ids[p.open[position].message.ID] = p.open[position].noticeID()
 	}
 	return ids
 }

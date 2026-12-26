@@ -142,6 +142,9 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
+	if err := forgetLastSync(guard, lib); err != nil {
+		return errors.Join(departErr, err)
+	}
 	started := guard.now()
 	passStarted := a.clock()
 	complete, passErr := a.pass(ctx, lib, depart)
