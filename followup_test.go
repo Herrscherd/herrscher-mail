@@ -962,11 +962,12 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	now := base
 	fake := newFakeGmail()
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	refusing := false
+	refusals := 0
 	files := osFiles()
 	rename := files.rename
 	files.rename = func(oldpath, newpath string) error {
-		if refusing {
+		if filepath.Base(newpath) == followupsFile && refusals > 0 {
+			refusals--
 			return errors.New("disk full")
 		}
 		return rename(oldpath, newpath)
@@ -976,20 +977,23 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "5d"})); err != nil {
 		t.Fatal(err)
 	}
-	refusing = true
+	refusals = 1
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err == nil {
-		t.Fatal("a follow-up refused by the disk returned no error")
+		t.Fatal("a follow-up whose only write was refused once returned no error")
 	}
-	refusing = false
 	now = base.Add(time.Hour + 4*followDay)
 	syncOK(t, connector, config, fake)
 	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
 		t.Fatalf("notice %+v at 4d after a refused off, want none: the 5d rule of the thread must still apply", notice)
 	}
+	now = base.Add(time.Hour + 6*followDay)
+	syncOK(t, connector, config, fake)
+	if _, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); !raised {
+		t.Fatal("no notice at 6d after a refused off, want one: the 5d rule of the thread was lost")
+	}
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
 		t.Fatalf("retried follow-up returned %v, want success", err)
 	}
-	now = base.Add(time.Hour + 6*followDay)
 	syncOK(t, connector, config, fake)
 	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
 		t.Fatalf("notice %+v after the retried off, want none", notice)
