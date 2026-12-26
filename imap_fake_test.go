@@ -40,10 +40,12 @@ type fakeIMAPMessage struct {
 }
 
 type fakeIMAPFolder struct {
-	name     string
-	attrs    string
-	validity uint32
-	messages []*fakeIMAPMessage
+	name      string
+	attrs     string
+	validity  uint32
+	messages  []*fakeIMAPMessage
+	readOnly  bool
+	permanent string
 }
 
 type fakeIMAP struct {
@@ -71,6 +73,10 @@ type fakeIMAP struct {
 	noBody        map[uint32]bool
 	silentGreet   bool
 	silentOn      string
+	move          bool
+	uidPlus       bool
+	refuseWrites  bool
+	dropAfterSend bool
 }
 
 func newFakeIMAP(t *testing.T, implicitTLS, offerSTARTTLS bool) *fakeIMAP {
@@ -322,11 +328,12 @@ func (f *fakeIMAP) tlsConfig() *tls.Config {
 }
 
 type fakeIMAPSession struct {
-	fake   *fakeIMAP
-	conn   net.Conn
-	reader *bufio.Reader
-	secure bool
-	chosen *fakeIMAPFolder
+	fake     *fakeIMAP
+	conn     net.Conn
+	reader   *bufio.Reader
+	secure   bool
+	chosen   *fakeIMAPFolder
+	writable bool
 }
 
 func (f *fakeIMAP) serve(raw net.Conn) {
@@ -383,8 +390,10 @@ func (s *fakeIMAPSession) dispatch(tag, command string) bool {
 		s.list(tag)
 	case "EXAMINE":
 		s.examine(tag, unquoteIMAP(rest))
+	case "SELECT":
+		s.selectFolder(tag, unquoteIMAP(rest))
 	case "UID":
-		s.uid(tag, rest)
+		return s.uid(tag, rest)
 	case "LOGOUT":
 		s.write("* BYE bye\r\n" + tag + " OK LOGOUT completed\r\n")
 		return true
@@ -398,6 +407,12 @@ func (s *fakeIMAPSession) capability(tag string) {
 	caps := "IMAP4rev1 AUTH=PLAIN"
 	if s.fake.condstore {
 		caps += " CONDSTORE"
+	}
+	if s.fake.move {
+		caps += " MOVE"
+	}
+	if s.fake.uidPlus {
+		caps += " UIDPLUS"
 	}
 	if s.fake.offerSTARTTLS && !s.secure {
 		caps += " STARTTLS"
@@ -465,10 +480,11 @@ func (s *fakeIMAPSession) examine(tag, name string) {
 		return
 	}
 	s.chosen = folder
+	s.writable = false
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
-	s.write(fmt.Sprintf("* %d EXISTS\r\n* OK [UIDVALIDITY %d] UIDs valid\r\n* OK [HIGHESTMODSEQ %d] highest\r\n%s OK [READ-ONLY] EXAMINE completed\r\n",
-		len(folder.messages), folder.validity, s.fake.modseq, tag))
+	s.write(fmt.Sprintf("* %d EXISTS\r\n* OK [UIDVALIDITY %d] UIDs valid\r\n* OK [HIGHESTMODSEQ %d] highest\r\n* OK [PERMANENTFLAGS (%s)] flags\r\n%s OK [READ-ONLY] EXAMINE completed\r\n",
+		len(folder.messages), folder.validity, s.fake.modseq, folder.permanentFlags(), tag))
 }
 
 func (s *fakeIMAPSession) lookup(name string) *fakeIMAPFolder {
@@ -482,16 +498,19 @@ func (s *fakeIMAPSession) lookup(name string) *fakeIMAPFolder {
 	return nil
 }
 
-func (s *fakeIMAPSession) uid(tag, rest string) {
+func (s *fakeIMAPSession) uid(tag, rest string) bool {
 	verb, args, _ := strings.Cut(rest, " ")
 	switch strings.ToUpper(verb) {
 	case "SEARCH":
 		s.search(tag)
 	case "FETCH":
 		s.fetch(tag, args)
+	case "STORE", "MOVE", "COPY", "EXPUNGE":
+		return s.mutate(tag, strings.ToUpper(verb), args)
 	default:
 		s.write(tag + " BAD unknown UID command\r\n")
 	}
+	return false
 }
 
 func (s *fakeIMAPSession) search(tag string) {

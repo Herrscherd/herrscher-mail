@@ -1061,8 +1061,8 @@
   },
   {
     "id": "mail.error.imap_read_only",
-    "description": "Erreur quand une modification est demandée sur une boîte IMAP",
-    "other": "cette boîte IMAP est en lecture seule : les modifications et les envois ne sont pas encore disponibles"
+    "description": "Erreur quand une règle, un brouillon ou un envoi est demandé sur une boîte IMAP",
+    "other": "les règles, les brouillons et les envois ne sont pas encore disponibles sur une boîte IMAP"
   },
   {
     "id": "mail.error.imap_state",
@@ -1103,5 +1103,40 @@
     "id": "mail.error.imap_search",
     "description": "Error imap_search",
     "other": "la recherche par adresse n'est pas disponible sur une boîte IMAP"
+  },
+  {
+    "id": "mail.error.imap_no_label",
+    "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
+    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, boîte de réception, archive, corbeille et spam sont écrits"
+  },
+  {
+    "id": "mail.error.imap_no_snooze",
+    "description": "Erreur quand une mise en attente est demandée sur une boîte IMAP",
+    "other": "les mises en attente ne peuvent pas encore être enregistrées sur une boîte IMAP : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_no_move",
+    "description": "Erreur quand un message doit changer de dossier sur un serveur qui n'offre ni MOVE ni UIDPLUS",
+    "other": "le serveur IMAP n'offre ni MOVE ni UIDPLUS : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_flag_not_kept",
+    "description": "Erreur quand le dossier IMAP n'enregistre pas un drapeau nécessaire à la modification",
+    "other": "le dossier IMAP n'enregistre pas le drapeau nécessaire à cette modification : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_folder_read_only",
+    "description": "Erreur quand le serveur IMAP ouvre un dossier en lecture seule",
+    "other": "le serveur IMAP ouvre ce dossier en lecture seule : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_validity",
+    "description": "Erreur quand un dossier IMAP a changé depuis la dernière synchronisation",
+    "other": "le dossier IMAP a changé depuis la dernière synchronisation : rien n'a été modifié, la boîte est relue"
+  },
+  {
+    "id": "mail.error.imap_missing_folder",
+    "description": "Erreur quand le serveur IMAP n'a pas de dossier de l'usage voulu",
+    "other": "le serveur IMAP n'a pas de dossier marqué {{.Attr}} : rien n'a été modifié"
   }
 ]

@@ -339,9 +339,6 @@ func TestIMAPFlagChangesAreRefreshedWithCondstore(t *testing.T) {
 func TestIMAPChangesAreRefusedBeforeAnyNetworkCall(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, nil), fakeIMAPPassword)
-	if _, err := a.edit(t.Context(), contracts.OperationCall{}, nil); !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-		t.Fatalf("edit = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", err)
-	}
 	if _, err := a.outbox().queue(t.Context(), nil, contracts.OperationCall{}, time.Now()); !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
 		t.Fatalf("queue = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", err)
 	}

@@ -168,9 +168,6 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 }
 
 func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan editPlan) (contracts.OperationOutput, error) {
-	if err := a.refuseWrites(); err != nil {
-		return contracts.OperationOutput{}, err
-	}
 	ids, err := requestedIDs(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -211,15 +208,15 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
 		}
 	}
-	token, err := a.accessToken(ctx)
+	writer, done, err := a.provider.writer(ctx, lib, edit)
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return err
 	}
-	client := newRemote(a.api, a.http, token, a.backoff)
+	defer done()
 	if edit.Until.IsZero() {
-		return a.writeThenApply(ctx, client, ids, edit)
+		return a.writeThenApply(ctx, writer, ids, edit)
 	}
-	return a.snooze(ctx, client, lib, ids, edit)
+	return a.snooze(ctx, writer, lib, ids, edit)
 }
 
 func (a *account) writeThenApply(ctx context.Context, writer labelWriter, ids []string, edit mailbox.Change) error {

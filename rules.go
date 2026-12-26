@@ -80,7 +80,7 @@ func (l *library) Rules() ([]mailbox.Rule, error) {
 }
 
 func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := box.refuseWrites(); err != nil {
+	if err := box.refuseSends(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
@@ -127,7 +127,7 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 }
 
 func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := box.refuseWrites(); err != nil {
+	if err := box.refuseSends(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)

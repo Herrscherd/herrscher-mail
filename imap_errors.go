@@ -8,25 +8,32 @@ import (
 )
 
 const (
-	keyIMAPInsecure    = "mail.error.imap_insecure"
-	keyIMAPSetting     = "mail.error.imap_setting"
-	keyIMAPFingerprint = "mail.error.imap_fingerprint"
-	keyIMAPCertificate = "mail.error.imap_certificate"
-	keyIMAPNoSTARTTLS  = "mail.error.imap_no_starttls"
-	keyIMAPPlaintext   = "mail.error.imap_plaintext"
-	keyIMAPMalformed   = "mail.error.imap_malformed"
-	keyIMAPOversized   = "mail.error.imap_oversized"
-	keyIMAPLogin       = "mail.error.imap_login"
-	keyIMAPRefused     = "mail.error.imap_refused"
-	keyIMAPReadOnly    = "mail.error.imap_read_only"
-	keyIMAPState       = "mail.error.imap_state"
-	keyIMAPNetwork     = "mail.error.imap_network"
-	keyIMAPListing     = "mail.error.imap_listing"
-	keyIMAPFolderName  = "mail.error.imap_folder_name"
-	keyIMAPNonASCII    = "mail.error.imap_non_ascii"
-	keyIMAPAddress     = "mail.error.imap_address"
-	keyIMAPAliases     = "mail.error.imap_aliases"
-	keyIMAPSearch      = "mail.error.imap_search"
+	keyIMAPInsecure       = "mail.error.imap_insecure"
+	keyIMAPSetting        = "mail.error.imap_setting"
+	keyIMAPFingerprint    = "mail.error.imap_fingerprint"
+	keyIMAPCertificate    = "mail.error.imap_certificate"
+	keyIMAPNoSTARTTLS     = "mail.error.imap_no_starttls"
+	keyIMAPPlaintext      = "mail.error.imap_plaintext"
+	keyIMAPMalformed      = "mail.error.imap_malformed"
+	keyIMAPOversized      = "mail.error.imap_oversized"
+	keyIMAPLogin          = "mail.error.imap_login"
+	keyIMAPRefused        = "mail.error.imap_refused"
+	keyIMAPReadOnly       = "mail.error.imap_read_only"
+	keyIMAPState          = "mail.error.imap_state"
+	keyIMAPNetwork        = "mail.error.imap_network"
+	keyIMAPListing        = "mail.error.imap_listing"
+	keyIMAPFolderName     = "mail.error.imap_folder_name"
+	keyIMAPNonASCII       = "mail.error.imap_non_ascii"
+	keyIMAPAddress        = "mail.error.imap_address"
+	keyIMAPAliases        = "mail.error.imap_aliases"
+	keyIMAPSearch         = "mail.error.imap_search"
+	keyIMAPNoLabel        = "mail.error.imap_no_label"
+	keyIMAPNoSnooze       = "mail.error.imap_no_snooze"
+	keyIMAPNoMove         = "mail.error.imap_no_move"
+	keyIMAPFlagNotKept    = "mail.error.imap_flag_not_kept"
+	keyIMAPFolderReadOnly = "mail.error.imap_folder_read_only"
+	keyIMAPValidity       = "mail.error.imap_validity"
+	keyIMAPMissingFolder  = "mail.error.imap_missing_folder"
 )
 
 var (
@@ -49,7 +56,19 @@ var (
 	// ErrIMAPRefused reports a command the server refused.
 	ErrIMAPRefused = &messageError{text: "the IMAP server refused a command", key: keyIMAPRefused}
 	// ErrIMAPReadOnly reports a write or send attempted on an IMAP account, which is read only.
-	ErrIMAPReadOnly = &messageError{text: "this IMAP mailbox is read only: changes and sends are not available yet", key: keyIMAPReadOnly}
+	ErrIMAPReadOnly = &messageError{text: "rules, drafts and sends are not available on an IMAP mailbox yet", key: keyIMAPReadOnly}
+	// ErrIMAPNoLabel reports a label that an IMAP mailbox cannot store, so nothing is changed.
+	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred, inbox, archive, trash and spam are written", key: keyIMAPNoLabel}
+	// ErrIMAPNoSnooze reports a snooze, which an IMAP mailbox cannot store, so nothing is changed.
+	ErrIMAPNoSnooze = &messageError{text: "snoozes cannot be stored on an IMAP mailbox yet: nothing was changed", key: keyIMAPNoSnooze}
+	// ErrIMAPNoMove reports a server that offers neither MOVE nor UIDPLUS, so no message can leave its folder.
+	ErrIMAPNoMove = &messageError{text: "the IMAP server offers neither MOVE nor UIDPLUS: nothing was changed", key: keyIMAPNoMove}
+	// ErrIMAPFlagNotKept reports a folder that does not store a flag the change needs, so nothing is changed.
+	ErrIMAPFlagNotKept = &messageError{text: "the IMAP folder does not store the flag this change needs: nothing was changed", key: keyIMAPFlagNotKept}
+	// ErrIMAPFolderReadOnly reports a folder the server opens read only, so nothing is changed.
+	ErrIMAPFolderReadOnly = &messageError{text: "the IMAP server opens this folder read only: nothing was changed", key: keyIMAPFolderReadOnly}
+	// ErrIMAPValidity reports a folder whose UIDVALIDITY changed since the last sync, so nothing is changed.
+	ErrIMAPValidity = &messageError{text: "the IMAP folder changed since the last sync: nothing was changed, the mailbox is read again", key: keyIMAPValidity}
 	// ErrIMAPState reports a sync state file that cannot be read.
 	ErrIMAPState = &messageError{text: "the IMAP sync state is unreadable: remove its file to read the mailbox again", key: keyIMAPState}
 	// ErrIMAPNetwork reports a connection lost, a timeout or an unreachable server, and wraps the cause.
@@ -89,9 +108,28 @@ func (e *imapCertificateError) Unwrap() error {
 	return e.cause
 }
 
+type imapMissingFolderError struct {
+	attr string
+}
+
+func (e *imapMissingFolderError) Error() string {
+	return "the IMAP server has no folder marked " + e.attr + ": nothing was changed"
+}
+
+func (e *imapMissingFolderError) MessageKey() string {
+	return keyIMAPMissingFolder
+}
+
+func (e *imapMissingFolderError) MessageParams() map[string]any {
+	return map[string]any{"Attr": e.attr}
+}
+
 func translateIMAPError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if uncertain, found := errors.AsType[*imap.UncertainError](err); found {
+		return translateIMAPError(uncertain.Cause)
 	}
 	if certificate, found := errors.AsType[*imap.CertificateError](err); found {
 		return &imapCertificateError{seen: certificate.Seen, cause: certificate.Cause}

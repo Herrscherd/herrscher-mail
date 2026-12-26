@@ -16,7 +16,8 @@ type provider interface {
 	pass(ctx context.Context, lib *library, between func()) (complete bool, err error)
 	ownAddress(lib *library) (string, error)
 	selfAddresses(lib *library) ([]string, error)
-	writable() bool
+	sendable() bool
+	writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error)
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 }
 
@@ -86,8 +87,16 @@ func (p gmailProvider) selfAddresses(lib *library) ([]string, error) {
 	return addresses, nil
 }
 
-func (gmailProvider) writable() bool {
+func (gmailProvider) sendable() bool {
 	return true
+}
+
+func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change) (labelWriter, func(), error) {
+	client, err := p.courier.open(ctx)
+	if err != nil {
+		return nil, nil, errors.Join(contracts.ErrConnectorUnsent, err)
+	}
+	return client, func() {}, nil
 }
 
 func (gmailProvider) liveCopies(*library) (func(mailbox.Message) bool, error) {
@@ -111,7 +120,7 @@ func (p *imapProvider) selfAddresses(*library) ([]string, error) {
 	return append([]string{p.settings.address}, p.settings.aliases...), nil
 }
 
-func (p *imapProvider) writable() bool {
+func (p *imapProvider) sendable() bool {
 	return false
 }
 
@@ -140,8 +149,8 @@ func providerFor(config contracts.ConnectorConfig, deps providerDeps) (provider,
 	return &imapProvider{settings: settings, secrets: deps.secrets, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, examinable: deps.examinable}, nil
 }
 
-func (a *account) refuseWrites() error {
-	if a.provider.writable() {
+func (a *account) refuseSends() error {
+	if a.provider.sendable() {
 		return nil
 	}
 	return unsent(ErrIMAPReadOnly)

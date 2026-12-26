@@ -56,21 +56,11 @@ func newIMAPSync(lib *library, excluded mailbox.Exclusions, exclude string, conn
 }
 
 func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, error) {
-	if p.secrets == nil {
-		return false, ErrSignInExpired
-	}
-	secret, err := p.secrets.Secret(ctx, settingPassword)
-	if err != nil {
-		return false, err
-	}
-	conn, err := dialIMAP(ctx, p.settings)
+	conn, err := p.connect(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer conn.close()
-	if err := conn.login(p.settings.user, secret.Reveal()); err != nil {
-		return false, err
-	}
 	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, p.guards.of(p.root), p.examinable)
 	if err := pass.run(ctx); err != nil {
 		return false, err
