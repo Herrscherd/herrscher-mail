@@ -75,9 +75,9 @@ yet.
 
 Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
 default, or `starttls`; any other value is refused), `user`, `address` (the
-user by default), `aliases` (optional), `fingerprint` (optional SHA-256 of the server certificate, in
-hexadecimal, colons allowed), `exclude`, `followup`, and the password as a
-secret.
+user by default), `aliases` (optional), `fingerprint` (optional SHA-256 of the
+server certificate, in hexadecimal, colons allowed), `exclude`, `followup`, and
+the password as a secret.
 
 IMAP has no command that lists the aliases of a mailbox, so `aliases` holds them:
 your other addresses, comma-separated. They only say which messages are yours, for
@@ -642,7 +642,8 @@ positive delay of at most one year sets the delay, `off` stops the tracking. A z
 negative or longer delay is refused, and so is a message the box did not send.
 
 A reply is a later message of the same thread, from an address that is not one of
-the box's addresses (aliases included), in any folder, and not a draft. Bounces
+the box's addresses, in any folder, and not a draft. The box's addresses include its
+aliases: those Gmail lists, or on IMAP only those of the `aliases` setting. Bounces
 (`multipart/report`, an empty sender, `mailer-daemon` or `postmaster`) and automatic
 replies (`Auto-Submitted` other than `no`) do not count. An answered send stays
 answered: its reply can be evicted from the local storage without raising a notice
@@ -664,11 +665,11 @@ and never produce a notice. An exclusion added later withdraws the notices it
 covers at the next sync or follow-up change.
 
 On an IMAP box a pass is complete when every folder was read and each of the 5000
-messages examined at most was read or excluded. A message the server lists without ever returning it
-keeps the due follow-ups in the stale state, and a reply beyond the 5000 examined
-messages is not seen. The Sent folder is the one the server marks `\Sent`, whatever its
-name: without that mark, nothing is tracked. A send moved out of it is no longer
-tracked. Without the `aliases` setting, a send from an alias is not tracked, and a
+messages examined at most was read or excluded. A message the server lists without
+ever returning it keeps the due follow-ups in the stale state, and a reply beyond the
+5000 examined messages is not seen. The Sent folder is the one the server marks
+`\Sent`, whatever its name: without that mark, nothing is tracked. A send moved out of
+it is no longer tracked. Without the `aliases` setting, a send from an alias is not tracked, and a
 message from an alias in the thread counts as a reply.
 
 Eviction never removes an unanswered tracked send, so that its notice can still be
