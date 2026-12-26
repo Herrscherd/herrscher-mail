@@ -67,21 +67,33 @@ func TestQueryIntervalIsHalfOpen(t *testing.T) {
 
 func TestNarrowingAQueryLeavesTheOriginalAlone(t *testing.T) {
 	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	query, err := NewQuery("budget", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	message := Message{Subject: "budget", Date: day}
-	unread := query.WithFlags(Optional[bool]{Value: true, Set: true}, Optional[bool]{})
-	if unread.Matches(message) || !query.Matches(message) {
-		t.Fatal("a read message passes the original query and not the one narrowed to unread messages")
+	yes := Optional[bool]{Value: true, Set: true}
+	narrowings := map[string]func(*Query) (Query, error){
+		"unread":     func(query *Query) (Query, error) { return query.WithFlags(yes, Optional[bool]{}), nil },
+		"attachment": func(query *Query) (Query, error) { return query.WithFlags(Optional[bool]{}, yes), nil },
+		"since": func(query *Query) (Query, error) {
+			return query.WithDates(Optional[time.Time]{Value: day.AddDate(0, 0, 1), Set: true}, Optional[time.Time]{})
+		},
+		"until": func(query *Query) (Query, error) {
+			return query.WithDates(Optional[time.Time]{}, Optional[time.Time]{Value: day, Set: true})
+		},
 	}
-	later, err := query.WithDates(Optional[time.Time]{Value: day.AddDate(0, 0, 1), Set: true}, Optional[time.Time]{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if later.Matches(message) || !query.Matches(message) {
-		t.Fatal("an older message passes the original query and not the one narrowed to later dates")
+	for name, narrow := range narrowings {
+		query, err := NewQuery("budget", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		narrowed, err := narrow(&query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if narrowed.Matches(message) {
+			t.Errorf("%s: the narrowed query lets the message through", name)
+		}
+		if !query.Matches(message) {
+			t.Errorf("%s: the original query refuses the message once narrowed", name)
+		}
 	}
 }
 
