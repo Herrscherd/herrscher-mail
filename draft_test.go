@@ -65,13 +65,13 @@ func draftCall(t *testing.T, config contracts.ConnectorConfig, values map[string
 	}
 }
 
-func writeDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) (Draft, error) {
+func writeDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) (mailbox.Draft, error) {
 	t.Helper()
 	output, err := instance.Run(context.Background(), operationDraft, draftCall(t, config, values))
 	if err != nil {
-		return Draft{}, err
+		return mailbox.Draft{}, err
 	}
-	return decoded[Draft](t, output.Data), nil
+	return decoded[mailbox.Draft](t, output.Data), nil
 }
 
 func runDraftOp(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, name string, values map[string]string) (contracts.OperationOutput, error) {
@@ -79,16 +79,16 @@ func runDraftOp(t *testing.T, instance *contracts.ConnectorInstance, config cont
 	return instance.Run(context.Background(), name, draftCall(t, config, values))
 }
 
-func attachTo(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id, name string, source io.Reader) (Draft, error) {
+func attachTo(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id, name string, source io.Reader) (mailbox.Draft, error) {
 	t.Helper()
 	call := draftCall(t, config, map[string]string{paramID: id, paramAttachmentName: name})
 	call.Sources = map[string]io.Reader{paramFile: source}
-	call.MaxBytes = maxAttachmentBytes
+	call.MaxBytes = mailbox.MaxAttachmentBytes
 	output, err := instance.Run(context.Background(), operationAttach, call)
 	if err != nil {
-		return Draft{}, err
+		return mailbox.Draft{}, err
 	}
-	return decoded[Draft](t, output.Data), nil
+	return decoded[mailbox.Draft](t, output.Data), nil
 }
 
 func draftListingOf(t *testing.T, output contracts.OperationOutput) draftListing {
@@ -146,7 +146,7 @@ func mailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, excluded ...
 	return instance, connector, config, fake
 }
 
-func createDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) Draft {
+func createDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) mailbox.Draft {
 	t.Helper()
 	created, err := writeDraft(t, instance, config, values)
 	if err != nil {
@@ -174,7 +174,7 @@ func TestADraftIsWrittenReadAndListedWithoutBeingSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decoded[Draft](t, read.Data); got.Body != "text" {
+	if got := decoded[mailbox.Draft](t, read.Data); got.Body != "text" {
 		t.Errorf("draft-read body = %q, want text", got.Body)
 	}
 }
@@ -285,8 +285,8 @@ func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
 	const address = " <alice@partner.test>"
 	recipient := `"` + costly[:mailbox.MaxFieldBytes-len(address)-2] + `"` + address
 	for index := range ListMessages {
-		draft := Draft{ID: fmt.Sprintf("d%03d", index), To: recipient, Cc: recipient, Bcc: recipient, Subject: costly}
-		if err := draft.validate(); err != nil {
+		draft := mailbox.Draft{ID: fmt.Sprintf("d%03d", index), To: recipient, Cc: recipient, Bcc: recipient, Subject: costly}
+		if err := validateDraft(draft); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.saveDraft(draft); err != nil {
@@ -329,7 +329,7 @@ func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decoded[Draft](t, read.Data); got.Subject != "keep" || len(got.Attachments) != 1 {
+	if got := decoded[mailbox.Draft](t, read.Data); got.Subject != "keep" || len(got.Attachments) != 1 {
 		t.Errorf("draft after sync = %+v", got)
 	}
 }
@@ -374,7 +374,7 @@ func TestAnExcludedDraftIsHiddenExceptFromDiscard(t *testing.T) {
 
 func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	const visible, excluded = "me@example.test", "alice@partner.test"
-	drafts := map[string]Draft{
+	drafts := map[string]mailbox.Draft{
 		"From": {From: excluded, To: visible},
 		"To":   {From: visible, To: excluded},
 		"Cc":   {From: visible, To: visible, Cc: excluded},
@@ -382,10 +382,10 @@ func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	}
 	for field, draft := range drafts {
 		t.Run(field, func(t *testing.T) {
-			if !draft.excludedBy(mustExclude(t, "partner.test")) {
+			if !draft.ExcludedBy(mustExclude(t, "partner.test")) {
 				t.Errorf("a draft with an excluded domain in %s only is not excluded", field)
 			}
-			if draft.excludedBy(mustExclude(t, "other.test")) {
+			if draft.ExcludedBy(mustExclude(t, "other.test")) {
 				t.Error("a draft is excluded by an unrelated domain")
 			}
 		})
@@ -397,7 +397,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 	store := draftStore(instanceRoot(config))
 	when := syncWhen()
 	for identifier, updated := range map[string]time.Time{"c": when, "a": when, "b": when, "z": when.Add(time.Hour)} {
-		if err := store.saveDraft(Draft{ID: identifier, Updated: updated}); err != nil {
+		if err := store.saveDraft(mailbox.Draft{ID: identifier, Updated: updated}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -520,8 +520,8 @@ func TestAFieldTooLargeNamesItsField(t *testing.T) {
 }
 
 func TestAReferenceThatIsNotAnIdentifierIsRefused(t *testing.T) {
-	base := Draft{From: "me@example.test", To: "bob@example.test", Subject: "s"}
-	cases := map[string]Draft{
+	base := mailbox.Draft{From: "me@example.test", To: "bob@example.test", Subject: "s"}
+	cases := map[string]mailbox.Draft{
 		"header injected through the reference": withReferences(base, "<a@b>\r\nBcc: x@evil.test", ""),
 		"reference without brackets":            withReferences(base, "a@b", ""),
 		"blank inside a references item":        withReferences(base, "", "<a b>"),
@@ -529,17 +529,17 @@ func TestAReferenceThatIsNotAnIdentifierIsRefused(t *testing.T) {
 		"control character in the references":   withReferences(base, "", "<a@b> <c\x7f@d>"),
 	}
 	for name, draft := range cases {
-		if err := draft.validate(); !errors.Is(err, ErrBadReference) {
+		if err := validateDraft(draft); !errors.Is(err, ErrBadReference) {
 			t.Errorf("%s: validate = %v, want ErrBadReference", name, err)
 		}
 	}
 	valid := withReferences(base, "<a@b>", "<a@b> <c@d>")
-	if err := valid.validate(); err != nil {
+	if err := validateDraft(valid); err != nil {
 		t.Errorf("valid references = %v, want none", err)
 	}
 }
 
-func withReferences(base Draft, inReplyTo, references string) Draft {
+func withReferences(base mailbox.Draft, inReplyTo, references string) mailbox.Draft {
 	base.InReplyTo = inReplyTo
 	base.References = references
 	return base
@@ -568,7 +568,7 @@ func TestHeaderBreaksAndBadAddressesAreRefusedAsUnsent(t *testing.T) {
 		{"line break in subject", map[string]string{paramSubject: "a\nBcc: x@evil.test"}, ErrHeaderBreak},
 		{"invalid address", map[string]string{paramRecipients: "not an address"}, ErrBadAddress},
 		{"subject too large", map[string]string{paramSubject: strings.Repeat("s", mailbox.MaxFieldBytes+1)}, ErrFieldTooLarge},
-		{"body too large", map[string]string{paramBody: strings.Repeat("b", maxDraftBody+1)}, ErrBodyTooLarge},
+		{"body too large", map[string]string{paramBody: strings.Repeat("b", mailbox.MaxDraftBody+1)}, ErrBodyTooLarge},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -591,7 +591,7 @@ func TestAttachmentsAreSanitizedCountedAndCapped(t *testing.T) {
 			t.Errorf("attach named %q = %v, want ErrBadAttachmentName", name, err)
 		}
 	}
-	oversized := io.LimitReader(zeroes{}, maxAttachmentBytes+1)
+	oversized := io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1)
 	if _, err := attachTo(t, instance, config, id, "big.bin", oversized); !errors.Is(err, contracts.ErrConnectorTooLarge) {
 		t.Fatalf("oversized attach = %v, want ErrConnectorTooLarge", err)
 	}
@@ -609,13 +609,13 @@ func TestAttachmentsAreSanitizedCountedAndCapped(t *testing.T) {
 	if len(added.Attachments) != 1 || added.Attachments[0].Size != 5 {
 		t.Errorf("attachments = %+v, want notes.txt of 5 bytes", added.Attachments)
 	}
-	for index := range maxDraftAttachments - 1 {
+	for index := range mailbox.MaxDraftAttachments - 1 {
 		if _, err := attachTo(t, instance, config, id, fmt.Sprintf("f%02d.txt", index), strings.NewReader("x")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := attachTo(t, instance, config, id, "overflow", strings.NewReader("x")); !errors.Is(err, ErrTooManyAttachments) {
-		t.Errorf("attachment number %d = %v, want ErrTooManyAttachments", maxDraftAttachments+1, err)
+		t.Errorf("attachment number %d = %v, want ErrTooManyAttachments", mailbox.MaxDraftAttachments+1, err)
 	}
 }
 
@@ -643,7 +643,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 	}
 	root := instanceRoot(config)
 	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
-	failing := func(*library, Draft) error { return errors.New("disk full") }
+	failing := func(*library, mailbox.Draft) error { return errors.New("disk full") }
 	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
 	}
@@ -651,7 +651,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := decoded[Draft](t, read.Data)
+	got := decoded[mailbox.Draft](t, read.Data)
 	if len(got.Attachments) != 1 {
 		t.Fatalf("attachments = %+v, want the old one", got.Attachments)
 	}
@@ -710,7 +710,7 @@ func TestADetachedFileIsSweptByTheNextWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decoded[Draft](t, detached.Data); len(got.Attachments) != 0 {
+	if got := decoded[mailbox.Draft](t, detached.Data); len(got.Attachments) != 0 {
 		t.Errorf("attachments after detach = %+v", got.Attachments)
 	}
 	if _, err = runDraftOp(t, instance, config, operationDetach, map[string]string{paramID: id, paramAttachmentName: "notes.txt"}); !errors.Is(err, ErrNoAttachment) {
@@ -750,7 +750,7 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	const identifier = "0123abcd"
-	_, stageErr := lib.stageAttachment(identifier, io.LimitReader(zeroes{}, maxAttachmentBytes+1))
+	_, stageErr := lib.stageAttachment(identifier, io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
 	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) {
 		t.Fatalf("stageAttachment over the cap = %v, want ErrConnectorTooLarge", stageErr)
 	}
@@ -930,7 +930,7 @@ func TestAnEncodedDisplayNameReplyKeepsOneValidRecipient(t *testing.T) {
 	if len(addresses) != 1 || addresses[0].Address != "a@b.example" {
 		t.Errorf("to = %q, want the single address a@b.example", reply.To)
 	}
-	if err := reply.validate(); err != nil {
+	if err := validateDraft(reply); err != nil {
 		t.Errorf("validate = %v", err)
 	}
 }

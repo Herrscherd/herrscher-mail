@@ -14,6 +14,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
@@ -81,9 +82,9 @@ func cancelDraft(t *testing.T, instance *contracts.ConnectorInstance, config con
 	return err
 }
 
-func sendDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, draft Draft) error {
+func sendDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, draft mailbox.Draft) error {
 	t.Helper()
-	_, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient})
+	_, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)})
 	return err
 }
 
@@ -552,7 +553,7 @@ func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) 
 
 func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	store := draftStore(t.TempDir())
-	held := newDraft("held")
+	held := mailbox.NewDraft("held", time.Now())
 	held.Subject = "Version de l'opérateur"
 	if err := store.saveDraft(held); err != nil {
 		t.Fatal(err)

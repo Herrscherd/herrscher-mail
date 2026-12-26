@@ -240,7 +240,7 @@ func (a *account) senderVerified(from string) (bool, error) {
 	return pick.found, err
 }
 
-func (a *account) sentFromOwn(draft Draft) (bool, error) {
+func (a *account) sentFromOwn(draft mailbox.Draft) (bool, error) {
 	address, parsed := mailbox.SenderAddress(draft.From)
 	if !parsed {
 		return false, nil

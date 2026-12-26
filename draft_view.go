@@ -7,6 +7,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func draftsText(view contracts.TextView) (string, error) {
@@ -37,7 +39,7 @@ func draftsText(view contracts.TextView) (string, error) {
 }
 
 func draftText(view contracts.TextView) (string, error) {
-	var draft Draft
+	var draft mailbox.Draft
 	if err := json.Unmarshal(view.Data, &draft); err != nil {
 		return "", err
 	}

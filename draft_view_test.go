@@ -3,10 +3,12 @@ package mail
 import (
 	"strings"
 	"testing"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func TestADraftShowsEveryAddressItHolds(t *testing.T) {
-	text, err := draftText(testView(t, Draft{
+	text, err := draftText(testView(t, mailbox.Draft{
 		From: "me@example.test", To: "bob@partner.test", Cc: "carl@partner.test", Bcc: "dana@partner.test",
 		ReplyTo: "m1", Subject: "Hi", Body: "text",
 	}, nil))
@@ -27,7 +29,7 @@ func TestADraftShowsEveryAddressItHolds(t *testing.T) {
 }
 
 func TestADraftOmitsTheEmptyAddressLines(t *testing.T) {
-	text, err := draftText(testView(t, Draft{To: "bob@partner.test", Subject: "Hi"}, nil))
+	text, err := draftText(testView(t, mailbox.Draft{To: "bob@partner.test", Subject: "Hi"}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

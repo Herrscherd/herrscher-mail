@@ -194,7 +194,7 @@ func TestAReplyToAllNeverCopiesTheAliasOrTheMailbox(t *testing.T) {
 func TestAScheduledMessageWhoseAliasIsNoLongerVerifiedReturnsToTheDrafts(t *testing.T) {
 	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: teamAlias, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "corps"})
-	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); err != nil {
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}); err != nil {
 		t.Fatalf("send = %v", err)
 	}
 	fake.mu.Lock()
@@ -212,19 +212,6 @@ func TestAScheduledMessageWhoseAliasIsNoLongerVerifiedReturnsToTheDrafts(t *test
 	}
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
 		t.Fatalf("the message is not back in the drafts: %v", err)
-	}
-}
-
-func TestAnAliasOnAnotherDomainMakesItsRecipientsExternal(t *testing.T) {
-	alerts := externalAlerts(Draft{From: salesAlias, To: "bob@other.test"}, fakeAddress)
-	if !slices.ContainsFunc(alerts, func(item alert) bool { return item.Code == alertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want the recipient flagged external for the other domain", alerts)
-	}
-	if alerts := externalAlerts(Draft{From: salesAlias, To: "carol@example.test"}, fakeAddress); !slices.ContainsFunc(alerts, func(item alert) bool { return item.Code == alertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want a colleague on the mailbox domain flagged when sent from another domain", alerts)
-	}
-	if alerts := externalAlerts(Draft{From: fakeAddress, To: "bob@example.test"}, fakeAddress); len(alerts) != 0 {
-		t.Errorf("alerts = %+v, want none for a colleague on the mailbox domain", alerts)
 	}
 }
 
@@ -249,7 +236,7 @@ func queuedFrom(t *testing.T, sender string) (*contracts.ConnectorInstance, *con
 	t.Helper()
 	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: sender, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "corps"})
-	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: alertExternalRecipient}); err != nil {
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}); err != nil {
 		t.Fatalf("send = %v", err)
 	}
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))

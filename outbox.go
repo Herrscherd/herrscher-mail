@@ -32,13 +32,13 @@ const (
 )
 
 type outboxRecord struct {
-	ID        string       `json:"id"`
-	State     string       `json:"state"`
-	Departs   time.Time    `json:"departs"`
-	MessageID string       `json:"message_id"`
-	Draft     Draft        `json:"draft"`
-	Updated   time.Time    `json:"updated"`
-	Notice    *noticeEntry `json:"notice,omitempty"`
+	ID        string        `json:"id"`
+	State     string        `json:"state"`
+	Departs   time.Time     `json:"departs"`
+	MessageID string        `json:"message_id"`
+	Draft     mailbox.Draft `json:"draft"`
+	Updated   time.Time     `json:"updated"`
+	Notice    *noticeEntry  `json:"notice,omitempty"`
 }
 
 type outboxEntry struct {
@@ -160,7 +160,7 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
 }
 
-func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft Draft) error {
+func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft mailbox.Draft) error {
 	if probe == nil {
 		return nil
 	}
@@ -172,13 +172,13 @@ func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contr
 	if err != nil {
 		return err
 	}
-	if pending := unaccepted(draftAlerts(ctx, *probe, draft, own), accepted); len(pending) > 0 {
+	if pending := mailbox.Unaccepted(draftAlerts(ctx, *probe, draft, own), accepted); len(pending) > 0 {
 		return alertsPendingError{codes: pending}
 	}
 	return nil
 }
 
-func (a *account) queueLocked(store *library, identifier string, draft Draft, messageID string, departs time.Time) (outboxRecord, error) {
+func (a *account) queueLocked(store *library, identifier string, draft mailbox.Draft, messageID string, departs time.Time) (outboxRecord, error) {
 	if queued, err := store.hasRecord(identifier); err != nil || queued {
 		return outboxRecord{}, unsent(errors.Join(err, ifQueued(queued)))
 	}
@@ -325,7 +325,7 @@ func (a *account) outboxEntries() (outboxListing, error) {
 		if err != nil {
 			return outboxListing{}, err
 		}
-		if record.Draft.excludedBy(a.exclusions) {
+		if record.Draft.ExcludedBy(a.exclusions) {
 			entries = append(entries, outboxEntry{ID: identifier, State: record.State})
 			continue
 		}
@@ -387,15 +387,15 @@ func outbox(_ context.Context, box *account, _ contracts.OperationCall) (contrac
 	return contracts.OperationOutput{Data: listing}, nil
 }
 
-func acceptedAlerts(call contracts.OperationCall) ([]string, error) {
+func acceptedAlerts(call contracts.OperationCall) ([]mailbox.AlertCode, error) {
 	raw, given := call.Value(paramAccept)
 	if !given || raw == "" {
 		return nil, nil
 	}
-	var accepted []string
-	for _, code := range strings.Split(raw, ",") {
-		code = strings.TrimSpace(code)
-		if !slices.Contains(knownAlertCodes(), code) {
+	var accepted []mailbox.AlertCode
+	for _, text := range strings.Split(raw, ",") {
+		code, known := mailbox.ParseAlertCode(strings.TrimSpace(text))
+		if !known {
 			return nil, ErrBadChoice
 		}
 		accepted = append(accepted, code)
@@ -403,26 +403,12 @@ func acceptedAlerts(call contracts.OperationCall) ([]string, error) {
 	return accepted, nil
 }
 
-func unaccepted(alerts []alert, accepted []string) []string {
-	var pending []string
-	for _, item := range alerts {
-		if !slices.Contains(accepted, item.Code) && !slices.Contains(pending, item.Code) {
-			pending = append(pending, item.Code)
-		}
-	}
-	return pending
-}
-
-func knownAlertCodes() []string {
-	return []string{alertNoRecipient, alertEmptySubject, alertAttachmentMissing, alertExternalRecipient, alertPrivateRepository, alertUnverifiedRepo, alertOwnUnknown}
-}
-
 type alertsPendingError struct {
-	codes []string
+	codes []mailbox.AlertCode
 }
 
 func (e alertsPendingError) Error() string {
-	return "the draft raises alerts not accepted: " + strings.Join(e.codes, ", ")
+	return "the draft raises alerts not accepted: " + alertCodesText(e.codes)
 }
 
 func (e alertsPendingError) MessageKey() string {
@@ -430,7 +416,15 @@ func (e alertsPendingError) MessageKey() string {
 }
 
 func (e alertsPendingError) MessageParams() map[string]any {
-	return map[string]any{"codes": strings.Join(e.codes, ", ")}
+	return map[string]any{"codes": alertCodesText(e.codes)}
+}
+
+func alertCodesText(codes []mailbox.AlertCode) string {
+	texts := make([]string, 0, len(codes))
+	for _, code := range codes {
+		texts = append(texts, string(code))
+	}
+	return strings.Join(texts, ", ")
 }
 
 func sendOperations(probe forgeProbe) []contracts.Operation[*account] {
