@@ -164,7 +164,7 @@ func (a *account) isOwn(address string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return own != "" && strings.EqualFold(address, own), nil
+	return own != "" && mailbox.Ownership{own}.Has(address), nil
 }
 
 func (a *account) chooseSender(requested string) (string, error) {
