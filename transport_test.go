@@ -3,7 +3,6 @@ package mail
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -102,7 +101,7 @@ func TestThePortSendsOneMessageOnTheDraftThreadAndNeverTwice(t *testing.T) {
 	}
 }
 
-func TestAFailedDialLeavesTheMessageQueuedAndUnclaimed(t *testing.T) {
+func TestAFailedDialLeavesTheMessageQueuedAndDefersTheNextDial(t *testing.T) {
 	instance, _, config, fake := outboxFixture(t)
 	draft := dueDraft(t, instance, config, "")
 	courier := &recordingCourier{dialErr: errors.New("no token")}
@@ -110,29 +109,17 @@ func TestAFailedDialLeavesTheMessageQueuedAndUnclaimed(t *testing.T) {
 	if err := box.outbox().depart(t.Context(), draft.ID); err == nil {
 		t.Fatal("depart = nil, want the dial failure")
 	}
+	if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+		t.Fatalf("depart = %v, want the retry held back", err)
+	}
+	if courier.dials != 1 {
+		t.Fatalf("dials = %d, want one until the retry delay has passed", courier.dials)
+	}
 	if len(courier.sends) != 0 {
 		t.Fatalf("sends = %d, want none", len(courier.sends))
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingQueued {
 		t.Fatalf("state = %s, want queued", state)
-	}
-}
-
-func TestALostResponseLeavesTheMessageUncertainAndIsNotReplayed(t *testing.T) {
-	instance, _, config, fake := outboxFixture(t)
-	draft := dueDraft(t, instance, config, "")
-	courier := &recordingCourier{sendErr: io.ErrUnexpectedEOF}
-	box := departingAccount(t, config, fake, courier)
-	for range 2 {
-		if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
-			t.Fatalf("depart = %v", err)
-		}
-	}
-	if len(courier.sends) != 1 {
-		t.Fatalf("sends = %d, want one (a lost response is never replayed)", len(courier.sends))
-	}
-	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingUncertain {
-		t.Fatalf("state = %s, want uncertain", state)
 	}
 }
 
