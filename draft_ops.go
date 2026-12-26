@@ -255,7 +255,7 @@ func (a *account) answerSender(draft *Draft, message mailbox.Message, call contr
 
 func replyTarget(message mailbox.Message, selves []string) string {
 	target := replyRecipient(message)
-	if !slices.ContainsFunc(mailbox.AddressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
+	if !slices.ContainsFunc(mailbox.AddressesIn(target), mailbox.Ownership(selves).Has) {
 		return target
 	}
 	kept, err := withoutAddresses(target, selves)
@@ -283,22 +283,13 @@ func withoutAddresses(list string, selves []string) (string, error) {
 	var kept []string
 	dropped := slices.Clone(selves)
 	for _, address := range addresses {
-		if isAddressOf(address.Address, dropped) {
+		if mailbox.Ownership(dropped).Has(address.Address) {
 			continue
 		}
 		dropped = append(dropped, address.Address)
 		kept = append(kept, address.String())
 	}
 	return strings.Join(kept, ", "), nil
-}
-
-func isAddressOf(address string, selves []string) bool {
-	for _, self := range selves {
-		if strings.EqualFold(address, self) {
-			return true
-		}
-	}
-	return false
 }
 
 func replyRecipient(message mailbox.Message) string {

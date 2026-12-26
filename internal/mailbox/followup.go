@@ -136,7 +136,7 @@ func isAutoReply(message Message) bool {
 }
 
 func isReplyTo(reply, sent Message, own Ownership) bool {
-	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !own.SentByBox(reply) && !reply.HasID(DraftLabel) && !isBounce(reply) && !isAutoReply(reply)
+	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !own.sentByBox(reply) && !reply.HasID(DraftLabel) && !isBounce(reply) && !isAutoReply(reply)
 }
 
 func indexThreads(messages []Message) threadIndex {
