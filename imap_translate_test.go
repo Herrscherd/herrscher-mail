@@ -8,80 +8,55 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 )
 
-func TestEveryIMAPProtocolErrorIsTranslatedToAPackageError(t *testing.T) {
-	protocol := []error{
-		imap.ErrMalformed,
-		imap.ErrOversized,
-		imap.ErrRefused,
-		imap.ErrLogin,
-		imap.ErrNoSTARTTLS,
-		imap.ErrPlaintext,
-		imap.ErrNonASCII,
-		imap.ErrCredential,
-	}
-	for _, from := range protocol {
-		translated := translateIMAPError(fmt.Errorf("context: %w", from))
-		if translated == nil || errors.Is(translated, from) {
-			t.Fatalf("translateIMAPError(%v) = %v, want a root error", from, translated)
-		}
-		if !isRootIMAPError(translated) {
-			t.Fatalf("translateIMAPError(%v) = %v, not one of the root IMAP errors", from, translated)
-		}
-	}
-}
-
-func isRootIMAPError(err error) bool {
-	for _, translation := range imapTranslations {
-		if err == translation.to {
-			return true
-		}
-	}
-	return false
-}
-
-func TestTranslatedIMAPErrorsKeepTheirPackageMeaning(t *testing.T) {
-	for _, translation := range imapTranslations {
-		if got := translateIMAPError(translation.from); got != translation.to {
-			t.Fatalf("translateIMAPError(%v) = %v, want %v", translation.from, got, translation.to)
-		}
-	}
-}
-
-func TestNetworkErrorIsTranslatedAndKeepsItsCause(t *testing.T) {
+func TestEachIMAPErrorBecomesItsKeyedError(t *testing.T) {
 	cause := errors.New("connection reset")
-	translated := translateIMAPError(&imap.NetworkError{Cause: cause})
-	if !errors.Is(translated, ErrIMAPNetwork) {
-		t.Fatalf("translateIMAPError = %v, want ErrIMAPNetwork", translated)
+	cases := []struct {
+		name    string
+		in      error
+		wantIs  []error
+		wantKey string
+		text    string
+	}{
+		{name: "malformed", in: imap.ErrMalformed, wantIs: []error{ErrIMAPMalformed}, wantKey: keyIMAPMalformed, text: ErrIMAPMalformed.Error()},
+		{name: "oversized", in: imap.ErrOversized, wantIs: []error{ErrIMAPOversized}, wantKey: keyIMAPOversized, text: ErrIMAPOversized.Error()},
+		{name: "refused", in: imap.ErrRefused, wantIs: []error{ErrIMAPRefused}, wantKey: keyIMAPRefused, text: ErrIMAPRefused.Error()},
+		{name: "login", in: imap.ErrLogin, wantIs: []error{ErrIMAPLogin}, wantKey: keyIMAPLogin, text: ErrIMAPLogin.Error()},
+		{name: "no STARTTLS", in: imap.ErrNoSTARTTLS, wantIs: []error{ErrIMAPNoSTARTTLS}, wantKey: keyIMAPNoSTARTTLS, text: ErrIMAPNoSTARTTLS.Error()},
+		{name: "plaintext", in: imap.ErrPlaintext, wantIs: []error{ErrIMAPPlaintext}, wantKey: keyIMAPPlaintext, text: ErrIMAPPlaintext.Error()},
+		{name: "not ASCII", in: imap.ErrNonASCII, wantIs: []error{ErrIMAPNonASCII}, wantKey: keyIMAPNonASCII, text: ErrIMAPNonASCII.Error()},
+		{name: "credential", in: imap.ErrCredential, wantIs: []error{ErrIMAPSetting}, wantKey: keyIMAPSetting, text: ErrIMAPSetting.Error()},
+		{name: "wrapped", in: fmt.Errorf("examine: %w", imap.ErrRefused), wantIs: []error{ErrIMAPRefused}, wantKey: keyIMAPRefused, text: ErrIMAPRefused.Error()},
+		{name: "network", in: &imap.NetworkError{Cause: cause}, wantIs: []error{ErrIMAPNetwork, cause}, wantKey: keyIMAPNetwork, text: ErrIMAPNetwork.Error() + ": connection reset"},
+		{name: "certificate", in: &imap.CertificateError{Seen: "ab12", Cause: imap.ErrPinMismatch}, wantIs: []error{imap.ErrPinMismatch}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
 	}
-	if !errors.Is(translated, cause) {
-		t.Fatalf("translateIMAPError = %v, want the cause kept in the chain", translated)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := translateIMAPError(tc.in)
+			for _, want := range tc.wantIs {
+				if !errors.Is(got, want) {
+					t.Errorf("translateIMAPError = %v, want it to hold %v", got, want)
+				}
+			}
+			keyed, found := errors.AsType[interface {
+				error
+				MessageKey() string
+			}](got)
+			if !found || keyed.MessageKey() != tc.wantKey {
+				t.Errorf("translateIMAPError = %v, want the key %s", got, tc.wantKey)
+			}
+			if got.Error() != tc.text {
+				t.Errorf("text = %q, want %q", got.Error(), tc.text)
+			}
+		})
 	}
 }
 
-func TestCertificateErrorIsTranslatedWithItsFingerprint(t *testing.T) {
-	cause := errors.New("unknown authority")
-	translated := translateIMAPError(&imap.CertificateError{Seen: "ab:cd", Cause: cause})
-	var certificate *imapCertificateError
-	if !errors.As(translated, &certificate) {
-		t.Fatalf("translateIMAPError = %v, want an imapCertificateError", translated)
-	}
-	if certificate.MessageKey() == "" {
-		t.Fatal("certificate error has no message key")
-	}
-	if params := certificate.MessageParams(); params == nil {
-		t.Fatal("certificate error has no message params")
-	}
-	if !errors.Is(translated, cause) {
-		t.Fatalf("translateIMAPError = %v, want the cause kept in the chain", translated)
-	}
-}
-
-func TestUnknownErrorIsReturnedUnchanged(t *testing.T) {
+func TestAnErrorOutsideTheIMAPProtocolIsReturnedUnchanged(t *testing.T) {
 	other := errors.New("not an IMAP error")
-	if got := translateIMAPError(other); got != other {
-		t.Fatalf("translateIMAPError = %v, want the error unchanged", got)
+	if got := translateIMAPError(other); !errors.Is(got, other) {
+		t.Errorf("translateIMAPError = %v, want the error unchanged", got)
 	}
 	if got := translateIMAPError(nil); got != nil {
-		t.Fatalf("translateIMAPError(nil) = %v, want nil", got)
+		t.Errorf("translateIMAPError(nil) = %v, want nil", got)
 	}
 }

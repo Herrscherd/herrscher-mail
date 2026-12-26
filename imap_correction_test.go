@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -229,7 +230,7 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	syncIMAP(t, a)
 	fake.setModseq(10)
 	syncIMAP(t, a)
-	incremental := "UID FETCH " + fmt.Sprint(uid) + " (UID FLAGS) (CHANGEDSINCE"
+	incremental := "UID FETCH " + strconv.FormatUint(uint64(uid), 10) + " (UID FLAGS) (CHANGEDSINCE"
 	before := fake.sent(incremental)
 	fake.setModseq(2)
 	fake.setFlags(inbox, uid, `\Seen`)

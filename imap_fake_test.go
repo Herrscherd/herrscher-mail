@@ -668,5 +668,7 @@ func (imapSecrets) Replace(context.Context, string, contracts.ConnectorSecret) e
 }
 
 func closeQuietly(closer io.Closer) {
-	_ = closer.Close()
+	if err := closer.Close(); err != nil {
+		return
+	}
 }

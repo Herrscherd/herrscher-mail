@@ -2,20 +2,30 @@ package imap
 
 import "errors"
 
+type protocolError struct {
+	text string
+}
+
+func (e *protocolError) Error() string {
+	return e.text
+}
+
+// Errors of the protocol, to compare with errors.Is.
 var (
-	ErrMalformed   = errors.New("the IMAP server sent a reply that is not IMAP")
-	ErrOversized   = errors.New("the IMAP server sent more than a reply may hold")
-	ErrRefused     = errors.New("the IMAP server refused a command")
-	ErrLogin       = errors.New("the IMAP server refused the login")
-	ErrNoSTARTTLS  = errors.New("the IMAP server does not offer STARTTLS, so the login is not sent")
-	ErrPlaintext   = errors.New("the IMAP server sent data before the TLS handshake, which refuses the connection")
-	ErrNonASCII    = errors.New("the IMAP user and password must be ASCII to be sent")
-	ErrCredential  = errors.New("the IMAP user or password holds a line break or a NUL, which is never sent")
-	ErrPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
+	ErrMalformed  error = &protocolError{text: "the IMAP server sent a reply that is not IMAP"}
+	ErrOversized  error = &protocolError{text: "the IMAP server sent more than a reply may hold"}
+	ErrRefused    error = &protocolError{text: "the IMAP server refused a command"}
+	ErrLogin      error = &protocolError{text: "the IMAP server refused the login"}
+	ErrNoSTARTTLS error = &protocolError{text: "the IMAP server does not offer STARTTLS, so the login is not sent"}
+	ErrPlaintext  error = &protocolError{text: "the IMAP server sent data before the TLS handshake, which refuses the connection"}
+	ErrNonASCII   error = &protocolError{text: "the IMAP user and password must be ASCII to be sent"}
+	ErrCredential error = &protocolError{text: "the IMAP user or password holds a line break or a NUL, which is never sent"}
 )
 
-var protocolErrors = []error{ErrMalformed, ErrOversized, ErrRefused, ErrLogin, ErrNoSTARTTLS, ErrPlaintext, ErrNonASCII, ErrCredential}
+// ErrPinMismatch is the cause of a CertificateError when a pinned fingerprint does not match.
+var ErrPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
 
+// NetworkError reports a connection that could not be opened, or was lost.
 type NetworkError struct {
 	Cause error
 }
@@ -28,6 +38,7 @@ func (e *NetworkError) Unwrap() error {
 	return e.Cause
 }
 
+// CertificateError reports a refused server certificate with its SHA-256, so that it can be pinned.
 type CertificateError struct {
 	Seen  string
 	Cause error
@@ -42,19 +53,11 @@ func (e *CertificateError) Unwrap() error {
 }
 
 func networkError(err error) error {
+	var protocol *protocolError
 	var network *NetworkError
 	var certificate *CertificateError
-	if err == nil || errors.As(err, &network) || errors.As(err, &certificate) || isProtocolError(err) {
+	if err == nil || errors.As(err, &protocol) || errors.As(err, &network) || errors.As(err, &certificate) {
 		return err
 	}
 	return &NetworkError{Cause: err}
-}
-
-func isProtocolError(err error) bool {
-	for _, protocol := range protocolErrors {
-		if errors.Is(err, protocol) {
-			return true
-		}
-	}
-	return false
 }

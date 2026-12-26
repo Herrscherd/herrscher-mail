@@ -89,35 +89,37 @@ func (e *imapCertificateError) Unwrap() error {
 	return e.cause
 }
 
-var imapTranslations = []struct {
-	from error
-	to   error
-}{
-	{imap.ErrMalformed, ErrIMAPMalformed},
-	{imap.ErrOversized, ErrIMAPOversized},
-	{imap.ErrRefused, ErrIMAPRefused},
-	{imap.ErrLogin, ErrIMAPLogin},
-	{imap.ErrNoSTARTTLS, ErrIMAPNoSTARTTLS},
-	{imap.ErrPlaintext, ErrIMAPPlaintext},
-	{imap.ErrNonASCII, ErrIMAPNonASCII},
-	{imap.ErrCredential, ErrIMAPSetting},
-}
-
 func translateIMAPError(err error) error {
-	var certificate *imap.CertificateError
-	var network *imap.NetworkError
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case errors.As(err, &certificate):
+	}
+	if certificate, found := errors.AsType[*imap.CertificateError](err); found {
 		return &imapCertificateError{seen: certificate.Seen, cause: certificate.Cause}
-	case errors.As(err, &network):
+	}
+	if network, found := errors.AsType[*imap.NetworkError](err); found {
 		return fmt.Errorf("%w: %w", ErrIMAPNetwork, network.Cause)
 	}
-	for _, translation := range imapTranslations {
-		if errors.Is(err, translation.from) {
-			return translation.to
-		}
+	return imapSentinelError(err)
+}
+
+func imapSentinelError(err error) error {
+	switch {
+	case errors.Is(err, imap.ErrMalformed):
+		return ErrIMAPMalformed
+	case errors.Is(err, imap.ErrOversized):
+		return ErrIMAPOversized
+	case errors.Is(err, imap.ErrRefused):
+		return ErrIMAPRefused
+	case errors.Is(err, imap.ErrLogin):
+		return ErrIMAPLogin
+	case errors.Is(err, imap.ErrNoSTARTTLS):
+		return ErrIMAPNoSTARTTLS
+	case errors.Is(err, imap.ErrPlaintext):
+		return ErrIMAPPlaintext
+	case errors.Is(err, imap.ErrNonASCII):
+		return ErrIMAPNonASCII
+	case errors.Is(err, imap.ErrCredential):
+		return ErrIMAPSetting
 	}
 	return err
 }

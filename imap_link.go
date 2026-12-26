@@ -27,7 +27,7 @@ func (l *imapLink) login(user, password string) error {
 }
 
 func (l *imapLink) logout() {
-	_ = l.client.Logout()
+	l.client.Logout()
 }
 
 func (l *imapLink) list() ([]imap.Folder, error) {

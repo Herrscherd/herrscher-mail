@@ -39,11 +39,11 @@ func (c *Client) readValues(depth int) ([]value, error) {
 		if next == '\r' || next == ')' {
 			return values, c.closeList(next, depth)
 		}
-		value, err := c.readValue(next, depth)
+		item, err := c.readValue(next, depth)
 		if err != nil {
 			return nil, err
 		}
-		values = append(values, value)
+		values = append(values, item)
 		c.values++
 		if c.values > maxValues {
 			return nil, ErrOversized

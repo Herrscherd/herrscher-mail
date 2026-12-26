@@ -24,15 +24,18 @@ const (
 	commandTimeout   = 2 * time.Minute
 )
 
+// Timeouts bounds the opening of a connection and each command after it.
 type Timeouts struct {
 	Handshake time.Duration
 	Command   time.Duration
 }
 
+// DefaultTimeouts returns the timeouts of a normal mailbox.
 func DefaultTimeouts() Timeouts {
 	return Timeouts{Handshake: handshakeTimeout, Command: commandTimeout}
 }
 
+// Config says which server to reach and how to trust it; Pin replaces the check of the authorities.
 type Config struct {
 	Host        string
 	Port        string
@@ -41,6 +44,7 @@ type Config struct {
 	Timeouts    Timeouts
 }
 
+// Client is an encrypted connection to an IMAP server, for one goroutine at a time.
 type Client struct {
 	raw     net.Conn
 	conn    net.Conn
@@ -53,6 +57,7 @@ type Client struct {
 	setup   bool
 }
 
+// Dial opens an encrypted connection, and sends nothing private before the encryption.
 func Dial(ctx context.Context, config Config) (*Client, error) {
 	dialer := net.Dialer{Timeout: config.Timeouts.Handshake}
 	raw, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(config.Host, config.Port))
@@ -101,8 +106,8 @@ func (c *Client) requireSTARTTLS() error {
 		return err
 	}
 	for _, line := range reply.lines {
-		for _, value := range line[1:] {
-			if strings.EqualFold(value.text, "STARTTLS") {
+		for _, capability := range line[1:] {
+			if strings.EqualFold(capability.text, "STARTTLS") {
 				return c.startTLSCommand()
 			}
 		}
@@ -184,6 +189,7 @@ func isStatusOK(text string) bool {
 	return strings.EqualFold(text, "OK") || strings.EqualFold(text, "PREAUTH")
 }
 
+// Login opens the session, and refuses a user or password that could not be sent safely.
 func (c *Client) Login(user, password string) error {
 	if strings.ContainsAny(user+password, "\r\n\x00") {
 		return ErrCredential
@@ -198,6 +204,7 @@ func (c *Client) Login(user, password string) error {
 	return err
 }
 
+// ASCIIOnly reports whether text holds only ASCII bytes.
 func ASCIIOnly(text string) bool {
 	for index := range len(text) {
 		if text[index] >= utf8.RuneSelf {
@@ -207,28 +214,30 @@ func ASCIIOnly(text string) bool {
 	return true
 }
 
-func (c *Client) Logout() error {
-	_, err := c.run("LOGOUT")
-	return err
+// Logout says goodbye to the server, whose answer does not matter.
+func (c *Client) Logout() {
+	if _, err := c.run("LOGOUT"); err != nil {
+		return
+	}
 }
 
 func quoteIMAP(text string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
 
-type reply struct {
+type commandReply struct {
 	lines [][]value
 }
 
-func (c *Client) run(command string) (reply, error) {
+func (c *Client) run(command string) (commandReply, error) {
 	c.tag++
 	tag := fmt.Sprintf("T%d", c.tag)
 	c.values, c.left = 0, commandBytes
 	if err := c.armDeadline(); err != nil {
-		return reply{}, networkError(err)
+		return commandReply{}, networkError(err)
 	}
 	if _, err := io.WriteString(c.conn, tag+" "+command+"\r\n"); err != nil {
-		return reply{}, networkError(err)
+		return commandReply{}, networkError(err)
 	}
 	return c.readReply(tag)
 }
@@ -240,8 +249,8 @@ func (c *Client) armDeadline() error {
 	return c.conn.SetDeadline(time.Now().Add(c.command))
 }
 
-func (c *Client) readReply(tag string) (reply, error) {
-	var result reply
+func (c *Client) readReply(tag string) (commandReply, error) {
+	var result commandReply
 	for {
 		line, err := c.readLine()
 		if err != nil {
@@ -260,7 +269,7 @@ func isTagged(line []value, tag string) bool {
 	return len(line) > 0 && line[0].text == tag && !line[0].isList
 }
 
-func (r *reply) add(line []value) error {
+func (r *commandReply) add(line []value) error {
 	if len(line) == 0 || line[0].text != "*" {
 		return nil
 	}
@@ -278,6 +287,7 @@ func statusError(line []value) error {
 	return nil
 }
 
+// Close drops the connection.
 func (c *Client) Close() {
 	c.stop()
 	closeQuietly(c.raw)

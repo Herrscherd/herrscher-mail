@@ -1,3 +1,4 @@
+// Package imap speaks the read side of IMAP over TLS, within bounds that a hostile server cannot exceed.
 package imap
 
 import (
@@ -7,38 +8,46 @@ import (
 	"strings"
 )
 
+// HeaderKeep is the number of bytes of a message header that FetchHeaders asks for.
+const HeaderKeep = 64 << 10
+
 const (
-	HeaderKeep   = 64 << 10
 	bodyKeep     = 2 << 20
 	addressKeep  = 64 << 10
 	addressBlock = "FROM SENDER REPLY-TO TO CC BCC"
 	attrNoselect = `\noselect`
 )
 
+// Folder is a folder of the server under its raw name, with its attributes in lower case.
 type Folder struct {
 	Name  string
 	Attrs []string
 }
 
+// DecodedName returns the name of the folder decoded from modified UTF-7, or the raw name when it is not valid.
 func (f Folder) DecodedName() string {
 	return decodeMailboxName(f.Name)
 }
 
+// Selection is the state of an opened folder; Modseq is zero when the server does not report one.
 type Selection struct {
 	Validity uint32
 	Modseq   uint64
 }
 
+// Section is a part of a message, marked when it was cut at the bound of the client.
 type Section struct {
 	Text      string
 	Truncated bool
 }
 
+// Fetch is the answer of the server about one message.
 type Fetch struct {
 	seq    uint32
 	fields map[string]value
 }
 
+// List returns the folders that can be opened.
 func (c *Client) List() ([]Folder, error) {
 	reply, err := c.run(`LIST "" "*"`)
 	if err != nil {
@@ -60,6 +69,7 @@ func (c *Client) List() ([]Folder, error) {
 	return folders, nil
 }
 
+// Examine opens a folder read-only.
 func (c *Client) Examine(name string) (Selection, error) {
 	reply, err := c.run("EXAMINE " + quoteIMAP(name))
 	if err != nil {
@@ -84,6 +94,7 @@ func (c *Client) Examine(name string) (Selection, error) {
 	return selection, nil
 }
 
+// SearchAll returns the UID of every message of the opened folder.
 func (c *Client) SearchAll() ([]uint32, error) {
 	reply, err := c.run("UID SEARCH ALL")
 	if err != nil {
@@ -105,14 +116,17 @@ func (c *Client) SearchAll() ([]uint32, error) {
 	return uids, nil
 }
 
+// FetchHeaders returns the flags, date, size and header of messages, without marking them as read.
 func (c *Client) FetchHeaders(uids []uint32) ([]Fetch, error) {
 	return c.fetches(fmt.Sprintf("UID FETCH %s (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER]<0.%d>)", uidSet(uids), HeaderKeep))
 }
 
+// FetchAddresses returns only the address headers of a message, and false when the message is gone.
 func (c *Client) FetchAddresses(uid uint32) (Section, bool, error) {
 	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[HEADER.FIELDS (%s)]<0.%d>", addressBlock, addressKeep), "BODY[HEADER.FIELDS]")
 }
 
+// FetchBody returns a message without marking it as read, and false when the message is gone.
 func (c *Client) FetchBody(uid uint32) (Section, bool, error) {
 	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[]<0.%d>", bodyKeep), "BODY[]")
 }
@@ -133,6 +147,7 @@ func (c *Client) fetchSection(uid uint32, section, key string) (Section, bool, e
 	return Section{}, false, nil
 }
 
+// FetchFlags returns the flags of messages, only those changed after since when it is not zero.
 func (c *Client) FetchFlags(uids []uint32, since uint64) ([]Fetch, error) {
 	command := fmt.Sprintf("UID FETCH %s (UID FLAGS)", uidSet(uids))
 	if since != 0 {
@@ -214,6 +229,7 @@ func trimPartial(key string) string {
 	return base
 }
 
+// UID returns the UID of the message, and false when the server did not send one.
 func (f Fetch) UID() (uint32, bool) {
 	raw, found := f.fields["UID"]
 	if !found {
@@ -223,6 +239,7 @@ func (f Fetch) UID() (uint32, bool) {
 	return uid, err == nil
 }
 
+// Flags returns the flags of the message in lower case.
 func (f Fetch) Flags() []string {
 	raw, found := f.fields["FLAGS"]
 	if !found {
@@ -235,10 +252,12 @@ func (f Fetch) Flags() []string {
 	return flags
 }
 
+// InternalDate returns the date of arrival as the server wrote it.
 func (f Fetch) InternalDate() string {
 	return f.fields["INTERNALDATE"].text
 }
 
+// Size returns the size that the server announces, zero when it is missing or not a number.
 func (f Fetch) Size() int64 {
 	size, err := strconv.ParseInt(f.fields["RFC822.SIZE"].text, 10, 64)
 	if err != nil {
@@ -247,6 +266,7 @@ func (f Fetch) Size() int64 {
 	return size
 }
 
+// Header returns the header of the message, and false when the server did not send it.
 func (f Fetch) Header() (Section, bool) {
 	raw, found := f.fields["BODY[HEADER]"]
 	return Section{Text: raw.text, Truncated: raw.truncated}, found
