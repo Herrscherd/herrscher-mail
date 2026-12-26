@@ -1,0 +1,155 @@
+family mail
+kind imap help=mail.kind.imap sign_in=keys linked=false host_setting= default_host= interactive=false pages_install= pages_revoke=
+  oauth auth_url= token_url= client_id_setting= client_id_set=false public_secret_set=false revocation_url= scopes=[]
+  renewal auth_url= token_url= client_id_setting= client_id_set=false public_secret_set=false revocation_url= scopes=[]
+  setting host help=mail.setting.imap_host required=true secret=false sign_in_only=false
+  setting port help=mail.setting.imap_port required=false secret=false sign_in_only=false
+  setting security help=mail.setting.imap_security required=false secret=false sign_in_only=false
+  setting user help=mail.setting.imap_user required=true secret=false sign_in_only=false
+  setting address help=mail.setting.imap_address required=false secret=false sign_in_only=false
+  setting aliases help=mail.setting.imap_aliases required=false secret=false sign_in_only=false
+  setting fingerprint help=mail.setting.imap_fingerprint required=false secret=false sign_in_only=false
+  setting exclude help=mail.setting.exclude required=false secret=false sign_in_only=false
+  setting followup help=mail.setting.followup required=false secret=false sign_in_only=false
+  setting password help=mail.setting.imap_password required=true secret=true sign_in_only=false
+kind gmail help=mail.kind.gmail sign_in=oauth linked=false host_setting= default_host= interactive=false pages_install= pages_revoke=
+  oauth auth_url=https://accounts.google.com/o/oauth2/v2/auth token_url=https://oauth2.googleapis.com/token client_id_setting=client_id client_id_set=false public_secret_set=false revocation_url= scopes=["https://www.googleapis.com/auth/gmail.modify"]
+  renewal auth_url= token_url= client_id_setting= client_id_set=false public_secret_set=false revocation_url= scopes=[]
+  setting client_id help=mail.setting.client_id required=true secret=false sign_in_only=false
+  setting exclude help=mail.setting.exclude required=false secret=false sign_in_only=false
+  setting followup help=mail.setting.followup required=false secret=false sign_in_only=false
+operation ls help=mail.op.ls resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.list_folder role=value required=false operator_only=false
+  param label help=mail.param.label role=value required=false operator_only=false
+  param group help=mail.param.group role=value required=false operator_only=false
+operation search help=mail.op.search resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param query help=mail.param.query role=value required=false operator_only=false
+  param from help=mail.param.search_from role=value required=false operator_only=false
+  param to help=mail.param.search_to role=value required=false operator_only=false
+  param unread help=mail.param.unread role=value required=false operator_only=false
+  param attachment help=mail.param.attachment role=value required=false operator_only=false
+  param since help=mail.param.since role=value required=false operator_only=false
+  param until help=mail.param.search_until role=value required=false operator_only=false
+  param folder help=mail.param.search_folder role=value required=false operator_only=false
+  param limit help=mail.param.limit role=value required=false operator_only=false
+operation rules help=mail.op.rules resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation rule-set help=mail.op.rule_set resource=boîte effect=admin proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param name help=mail.param.rule_name role=value required=true operator_only=false
+  param actions help=mail.param.rule_actions role=value required=true operator_only=false
+  param query help=mail.param.query role=value required=false operator_only=false
+  param from help=mail.param.search_from role=value required=false operator_only=false
+  param to help=mail.param.search_to role=value required=false operator_only=false
+  param unread help=mail.param.unread role=value required=false operator_only=false
+  param attachment help=mail.param.attachment role=value required=false operator_only=false
+  param since help=mail.param.since role=value required=false operator_only=false
+  param until help=mail.param.search_until role=value required=false operator_only=false
+operation rule-remove help=mail.op.rule_remove resource=boîte effect=admin proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param name help=mail.param.rule_name role=value required=true operator_only=false
+operation rule-test help=mail.op.rule_test resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param name help=mail.param.rule_name role=value required=true operator_only=false
+operation read help=mail.op.read resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+operation labels help=mail.op.labels resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation aliases help=mail.op.aliases resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation folders help=mail.op.folders resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation mark help=mail.op.mark resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param ids help=mail.param.ids role=value required=true operator_only=false
+  param to help=mail.param.to role=value required=true operator_only=false
+operation label help=mail.op.label resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param ids help=mail.param.ids role=value required=true operator_only=false
+  param label help=mail.param.label role=value required=true operator_only=false
+  param action help=mail.param.action role=value required=true operator_only=false
+operation move help=mail.op.move resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param ids help=mail.param.ids role=value required=true operator_only=false
+  param to help=mail.param.to role=value required=true operator_only=false
+operation snooze help=mail.op.snooze resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param ids help=mail.param.ids role=value required=true operator_only=false
+  param until help=mail.param.until role=value required=true operator_only=false
+operation draft help=mail.op.draft resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=false operator_only=false
+  param reply help=mail.param.reply role=value required=false operator_only=false
+  param all help=mail.param.all role=value required=false operator_only=false
+  param from help=mail.param.from role=value required=false operator_only=false
+  param to help=mail.param.recipients role=value required=false operator_only=false
+  param cc help=mail.param.cc role=value required=false operator_only=false
+  param bcc help=mail.param.bcc role=value required=false operator_only=false
+  param subject help=mail.param.subject role=value required=false operator_only=false
+  param body help=mail.param.body role=value required=false operator_only=false
+operation drafts help=mail.op.drafts resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=8388608
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation draft-read help=mail.op.draft_read resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+operation attach help=mail.op.attach resource=boîte effect=write proposable=false stream=false max_bytes=26214400 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param name help=mail.param.attachment_name role=value required=true operator_only=false
+  param file help=mail.param.file role=local_source required=true operator_only=false
+operation detach help=mail.op.detach resource=boîte effect=write proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param name help=mail.param.attachment_name role=value required=true operator_only=false
+operation discard help=mail.op.discard resource=boîte effect=write proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+operation check help=mail.op.check resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+operation send help=mail.op.send resource=boîte effect=send proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param accept help=mail.param.accept role=value required=false operator_only=true
+operation schedule help=mail.op.schedule resource=boîte effect=send proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param until help=mail.param.schedule_until role=value required=true operator_only=false
+  param accept help=mail.param.accept role=value required=false operator_only=true
+operation cancel help=mail.op.cancel resource=boîte effect=send proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+operation resolve help=mail.op.resolve resource=boîte effect=admin proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param as help=mail.param.as role=value required=true operator_only=false
+operation outbox help=mail.op.outbox resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation followup help=mail.op.followup resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+  param delay help=mail.param.delay role=value required=true operator_only=false
+operation followups help=mail.op.followups resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+hook holds present=true
+hook forget present=true
+hook tool present=false
+hook sync present=true every=5s
+hook notify present=true every=5s
+hook acknowledge present=true
+hook peer present=true
+hook declare_peers peers=0

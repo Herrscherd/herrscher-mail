@@ -430,3 +430,46 @@ func (e alertsPendingError) MessageKey() string {
 func (e alertsPendingError) MessageParams() map[string]any {
 	return map[string]any{"codes": strings.Join(e.codes, ", ")}
 }
+
+func sendOperations(probe forgeProbe) []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSend, Help: "mail.op.send", Resource: resourceMailbox, Effect: contracts.EffectSend,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				acceptParam(),
+			},
+			MaxDataBytes: messageDataBytes,
+		}, send(probe)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSchedule, Help: "mail.op.schedule", Resource: resourceMailbox, Effect: contracts.EffectSend,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramUntil, Help: "mail.param.schedule_until", Role: contracts.ParamValue, Required: true},
+				acceptParam(),
+			},
+			MaxDataBytes: messageDataBytes,
+		}, schedule(probe)),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationCancel, Help: "mail.op.cancel", Resource: resourceMailbox, Effect: contracts.EffectSend,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: messageDataBytes,
+		}, cancel),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationResolve, Help: "mail.op.resolve", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params: []contracts.OperationParam{
+				mailboxParam(),
+				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramAs, Help: "mail.param.as", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: messageDataBytes,
+		}, resolve),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, outbox).WithText(outboxText),
+	}
+}

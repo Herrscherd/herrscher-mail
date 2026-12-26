@@ -171,3 +171,10 @@ func followupsOperation() contracts.Operation[*account] {
 		MaxDataBytes: listDataBytes,
 	}, followups).WithText(followupsText)
 }
+
+func followupOperations() []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		followupOperation(),
+		followupsOperation(),
+	}
+}
