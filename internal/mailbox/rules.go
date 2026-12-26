@@ -79,11 +79,6 @@ type Batch struct {
 	Verdicts []Verdict
 }
 
-// NewRule builds a rule created at the given instant.
-func NewRule(name string, created time.Time, conditions map[string]string, actions []string) Rule {
-	return Rule{Name: name, Created: created, Conditions: conditions, Actions: actions}
-}
-
 // ParseRuleName checks the name of a rule.
 func ParseRuleName(raw string) (string, error) {
 	if !ruleNamePattern.MatchString(raw) {

@@ -120,7 +120,7 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 			return contracts.OperationOutput{}, ruleRefusal(refusal)
 		}
 	}
-	rule := mailbox.NewRule(name, time.Now().UTC(), conditions, actions)
+	rule := mailbox.Rule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
 	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
