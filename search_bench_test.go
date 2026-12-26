@@ -96,12 +96,11 @@ func BenchmarkSearchOverFiveThousandMessages(b *testing.B) {
 }
 
 func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
-	body := strings.Repeat("a", 64<<10)
 	query, err := mailbox.NewQuery(strings.Repeat("a", 255)+"b", "", "")
 	if err != nil {
 		b.Fatal(err)
 	}
-	message := mailbox.Message{Body: body}
+	message := mailbox.Message{Body: strings.Repeat("a", 2<<20)}.Bounded()
 	for range b.N {
 		query.Excerpt(message)
 	}
