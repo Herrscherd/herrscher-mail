@@ -149,7 +149,7 @@ func (l *library) layout() (placement, error) {
 			users = append(users, item.Name)
 		}
 	}
-	dates, snoozesErr := l.snoozeDates()
+	dates, snoozesErr := l.Snoozes()
 	return placement{names: names, users: users, snoozed: dates, unreadable: snoozesErr}, nil
 }
 

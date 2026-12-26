@@ -180,7 +180,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 }
 
 func (a *account) evict(lib *library) error {
-	dates, err := lib.snoozeDates()
+	dates, err := lib.Snoozes()
 	if errors.Is(err, ErrSnoozesUnreadable) {
 		return nil
 	}

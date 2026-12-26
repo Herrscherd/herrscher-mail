@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -63,7 +64,7 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 
 func snoozedAt(t *testing.T, lib *library) bool {
 	t.Helper()
-	dates, err := lib.snoozeDates()
+	dates, err := lib.Snoozes()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func snoozedLibrary(t *testing.T, labels ...string) *library {
 	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: labels}); err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.SaveReports(map[string]time.Time{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+	if err := lib.SaveSnoozes(mailbox.Snoozes{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
 		t.Fatal(err)
 	}
 	return lib
@@ -134,7 +135,7 @@ func TestEvictionRaisesTheHorizonBeforeDroppingAnyMessage(t *testing.T) {
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index, id := range []string{"1", "2", "3"} {
-		if err := lib.Put(mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
+		if err = lib.Put(mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -154,18 +155,18 @@ func TestEvictionRaisesTheHorizonBeforeDroppingAnyMessage(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableReportsFileIsNeverReplacedByAnEmptyOne(t *testing.T) {
+func TestAnUnreadableSnoozesFileIsNeverReplacedByAnEmptyOne(t *testing.T) {
 	root := t.TempDir()
 	lib, err := openLibrary(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, disk.ReportsFile)
+	path := filepath.Join(root, disk.SnoozesFile)
 	corrupt := []byte("{not json")
-	if err := os.WriteFile(path, corrupt, 0o600); err != nil {
+	if err = os.WriteFile(path, corrupt, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err = lib.withSnoozes(func(dates map[string]time.Time) { dates["1"] = time.Now() })
+	err = lib.withSnoozes(func(dates mailbox.Snoozes) { dates["1"] = time.Now() })
 	if !errors.Is(err, ErrSnoozesUnreadable) {
 		t.Fatalf("withSnoozes on a corrupt file = %v, want ErrSnoozesUnreadable", err)
 	}
@@ -173,7 +174,7 @@ func TestAnUnreadableReportsFileIsNeverReplacedByAnEmptyOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(after) != string(corrupt) {
-		t.Fatalf("the unreadable reports file was rewritten as %q", after)
+	if !bytes.Equal(after, corrupt) {
+		t.Fatalf("the unreadable snoozes file was rewritten as %q", after)
 	}
 }

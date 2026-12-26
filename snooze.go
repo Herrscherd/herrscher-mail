@@ -8,32 +8,32 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func (l *library) snoozeDates() (mailbox.Reports, error) {
-	reports, err := l.Reports()
+func (l *library) Snoozes() (mailbox.Snoozes, error) {
+	snoozes, err := l.Store.Snoozes()
 	if err != nil {
 		return nil, errors.Join(ErrSnoozesUnreadable, err)
 	}
-	return reports, nil
+	return snoozes, nil
 }
 
-func (l *library) withSnoozes(apply func(dates map[string]time.Time)) error {
-	dates, err := l.snoozeDates()
+func (l *library) withSnoozes(apply func(dates mailbox.Snoozes)) error {
+	dates, err := l.Snoozes()
 	if err != nil {
 		return err
 	}
 	apply(dates)
-	return l.SaveReports(dates)
+	return l.SaveSnoozes(dates)
 }
 
 func (l *library) forgetSnoozes(identifiers ...string) error {
-	dates, err := l.snoozeDates()
+	dates, err := l.Snoozes()
 	if err != nil {
 		return err
 	}
 	if !dates.Forget(identifiers...) {
 		return nil
 	}
-	return l.SaveReports(dates)
+	return l.SaveSnoozes(dates)
 }
 
 func (l *library) forgetWaiting(identifiers ...string) error {
@@ -44,30 +44,30 @@ func (l *library) forgetWaiting(identifiers ...string) error {
 	return err
 }
 
-func (l *library) dueSnoozes(now time.Time) ([]mailbox.Report, error) {
-	dates, err := l.snoozeDates()
+func (l *library) dueSnoozes(now time.Time) ([]mailbox.Snooze, error) {
+	dates, err := l.Snoozes()
 	if err != nil {
 		return nil, err
 	}
 	return dates.Due(now), nil
 }
 
-func (l *library) releaseDecisionFor(identifier string, now time.Time) (mailbox.ReportAction, error) {
-	dates, err := l.snoozeDates()
+func (l *library) releaseDecisionFor(identifier string, now time.Time) (mailbox.SnoozeAction, error) {
+	dates, err := l.Snoozes()
 	if err != nil {
-		return mailbox.ReportWait, err
+		return mailbox.SnoozeWait, err
 	}
 	if !dates.IsDue(identifier, now) {
-		return mailbox.ReportWait, nil
+		return mailbox.SnoozeWait, nil
 	}
 	message, err := l.Get(identifier)
 	switch {
 	case errors.Is(err, ErrNoMessage):
-		return mailbox.ReportRelease, nil
+		return mailbox.SnoozeRelease, nil
 	case isUnreadableStored(err):
-		return mailbox.ReportWait, nil
+		return mailbox.SnoozeWait, nil
 	case err != nil:
-		return mailbox.ReportWait, err
+		return mailbox.SnoozeWait, err
 	}
 	return mailbox.DueAction(message, gmailTrash, gmailSpam), nil
 }

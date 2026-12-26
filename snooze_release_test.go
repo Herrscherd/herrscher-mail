@@ -14,7 +14,9 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func setDate(t *testing.T, config contracts.ConnectorConfig, id string, until time.Time) {
@@ -23,7 +25,7 @@ func setDate(t *testing.T, config contracts.ConnectorConfig, id string, until ti
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.withSnoozes(func(dates map[string]time.Time) { dates[id] = until }); err != nil {
+	if err := lib.withSnoozes(func(dates mailbox.Snoozes) { dates[id] = until }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -34,7 +36,7 @@ func dateOf(t *testing.T, config contracts.ConnectorConfig, id string) (time.Tim
 	if err != nil {
 		t.Fatal(err)
 	}
-	dates, err := lib.snoozeDates()
+	dates, err := lib.Snoozes()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +118,7 @@ func TestAnExcludedMessageKeepsItsReminderUntilItsDate(t *testing.T) {
 
 func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 	_, instance, _, config := writeMailbox(t)
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.ReportsFile), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.SnoozesFile), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	reads := map[string]map[string]string{

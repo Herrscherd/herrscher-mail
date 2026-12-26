@@ -207,7 +207,7 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 		return err
 	}
 	if edit.TouchesSnoozes() {
-		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
+		if _, snoozeErr := lib.Snoozes(); snoozeErr != nil {
 			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
 		}
 	}
@@ -234,7 +234,7 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 	guard := a.guards.of(a.root)
 	prior := make(map[string]time.Time)
 	err := guard.mutate(ids, func() error {
-		return lib.withSnoozes(func(dates map[string]time.Time) {
+		return lib.withSnoozes(func(dates mailbox.Snoozes) {
 			for _, identifier := range ids {
 				if previous, waiting := dates[identifier]; waiting {
 					prior[identifier] = previous
@@ -252,7 +252,7 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 			if !definitelyNotApplied(remoteErr) {
 				return settleDates(lib, ids, edit)
 			}
-			return lib.withSnoozes(func(dates map[string]time.Time) {
+			return lib.withSnoozes(func(dates mailbox.Snoozes) {
 				restorePrior(dates, ids, prior)
 			})
 		}))
@@ -303,7 +303,7 @@ func applyLabels(lib *library, ids []string, edit mailbox.Change) ([]string, err
 func settleDates(lib *library, ids []string, edit mailbox.Change) error {
 	switch {
 	case !edit.Until.IsZero():
-		return lib.withSnoozes(func(dates map[string]time.Time) {
+		return lib.withSnoozes(func(dates mailbox.Snoozes) {
 			for _, identifier := range ids {
 				dates[identifier] = edit.Until
 			}
