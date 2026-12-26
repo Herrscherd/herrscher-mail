@@ -196,7 +196,7 @@ func TestSearchDateIntervalIsHalfOpen(t *testing.T) {
 
 func TestSearchRefusesEachInvalidParameterByName(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	long := strings.Repeat("a", maxQueryBytes+1)
+	long := strings.Repeat("a", mailbox.MaxQueryBytes+1)
 	refusals := []struct {
 		values map[string]string
 		name   string
@@ -353,7 +353,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
 	box := account{root: root}
-	request := searchRequest{folds: mailbox.NewFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
+	request := searchRequest{query: queryOf(t, "budget"), folder: folderAll, limit: 3}
 	matched, err := box.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("a search filled by its first window read further: %v", err)
@@ -361,7 +361,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	if len(matched) != request.limit+1 || matched[0].ID != "m0000" || matched[3].ID != "m0003" {
 		t.Fatalf("matched %d messages, want the four newest", len(matched))
 	}
-	request.terms = []string{"absent"}
+	request.query = queryOf(t, "absent")
 	if _, err = box.search(context.Background(), lib, request, placement{}); err == nil {
 		t.Fatal("a search reading every message met no unreadable file, the test proves nothing")
 	}
@@ -373,6 +373,15 @@ func makeMessageUnreadable(t *testing.T, root, identifier string) {
 	if err := errors.Join(os.Remove(path), os.Mkdir(path, storeDirMode)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func queryOf(t *testing.T, words string) mailbox.Query {
+	t.Helper()
+	query, err := mailbox.NewQuery(words, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return query
 }
 
 func storeMessages(t *testing.T, messages ...mailbox.Message) *library {
@@ -396,7 +405,7 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 		mailbox.Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
 	)
 	makeMessageUnreadable(t, lib.root, "secret")
-	request := searchRequest{folds: mailbox.NewFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
+	request := searchRequest{query: queryOf(t, "budget"), folder: folderAll, limit: 10}
 	excluding := account{root: lib.root, exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
@@ -422,8 +431,7 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
 	}
 	lib := storeMessages(t, messages...)
-	folds := mailbox.NewFoldTable()
-	request := searchRequest{folds: folds, folder: folderAll, terms: []string{folds.Text("ОТЧЕТ")}, limit: ListMessages}
+	request := searchRequest{query: queryOf(t, "ОТЧЕТ"), folder: folderAll, limit: ListMessages}
 	matched, err := (&account{root: lib.root, files: osFiles()}).search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatal(err)

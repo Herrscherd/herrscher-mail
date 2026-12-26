@@ -95,18 +95,14 @@ func BenchmarkSearchOverFiveThousandMessages(b *testing.B) {
 	b.Run("search reading every message", func(b *testing.B) { benchmarkSearch(b, instance, config, "budget introuvable") })
 }
 
-func BenchmarkFoldOfANonLatinBody(b *testing.B) {
-	body := strings.Repeat("Счёт за март готов ", 5000)
-	for range b.N {
-		mailbox.NewFoldTable().Text(body)
-	}
-}
-
 func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
 	body := strings.Repeat("a", mailbox.MaxStoredBytes)
-	terms := []string{strings.Repeat("a", maxQueryBytes-1) + "b"}
-	folds := mailbox.NewFoldTable()
+	query, err := mailbox.NewQuery(strings.Repeat("a", mailbox.MaxQueryBytes-1)+"b", "", "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	message := mailbox.Message{Body: body}
 	for range b.N {
-		folds.Excerpt(body, terms)
+		query.Excerpt(message)
 	}
 }
