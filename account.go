@@ -31,6 +31,7 @@ type account struct {
 	clock       func() time.Time
 	followDelay time.Duration
 	provider    provider
+	courier     courier
 }
 
 func (a *account) draftStore() *library {
@@ -71,14 +72,19 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		clock:       clock,
 		followDelay: followDelay,
 		provider:    chosen,
+		courier:     gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets},
 	}, nil
 }
 
 func (a *account) accessToken(ctx context.Context) (string, error) {
-	if a.secrets == nil {
+	return accessTokenFrom(ctx, a.secrets)
+}
+
+func accessTokenFrom(ctx context.Context, secrets contracts.ConnectorSecrets) (string, error) {
+	if secrets == nil {
 		return "", ErrSignInExpired
 	}
-	secret, err := a.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
 	if err != nil {
 		return "", err
 	}

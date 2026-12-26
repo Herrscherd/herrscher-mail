@@ -7,7 +7,6 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
-	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -57,7 +56,7 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if err != nil || !due {
 		return err
 	}
-	token, err := o.identity.accessToken(ctx)
+	link, err := o.courier.dial(ctx)
 	if err != nil {
 		return errors.Join(err, o.guard.mutate([]string{identifier}, func() error {
 			o.guard.deferRetryLocked(identifier, time.Now())
@@ -72,17 +71,16 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if err != nil {
 		return o.settle(record, err)
 	}
-	client := newRemote(o.identity.api, o.identity.http, token, o.identity.backoff)
-	sendErr := o.departureSender(ctx, client, record)
+	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
 		sendErr = o.guard.writeRemote(ctx, func() error {
-			return client.SendMessage(ctx, record.Draft.ThreadID, raw)
+			return link.send(ctx, record.Draft.ThreadID, raw)
 		})
 	}
 	return o.settle(record, sendErr)
 }
 
-func (o *outbox) departureSender(ctx context.Context, client remote, record mailbox.Outgoing) error {
+func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
 	own, err := o.identity.sentFromOwn(record.Draft)
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
@@ -90,7 +88,7 @@ func (o *outbox) departureSender(ctx context.Context, client remote, record mail
 	if own {
 		return nil
 	}
-	if err = refreshAliasesWith(ctx, client, o.store); err != nil {
+	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	verified, err := o.identity.senderVerified(record.Draft.From)
@@ -98,7 +96,7 @@ func (o *outbox) departureSender(ctx context.Context, client remote, record mail
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	if !verified {
-		return errors.Join(gmail.ErrSendRefused, ErrSenderUnverified)
+		return errors.Join(errSendRefused, ErrSenderUnverified)
 	}
 	return nil
 }
@@ -170,7 +168,7 @@ func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return o.returnRecord(record, &notice)
-		case errors.Is(sendErr, gmail.ErrSendRefused):
+		case errors.Is(sendErr, errSendRefused):
 			notice := refusedNotice(record)
 			return o.returnRecord(record, &notice)
 		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
@@ -292,11 +290,11 @@ func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
 func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
 	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
 	if err != nil {
-		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
 	if err != nil {
-		return nil, errors.Join(gmail.ErrSendRefused, errBuildMessage, err)
+		return nil, errors.Join(errSendRefused, errBuildMessage, err)
 	}
 	return message.Data, nil
 }

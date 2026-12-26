@@ -56,15 +56,15 @@ func (a Alias) header() string {
 }
 
 func (s *gmailSync) refreshAliases(ctx context.Context) error {
-	return refreshAliasesWith(ctx, s.client, s.library)
+	return refreshAliasesWith(ctx, gmailTransport{client: s.client}, s.library)
 }
 
-func refreshAliasesWith(ctx context.Context, client remote, lib *library) error {
-	entries, err := client.SendAs(ctx)
+func refreshAliasesWith(ctx context.Context, sender transport, lib *library) error {
+	aliases, err := sender.sendAs(ctx)
 	if err != nil {
 		return err
 	}
-	return lib.WriteJSON(aliasesFile, aliasesOf(entries))
+	return lib.WriteJSON(aliasesFile, aliases)
 }
 
 func (a *account) knownAliases() ([]Alias, error) {

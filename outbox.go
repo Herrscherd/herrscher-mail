@@ -8,7 +8,6 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
-	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -22,10 +21,11 @@ type outbox struct {
 	store      *library
 	guard      *mailboxGuard
 	exclusions mailbox.Exclusions
+	courier    courier
 }
 
 func (a *account) outbox() *outbox {
-	return &outbox{identity: a, store: a.draftStore(), guard: a.guards.of(a.root), exclusions: a.exclusions}
+	return &outbox{identity: a, store: a.draftStore(), guard: a.guards.of(a.root), exclusions: a.exclusions, courier: a.courier}
 }
 
 func (l *library) Outgoing(identifier string) (mailbox.Outgoing, error) {
@@ -115,7 +115,7 @@ func (o *outbox) queueLocked(identifier string, draft mailbox.Draft, messageID s
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
-	if err := remoteError(gmail.CheckSize(len(outgoing))); err != nil {
+	if err := o.courier.accepts(len(outgoing)); err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
 	if err := o.store.SaveOutgoing(record); err != nil {
