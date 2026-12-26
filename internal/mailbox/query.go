@@ -48,21 +48,21 @@ type Query struct {
 }
 
 // NewQuery checks the words, then the sender and recipient filters, in that order.
-func NewQuery(words, from, to string) (Query, error) {
+func NewQuery(words, sender, recipient string) (Query, error) {
 	folds := newFoldTable()
 	terms, err := queryTerms(folds, words)
 	if err != nil {
 		return Query{}, err
 	}
-	sender, err := addressFilter(folds, from, CriterionFrom)
+	from, err := addressFilter(folds, sender, CriterionFrom)
 	if err != nil {
 		return Query{}, err
 	}
-	recipient, err := addressFilter(folds, to, CriterionTo)
+	to, err := addressFilter(folds, recipient, CriterionTo)
 	if err != nil {
 		return Query{}, err
 	}
-	return Query{folds: folds, terms: terms, from: sender, to: recipient}, nil
+	return Query{folds: folds, terms: terms, from: from, to: to}, nil
 }
 
 // WithFlags returns the query narrowed by its read and attachment flags.
