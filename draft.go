@@ -64,8 +64,8 @@ func draftRefusal(err error) error {
 
 func (l *library) StageAttachment(identifier string, source io.Reader) (disk.StagedAttachment, error) {
 	staged, err := l.Store.StageAttachment(identifier, source)
-	if errors.Is(err, disk.ErrAttachmentTooLarge) {
-		return disk.StagedAttachment{}, contracts.ErrConnectorTooLarge
+	if oversized, found := errors.AsType[*disk.AttachmentTooLargeError](err); found {
+		return disk.StagedAttachment{}, errors.Join(contracts.ErrConnectorTooLarge, oversized.Cleanup)
 	}
 	return staged, err
 }

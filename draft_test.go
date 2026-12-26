@@ -765,6 +765,28 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	}
 }
 
+type folderRemover struct {
+	folder string
+}
+
+func (r folderRemover) Read(buffer []byte) (int, error) {
+	return len(buffer), os.RemoveAll(r.folder)
+}
+
+func TestAnOversizedCopyThatCannotBeRemovedReportsBothErrors(t *testing.T) {
+	_, _, config, _ := seededMailbox(t)
+	lib, err := openLibrary(instanceRoot(config))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const identifier = "0123abcd"
+	folder := filepath.Join(instanceRoot(config), draftFilesDir(identifier))
+	_, stageErr := lib.StageAttachment(identifier, folderRemover{folder: folder})
+	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) || !errors.Is(stageErr, os.ErrNotExist) {
+		t.Fatalf("StageAttachment = %v, want ErrConnectorTooLarge joined with the failed removal", stageErr)
+	}
+}
+
 func TestAnInterruptedAttachmentCopyLeavesNoCopy(t *testing.T) {
 	_, _, config, _ := seededMailbox(t)
 	lib, err := openLibrary(instanceRoot(config))

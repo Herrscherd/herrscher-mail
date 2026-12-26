@@ -19,8 +19,18 @@ const (
 	staleCopyAge     = time.Hour
 )
 
-// ErrAttachmentTooLarge reports an attachment stream longer than a draft attachment may be.
-var ErrAttachmentTooLarge = errors.New("the attachment is larger than a draft attachment may be")
+// AttachmentTooLargeError reports an attachment stream longer than a draft attachment may be, and what kept its copy from being removed.
+type AttachmentTooLargeError struct {
+	Cleanup error
+}
+
+func (e *AttachmentTooLargeError) Error() string {
+	return "the attachment is larger than a draft attachment may be"
+}
+
+func (e *AttachmentTooLargeError) Unwrap() error {
+	return e.Cleanup
+}
 
 // StagedAttachment is an attachment copied beside its draft, not yet placed under its final name.
 type StagedAttachment struct {
@@ -55,7 +65,7 @@ func (s *Store) DraftIDs() ([]string, error) {
 	return ids, nil
 }
 
-// Draft reads a draft: an absent one, or an invalid identifier, is mailbox.ErrAbsent, and a corrupt one an *mailbox.UnreadableError.
+// Draft reads a draft: an absent one, or an invalid identifier, is mailbox.ErrAbsent, and a corrupt one is an *mailbox.UnreadableError.
 func (s *Store) Draft(identifier string) (mailbox.Draft, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.Draft{}, mailbox.ErrAbsent
@@ -126,11 +136,11 @@ func (s *Store) StageAttachment(identifier string, source io.Reader) (StagedAtta
 		return StagedAttachment{}, err
 	}
 	written, copyErr := io.Copy(temporary, io.LimitReader(source, mailbox.MaxAttachmentBytes+1))
-	if copyErr == nil && written > mailbox.MaxAttachmentBytes {
-		copyErr = ErrAttachmentTooLarge
-	}
 	if copyErr != nil {
 		return StagedAttachment{}, errors.Join(copyErr, closeAndRemove(temporary))
+	}
+	if written > mailbox.MaxAttachmentBytes {
+		return StagedAttachment{}, &AttachmentTooLargeError{Cleanup: closeAndRemove(temporary)}
 	}
 	if syncErr := temporary.Sync(); syncErr != nil {
 		return StagedAttachment{}, errors.Join(syncErr, closeAndRemove(temporary))
