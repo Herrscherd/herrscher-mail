@@ -83,6 +83,51 @@ linters:
               desc: "deprecated, use io and os"
             - pkg: log$
               desc: "log/slog with structured fields, see go-book concurrency.md"
+        domain:
+          files:
+            - "**/internal/mailbox/**"
+            - "**/internal/mimetext/**"
+          deny:
+            - pkg: os
+              desc: "the domain reads no file, disk does"
+            - pkg: net$
+              desc: "the domain opens no connection, gmail and imap do"
+            - pkg: net/http
+              desc: "the domain opens no connection, gmail and imap do"
+            - pkg: github.com/Herrscherd/herrscher-contracts
+              desc: "the domain knows no host contract, the root translates"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal
+              desc: "the domain depends on no other package of the module"
+        disk-adapter:
+          files:
+            - "**/internal/disk/**"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/gmail
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/imap
+              desc: "adapters do not know each other, the root assembles them"
+        gmail-adapter:
+          files:
+            - "**/internal/gmail/**"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/disk
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/imap
+              desc: "adapters do not know each other, the root assembles them"
+        imap-adapter:
+          files:
+            - "**/internal/imap/**"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/disk
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/gmail
+              desc: "adapters do not know each other, the root assembles them"
+        internal:
+          files:
+            - "**/internal/**"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-mail$
+              desc: "the root assembles the internal packages, never the reverse"
     errcheck:
       check-type-assertions: true
       check-blank: true
