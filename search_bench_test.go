@@ -103,7 +103,7 @@ func BenchmarkFoldOfANonLatinBody(b *testing.B) {
 }
 
 func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
-	body := strings.Repeat("a", 64<<10)
+	body := mailbox.Message{Body: strings.Repeat("a", 2<<20)}.Bounded().Body
 	terms := []string{strings.Repeat("a", maxQueryBytes-1) + "b"}
 	folds := newFoldTable()
 	for range b.N {

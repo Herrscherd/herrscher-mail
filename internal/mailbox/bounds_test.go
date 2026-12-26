@@ -26,12 +26,13 @@ func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testin
 	for index := range maxDomains {
 		fmt.Fprintf(&many, "p%d@d%d.example, ", index, index)
 	}
-	cases := map[string]string{
-		"too many domains":  many.String() + "x@zz.example",
-		"a domain too long": "x@" + strings.Repeat("a.", maxDomainBytes) + "example",
+	cases := map[string]Message{
+		"too many domains":  Message{To: many.String() + "x@zz.example"}.Bounded(),
+		"a domain too long": Message{To: "x@" + strings.Repeat("a.", maxDomainBytes) + "example"}.Bounded(),
+		"a cut list alone":  {DomainsCut: true},
 	}
-	for name, recipients := range cases {
-		stored := Message{To: recipients}.Bounded()
+	for name := range cases {
+		stored := cases[name]
 		if len(stored.Domains) > maxDomains {
 			t.Errorf("%s: %d domains stored, want at most %d", name, len(stored.Domains), maxDomains)
 		}
