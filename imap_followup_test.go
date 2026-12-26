@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -60,11 +62,11 @@ func TestIMAPSendWithoutAPersonalReplyRaisesANoticeThatAReplyWithdraws(t *testin
 	box := newIMAPFollowBox(t, "")
 	box.fake.add(box.inbox, box.replyRaw("relay@mail.example", "", imapReportType))
 	box.fake.add(box.inbox, box.replyRaw("away@mail.example", "Auto-Submitted: auto-replied\r\n", imapPlainType))
-	box.now = box.sentAt.Add(3*followDay - time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day - time.Minute)
 	if notices := box.followNotices(t); len(notices) != 0 {
 		t.Fatalf("notices before the delay = %+v, want none", notices)
 	}
-	box.now = box.sentAt.Add(3*followDay + time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
 	notices := box.followNotices(t)
 	if len(notices) != 1 || notices[0].Withdraw || notices[0].Params[paramTo] != friendAddress {
 		t.Fatalf("notices after a bounce and an automatic reply = %+v, want one follow-up notice", notices)
@@ -78,7 +80,7 @@ func TestIMAPSendWithoutAPersonalReplyRaisesANoticeThatAReplyWithdraws(t *testin
 func TestIMAPReplyTheServerDoesNotReturnYetRaisesNoNotice(t *testing.T) {
 	box := newIMAPFollowBox(t, "")
 	box.fake.dropBody(box.fake.add(box.inbox, box.replyRaw(friendAddress, "", imapPlainType)))
-	box.now = box.sentAt.Add(3*followDay + time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
 	if notices := box.followNotices(t); len(notices) != 0 {
 		t.Fatalf("notices while a message could not be read = %+v, want none", notices)
 	}
@@ -91,7 +93,7 @@ func TestIMAPReplyBeyondABoundedPassRaisesNoNotice(t *testing.T) {
 	for index := range imapPassMessages {
 		box.fake.add(box.inbox, fakeRawFrom("alice@example.test", fmt.Sprintf("Bulk%d", index), "hi"))
 	}
-	box.now = box.sentAt.Add(3*followDay + time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
 	if notices := box.followNotices(t); len(notices) != 0 {
 		t.Fatalf("notices after a pass that stopped before the folder of the reply = %+v, want none", notices)
 	}
@@ -103,7 +105,7 @@ func TestIMAPReplyBeyondABoundedPassRaisesNoNotice(t *testing.T) {
 func TestIMAPSendFromAnAliasIsTracked(t *testing.T) {
 	box := newIMAPFollowBox(t, "other@example.test, Contact@Example.test")
 	box.fake.add(box.sent, threadedRaw(imapAlias, "bob@partner.test", "<alias@example.test>", "", imapPlainType, box.sentAt), imapFlagSeen)
-	box.now = box.sentAt.Add(3*followDay + time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
 	if notices := box.followNotices(t); !slices.ContainsFunc(notices, func(notice noticeEntry) bool { return !notice.Withdraw && notice.Params[paramTo] == "bob@partner.test" }) {
 		t.Fatalf("notices = %+v, want one for the send that left from an alias", notices)
 	}
@@ -115,7 +117,7 @@ func TestIMAPSendFromAnAliasIsTracked(t *testing.T) {
 func TestIMAPMessageFromAnAliasIsNotAReply(t *testing.T) {
 	box := newIMAPFollowBox(t, imapAlias)
 	box.fake.add(box.inbox, box.replyRaw(imapAlias, "", imapPlainType))
-	box.now = box.sentAt.Add(3*followDay + time.Minute)
+	box.now = box.sentAt.Add(3*mailbox.Day + time.Minute)
 	notices := box.followNotices(t)
 	if len(notices) != 1 || notices[0].Withdraw || notices[0].Params[paramTo] != friendAddress {
 		t.Fatalf("notices after a message from an alias in the thread = %+v, want one follow-up notice", notices)

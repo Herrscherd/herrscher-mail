@@ -15,22 +15,22 @@ func BenchmarkFollowupPass(b *testing.B) {
 		when := base.Add(time.Duration(index) * time.Minute)
 		thread := "thread-" + strconv.Itoa(index%3000)
 		if index < 2000 {
-			messages = append(messages, sentFrom("s"+strconv.Itoa(index), thread, friendAddress, when))
+			messages = append(messages, sentFrom("s"+strconv.Itoa(index), thread, when))
 			continue
 		}
 		messages = append(messages, mailbox.Message{ID: "r" + strconv.Itoa(index), Thread: thread, From: friendAddress, Date: when, LabelIDs: []string{gmailInbox}})
 	}
-	state := followState{
+	state := mailbox.FollowState{
 		Activated: base,
 		Synced:    base.Add(time.Hour),
-		Rules:     make(map[string]followRule),
+		Rules:     make(map[string]mailbox.FollowRule),
 		Answered:  make(map[string]bool),
 	}
 	scope := threeDayScope()
-	now := base.Add(10 * followDay)
+	now := base.Add(10 * mailbox.Day)
 	b.ResetTimer()
 	for range b.N {
-		plan := planFollowups(messages, state, scope)
-		_ = plan.due(now, state)
+		plan := mailbox.PlanFollowups(messages, state, scope)
+		_ = plan.Settle(now, state, mailbox.SendKeys(messages), true)
 	}
 }

@@ -3,8 +3,9 @@ package mail
 import (
 	"errors"
 	"maps"
-	"slices"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -16,52 +17,39 @@ const (
 // ErrFollowupsUnreadable reports a follow-up file that cannot be read, which is never rebuilt.
 var ErrFollowupsUnreadable = &messageError{text: "the file of follow-ups cannot be read: it is kept as it is", key: keyFollowupsUnreadable}
 
-func followupNotice(track followTrack) noticeEntry {
+func followupNotice(track mailbox.FollowTrack) noticeEntry {
 	return noticeEntry{
-		ID:  track.noticeID(),
+		ID:  track.NoticeID(),
 		Key: keyNoticeFollowup,
 		Params: map[string]any{
-			paramTo:      track.message.To,
-			paramSubject: track.message.Subject,
-			paramDelay:   delayLabel(track.delay),
+			paramTo:      track.Message.To,
+			paramSubject: track.Message.Subject,
+			paramDelay:   mailbox.DelayLabel(track.Delay),
 		},
 	}
 }
 
-func (l *library) followState() (followState, error) {
-	state := emptyFollowState()
+func (l *library) followState() (mailbox.FollowState, error) {
+	state := mailbox.NewFollowState()
 	found, err := l.readJSON(followupsFile, &state)
 	if errors.Is(err, errCorrupt) {
-		return emptyFollowState(), errors.Join(ErrFollowupsUnreadable, err)
+		return mailbox.NewFollowState(), errors.Join(ErrFollowupsUnreadable, err)
 	}
 	if err != nil {
-		return emptyFollowState(), err
+		return mailbox.NewFollowState(), err
 	}
 	if !found {
-		return emptyFollowState(), nil
+		return mailbox.NewFollowState(), nil
 	}
-	state.normalize()
+	state.Normalize()
 	return state, nil
 }
 
-func emptyFollowState() followState {
-	return followState{Rules: make(map[string]followRule), Answered: make(map[string]bool)}
-}
-
-func (s *followState) normalize() {
-	if s.Rules == nil {
-		s.Rules = make(map[string]followRule)
-	}
-	if s.Answered == nil {
-		s.Answered = make(map[string]bool)
-	}
-}
-
-func (l *library) saveFollowState(state followState) error {
+func (l *library) saveFollowState(state mailbox.FollowState) error {
 	return l.writeJSON(followupsFile, state)
 }
 
-func (l *library) updateFollowState(change func(*followState) bool) error {
+func (l *library) updateFollowState(change func(*mailbox.FollowState) bool) error {
 	state, err := l.followState()
 	if err != nil || !change(&state) {
 		return err
@@ -70,7 +58,7 @@ func (l *library) updateFollowState(change func(*followState) bool) error {
 }
 
 func (l *library) forgetLastSync() error {
-	err := l.updateFollowState(func(state *followState) bool {
+	err := l.updateFollowState(func(state *mailbox.FollowState) bool {
 		recorded := !state.Synced.IsZero()
 		state.Synced = time.Time{}
 		return recorded
@@ -81,29 +69,23 @@ func (l *library) forgetLastSync() error {
 	return err
 }
 
-type followSettlement struct {
-	current map[string]string
-	due     []followTrack
-	unread  func(key string) bool
-}
-
 func (a *account) followUp(guard *mailboxGuard, now time.Time, report *syncReport) error {
-	return guard.hold(func() error { return a.followUpNow(guard, now, report, func(*followState) {}) })
+	return guard.hold(func() error { return a.followUpNow(guard, now, report, func(*mailbox.FollowState) {}) })
 }
 
-func (a *account) followScope(lib *library) (followScope, error) {
+func (a *account) followScope(lib *library) (mailbox.FollowScope, error) {
 	selves, err := a.selfAddresses()
 	if err != nil {
-		return followScope{}, err
+		return mailbox.FollowScope{}, err
 	}
 	live, err := a.provider.liveCopies(lib)
 	if err != nil {
-		return followScope{}, err
+		return mailbox.FollowScope{}, err
 	}
-	return followScope{own: selves, setting: a.followDelay, excluded: a.exclusions.ExcludesMessage, live: live}, nil
+	return mailbox.FollowScope{Own: mailbox.Ownership(selves), Setting: a.followDelay, Excluded: a.exclusions.ExcludesMessage, Live: live}, nil
 }
 
-func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncReport, change func(*followState)) error {
+func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncReport, change func(*mailbox.FollowState)) error {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return err
@@ -112,19 +94,19 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 	if err != nil {
 		return err
 	}
-	var settlement followSettlement
-	if err := lib.updateFollowState(func(state *followState) bool {
+	var settlement mailbox.FollowSettlement
+	if err := lib.updateFollowState(func(state *mailbox.FollowState) bool {
 		change(state)
 		messages := lib.list()
-		stored := sendKeys(messages)
-		state.activate(a.followDelay, now)
-		state.recordSync(report)
+		stored := mailbox.SendKeys(messages)
+		state.Activate(a.followDelay, now)
 		if report.complete() {
-			state.prune(stored)
+			state.RecordSync(report.started)
+			state.Prune(stored)
 		}
-		plan := planFollowups(messages, *state, scope)
-		state.markAnswered(plan.answered)
-		settlement = plan.settle(now, *state, stored, report.complete())
+		plan := mailbox.PlanFollowups(messages, *state, scope)
+		state.MarkAnswered(plan.Answered)
+		settlement = plan.Settle(now, *state, stored, report.complete())
 		return true
 	}); err != nil {
 		return err
@@ -132,27 +114,19 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 	return guard.settleFollowups(lib, settlement)
 }
 
-func (p followPlan) settle(now time.Time, state followState, stored map[string]bool, complete bool) followSettlement {
-	return followSettlement{
-		current: noticeIDs(slices.Concat(p.open, p.retired)),
-		due:     p.due(now, state),
-		unread:  func(key string) bool { return !complete && !stored[key] },
-	}
-}
-
-func (g *mailboxGuard) settleFollowups(store *library, settlement followSettlement) error {
+func (g *mailboxGuard) settleFollowups(store *library, settlement mailbox.FollowSettlement) error {
 	g.noticeMu.Lock()
 	defer g.noticeMu.Unlock()
 	return store.updateNotices(func(state *noticeState) bool {
 		withdrawn := state.withdrawFollowups(settlement)
-		return state.raiseFollowups(settlement.due) || withdrawn
+		return state.raiseFollowups(settlement.Due) || withdrawn
 	})
 }
 
-func (s *noticeState) withdrawFollowups(settlement followSettlement) bool {
+func (s *noticeState) withdrawFollowups(settlement mailbox.FollowSettlement) bool {
 	changed := false
 	for key, noticeID := range s.Notified {
-		if settlement.current[key] == noticeID || settlement.unread(key) {
+		if settlement.Current[key] == noticeID || settlement.Unread(key) {
 			continue
 		}
 		s.replace(noticeEntry{ID: noticeID, Withdraw: true})
@@ -162,10 +136,10 @@ func (s *noticeState) withdrawFollowups(settlement followSettlement) bool {
 	return changed
 }
 
-func (s *noticeState) raiseFollowups(due []followTrack) bool {
+func (s *noticeState) raiseFollowups(due []mailbox.FollowTrack) bool {
 	changed := false
 	for position := range due {
-		key := sendKey(due[position].message)
+		key := mailbox.SendKey(due[position].Message)
 		if _, notified := s.Notified[key]; notified {
 			continue
 		}
@@ -189,10 +163,10 @@ func (a *account) followProtected(lib *library) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := planFollowups(lib.list(), state, scope)
-	protected := make(map[string]time.Time, len(plan.open))
-	for position := range plan.open {
-		protected[plan.open[position].message.ID] = time.Time{}
+	plan := mailbox.PlanFollowups(lib.list(), state, scope)
+	protected := make(map[string]time.Time, len(plan.Open))
+	for position := range plan.Open {
+		protected[plan.Open[position].Message.ID] = time.Time{}
 	}
 	return protected, nil
 }

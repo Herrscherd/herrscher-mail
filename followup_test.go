@@ -60,7 +60,7 @@ func syncOK(t *testing.T, connector *contracts.Connector, config contracts.Conne
 }
 
 func sentMail(id, to, thread string, when time.Time) rawMessage {
-	raw := gmailMessage(id, fakeAddress, "Relance "+id, "Bonjour", []string{gmailSent}, when)
+	raw := gmailMessage(id, fakeAddress, "Relance "+id, "Bonjour", []string{mailbox.SentLabel}, when)
 	raw.ThreadID = thread
 	setHeader(&raw, "To", to)
 	return raw
@@ -85,16 +85,16 @@ func setHeader(raw *rawMessage, name, value string) {
 	}
 }
 
-func sentFrom(id, thread, to string, when time.Time) mailbox.Message {
-	return mailbox.Message{ID: id, Thread: thread, From: fakeAddress, To: to, Date: when, LabelIDs: []string{gmailSent}}
+func sentFrom(id, thread string, when time.Time) mailbox.Message {
+	return mailbox.Message{ID: id, Thread: thread, From: fakeAddress, To: friendAddress, Date: when, LabelIDs: []string{mailbox.SentLabel}}
 }
 
-func threeDayScope() followScope {
-	return followScope{
-		own:      ownership{fakeAddress},
-		setting:  3 * followDay,
-		excluded: func(mailbox.Message) bool { return false },
-		live:     func(mailbox.Message) bool { return true },
+func threeDayScope() mailbox.FollowScope {
+	return mailbox.FollowScope{
+		Own:      mailbox.Ownership{fakeAddress},
+		Setting:  3 * mailbox.Day,
+		Excluded: func(mailbox.Message) bool { return false },
+		Live:     func(mailbox.Message) bool { return true },
 	}
 }
 
@@ -127,7 +127,7 @@ func evictionAccount(t *testing.T, fake *fakeGmail, clock func() time.Time, capa
 }
 
 func TestTheDelayOfAFollowUpIsDaysOrHoursWithinAYear(t *testing.T) {
-	valid := map[string]time.Duration{"3d": 3 * followDay, "72h": 72 * time.Hour, "365d": maxFollowupDelay, "90m": 90 * time.Minute}
+	valid := map[string]time.Duration{"3d": 3 * mailbox.Day, "72h": 72 * time.Hour, "365d": mailbox.MaxDelay, "90m": 90 * time.Minute}
 	for raw, want := range valid {
 		got, err := parseFollowupDelay(raw)
 		if err != nil || got != want {
@@ -144,120 +144,6 @@ func TestTheDelayOfAFollowUpIsDaysOrHoursWithinAYear(t *testing.T) {
 	}
 }
 
-func TestOnlyALaterMessageFromAnotherAddressOfTheSameThreadAnswers(t *testing.T) {
-	sent := sentFrom("s", "t", friendAddress, syncWhen())
-	own := ownership{fakeAddress, aliasAddress}
-	reply := func(mutate func(*mailbox.Message)) mailbox.Message {
-		message := mailbox.Message{ID: "r", Thread: "t", From: friendAddress, Date: syncWhen().Add(time.Hour)}
-		mutate(&message)
-		return message
-	}
-	cases := map[string]struct {
-		message mailbox.Message
-		answers bool
-	}{
-		"a later reply":             {reply(func(*mailbox.Message) {}), true},
-		"an earlier message":        {reply(func(m *mailbox.Message) { m.Date = syncWhen().Add(-time.Hour) }), false},
-		"another thread":            {reply(func(m *mailbox.Message) { m.Thread = "other" }), false},
-		"the box itself":            {reply(func(m *mailbox.Message) { m.From = fakeAddress }), false},
-		"an alias of the box":       {reply(func(m *mailbox.Message) { m.From = aliasAddress }), false},
-		"a bounce by mailer-daemon": {reply(func(m *mailbox.Message) { m.From = "Mail Delivery <MAILER-DAEMON@mail.example>" }), false},
-		"a multipart report":        {reply(func(m *mailbox.Message) { m.ContentType = "multipart/report" }), false},
-		"an empty sender":           {reply(func(m *mailbox.Message) { m.From = "" }), false},
-		"an automatic answer":       {reply(func(m *mailbox.Message) { m.AutoSubmitted = "auto-replied" }), false},
-		"Auto-Submitted no":         {reply(func(m *mailbox.Message) { m.AutoSubmitted = "no" }), true},
-	}
-	for name, tc := range cases {
-		if got := indexThreads([]mailbox.Message{tc.message}).answers(followTrack{message: sent}, own); got != tc.answers {
-			t.Errorf("%s: answered = %v, want %v", name, got, tc.answers)
-		}
-	}
-}
-
-func TestADraftIsNeitherTrackedNorAnAnswer(t *testing.T) {
-	base := syncWhen()
-	own := ownership{fakeAddress}
-	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule)}
-	sent := sentFrom("s1", "t", friendAddress, base)
-	draft := mailbox.Message{ID: "d", Thread: "t", From: fakeAddress, To: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
-	draftReply := mailbox.Message{ID: "dr", Thread: "t", From: friendAddress, Date: base.Add(time.Hour), LabelIDs: []string{gmailDraft}}
-	tracks := trackedSends([]mailbox.Message{sent, draft}, state, threeDayScope())
-	if len(tracks) != 1 || tracks[0].message.ID != "s1" {
-		t.Fatalf("tracks = %+v, want only the real send, not the draft", tracks)
-	}
-	if indexThreads([]mailbox.Message{draftReply}).answers(followTrack{message: sent}, own) {
-		t.Fatal("a draft from the friend counts as an answer, want no")
-	}
-	if indexThreads([]mailbox.Message{draft}).answers(followTrack{message: sent}, own) {
-		t.Fatal("a draft of the box counts as an answer, want no")
-	}
-}
-
-func TestTheLatestSendOfAThreadIsTheTrackedOne(t *testing.T) {
-	base := syncWhen()
-	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule)}
-	messages := []mailbox.Message{
-		sentFrom("first", "t", friendAddress, base),
-		sentFrom("second", "t", friendAddress, base.Add(time.Hour)),
-		sentFrom("self", "u", fakeAddress, base),
-	}
-	tracks := trackedSends(messages, state, threeDayScope())
-	if len(tracks) != 1 || tracks[0].message.ID != "second" || !tracks[0].due.Equal(base.Add(time.Hour+3*followDay)) {
-		t.Fatalf("tracks = %+v, want only the latest send of the thread, due after its delay", tracks)
-	}
-}
-
-func TestTheRuleOfAThreadCoversItsLaterSends(t *testing.T) {
-	base := syncWhen()
-	first := sentFrom("s1", "t", friendAddress, base)
-	later := sentFrom("s2", "t", friendAddress, base.Add(time.Hour))
-	state := func(rules map[string]followRule) followState {
-		return followState{Activated: base.Add(-time.Hour), Rules: rules}
-	}
-	tracks := trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"t": {Delay: 5 * followDay}}), threeDayScope())
-	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 5*followDay {
-		t.Fatalf("tracks after a 5d rule on the thread = %+v, want the later send under 5d", tracks)
-	}
-	if off := trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"t": {Off: true}}), threeDayScope()); len(off) != 0 {
-		t.Fatalf("tracks after an off rule on the thread = %+v, want none", off)
-	}
-	tracks = trackedSends([]mailbox.Message{first, later}, state(map[string]followRule{"other": {Off: true}}), threeDayScope())
-	if len(tracks) != 1 || tracks[0].message.ID != "s2" || tracks[0].delay != 3*followDay {
-		t.Fatalf("tracks after an off rule on another thread = %+v, want the later send under the setting", tracks)
-	}
-}
-
-func TestAStoredSendToAnExcludedRecipientIsAbsentFromThePlan(t *testing.T) {
-	base := syncWhen()
-	state := followState{Activated: base.Add(-time.Hour), Rules: make(map[string]followRule), Answered: make(map[string]bool)}
-	messages := []mailbox.Message{sentFrom("bank", "t", bankAddress, base)}
-	scope := threeDayScope()
-	scope.excluded = func(message mailbox.Message) bool { return message.To == bankAddress }
-	plan := planFollowups(messages, state, scope)
-	if len(plan.open) != 0 || len(plan.answered) != 0 {
-		t.Fatalf("plan = %+v, want an excluded stored send absent from it", plan)
-	}
-}
-
-func TestAMessageSentBeforeActivationOrOffOrWithAnOwnRuleIsTracked(t *testing.T) {
-	base := syncWhen()
-	before := sentFrom("before", "a", friendAddress, base.Add(-time.Hour))
-	after := sentFrom("after", "b", friendAddress, base.Add(time.Hour))
-	off := sentFrom("off", "c", friendAddress, base.Add(time.Hour))
-	ruled := sentFrom("ruled", "d", friendAddress, base.Add(-time.Hour))
-	state := followState{
-		Activated: base,
-		Rules:     map[string]followRule{"c": {Off: true}, "d": {Delay: time.Hour}},
-	}
-	tracked := make(map[string]bool)
-	for _, track := range trackedSends([]mailbox.Message{before, after, off, ruled}, state, threeDayScope()) {
-		tracked[track.message.ID] = true
-	}
-	if tracked["before"] || tracked["off"] || !tracked["after"] || !tracked["ruled"] {
-		t.Fatalf("tracked = %v, want after and ruled only", tracked)
-	}
-}
-
 func TestAFollowedMessageRaisesOneNoticeWhenItsDelayPassesWithoutReply(t *testing.T) {
 	base := syncWhen()
 	now := base
@@ -270,7 +156,7 @@ func TestAFollowedMessageRaisesOneNoticeWhenItsDelayPassesWithoutReply(t *testin
 	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
 		t.Fatalf("notices before the delay = %+v, want none", notices)
 	}
-	now = base.Add(time.Hour + 3*followDay + time.Minute)
+	now = base.Add(time.Hour + 3*mailbox.Day + time.Minute)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	if len(notices) != 1 || notices[0].Key != keyNoticeFollowup || notices[0].Params[paramDelay] != "3d" || notices[0].Params[paramTo] != friendAddress {
@@ -299,19 +185,19 @@ func TestAReplyAfterTheNoticeWithdrawsIt(t *testing.T) {
 	connector, config, _ := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	if len(notices) != 1 || notices[0].Withdraw {
 		t.Fatalf("notices = %+v, want the follow-up notice, not a withdrawal", notices)
 	}
-	now = base.Add(time.Hour + 4*followDay + 5*time.Minute)
+	now = base.Add(time.Hour + 4*mailbox.Day + 5*time.Minute)
 	syncOK(t, connector, config, fake)
 	if again := pendingNotices(t, connector, config); len(again) != 1 || again[0].Withdraw || again[0].ID != notices[0].ID {
 		t.Fatalf("notices after a second sync without reply = %+v, want the same notice unchanged", again)
 	}
-	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+3*followDay+time.Minute)))
-	now = base.Add(time.Hour + 4*followDay + 10*time.Minute)
+	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+3*mailbox.Day+time.Minute)))
+	now = base.Add(time.Hour + 4*mailbox.Day + 10*time.Minute)
 	syncOK(t, connector, config, fake)
 	withdrawn := pendingNotices(t, connector, config)
 	if len(withdrawn) != 1 || !withdrawn[0].Withdraw || withdrawn[0].ID != notices[0].ID {
@@ -332,7 +218,7 @@ func TestAWithdrawalAfterAcknowledgementIsReturnedWithTheSameID(t *testing.T) {
 	connector, config, _ := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	if len(notices) != 1 {
@@ -344,7 +230,7 @@ func TestAWithdrawalAfterAcknowledgementIsReturnedWithTheSameID(t *testing.T) {
 	if left := pendingNotices(t, connector, config); len(left) != 0 {
 		t.Fatalf("notices after the acknowledgement = %+v, want none", left)
 	}
-	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*followDay+time.Minute)))
+	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*mailbox.Day+time.Minute)))
 	now = now.Add(10 * time.Minute)
 	syncOK(t, connector, config, fake)
 	withdrawn := pendingNotices(t, connector, config)
@@ -360,13 +246,13 @@ func TestAnAcknowledgeClearsOnlyWhatNotifyGave(t *testing.T) {
 	connector, config, _ := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	if len(notices) != 1 || notices[0].Withdraw {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
-	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*followDay+time.Minute)))
+	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*mailbox.Day+time.Minute)))
 	now = now.Add(time.Minute)
 	syncOK(t, connector, config, fake)
 	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
@@ -385,13 +271,13 @@ func TestAReraisedNoticeIsNotClearedByAckOfItsWithdrawal(t *testing.T) {
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	if len(notices) != 1 {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	if withdrawn := pendingNotices(t, connector, config); len(withdrawn) != 1 || !withdrawn[0].Withdraw {
@@ -418,7 +304,7 @@ func TestAFailedSyncRaisesNoNoticeUntilASyncSucceeds(t *testing.T) {
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour)
 	syncOK(t, connector, config, fake)
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: "wrong"}); err == nil {
 		t.Fatal("a sync with a refused token succeeded")
 	}
@@ -436,9 +322,9 @@ func TestAMessageSentBeforeTheSettingIsNotFollowedSoOldMessagesCauseNoBurst(t *t
 	now := base
 	fake := newFakeGmail()
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	fake.add(sentMail("old", friendAddress, "thread-old", base.Add(-10*followDay)))
+	fake.add(sentMail("old", friendAddress, "thread-old", base.Add(-10*mailbox.Day)))
 	syncOK(t, connector, config, fake)
-	now = base.Add(followDay)
+	now = base.Add(mailbox.Day)
 	syncOK(t, connector, config, fake)
 	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
 		t.Fatalf("notices = %+v, want none for a message sent before the setting", notices)
@@ -456,7 +342,7 @@ func TestASelfOnlyOrExcludedMessageIsNeitherListedNorNoticed(t *testing.T) {
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("self", fakeAddress, "thread-self", base.Add(time.Hour)))
 	fake.add(sentMail("bank", bankAddress, "thread-bank", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	if listing := followupListing(t, instance, config); len(listing.Entries) != 0 {
 		t.Fatalf("follow-ups = %+v, want none", listing.Entries)
@@ -484,7 +370,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("b1", bankAddress, "thread-bank", base.Add(time.Hour)))
 	fake.add(sentMail("m2", friendAddress, "thread-friend", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	notices := pendingNotices(t, connector, config)
 	bankNotice, found := noticeFor(notices, bankAddress)
@@ -542,7 +428,7 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 		id := fmt.Sprintf("s%03d", index)
 		fake.add(sentMail(id, friendAddress, "thread-"+id, base.Add(time.Duration(index)*time.Minute)))
 	}
-	now = base.Add(followDay)
+	now = base.Add(mailbox.Day)
 	for range 10 {
 		syncOK(t, connector, config, fake)
 	}
@@ -553,8 +439,8 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 	if listing.Entries[0].ID != "s000" {
 		t.Fatalf("first entry = %s, want the nearest due", listing.Entries[0].ID)
 	}
-	fake.add(replyMail("r0", "thread-s000", friendAddress, base.Add(followDay+time.Minute)))
-	now = base.Add(followDay + 2*time.Minute)
+	fake.add(replyMail("r0", "thread-s000", friendAddress, base.Add(mailbox.Day+time.Minute)))
+	now = base.Add(mailbox.Day + 2*time.Minute)
 	syncOK(t, connector, config, fake)
 	after := followupListing(t, instance, config)
 	if after.Total != total-1 || after.Entries[0].ID != "s001" {
@@ -593,7 +479,7 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	now = base.Add(4 * followDay)
+	now = base.Add(4 * mailbox.Day)
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -651,7 +537,7 @@ func TestTheFollowupOperationSetsAnOwnDelayAndOffWithdrawsTheNotice(t *testing.T
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	if notices := pendingNotices(t, connector, config); len(notices) != 1 {
 		t.Fatalf("notices = %+v, want one", notices)
@@ -659,7 +545,7 @@ func TestTheFollowupOperationSetsAnOwnDelayAndOffWithdrawsTheNotice(t *testing.T
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "0d"})); !errors.Is(err, ErrBadFollowupDelay) {
 		t.Fatalf("a zero delay error = %v, want ErrBadFollowupDelay", err)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	withdrawn := pendingNotices(t, connector, config)
@@ -712,10 +598,10 @@ func TestAnExcludedMessageAlreadyStoredIsHiddenFromTheListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(mailbox.Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{gmailSent}}); err != nil {
+	if err := lib.put(mailbox.Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{mailbox.SentLabel}}); err != nil {
 		t.Fatal(err)
 	}
-	now = base.Add(4 * followDay)
+	now = base.Add(4 * mailbox.Day)
 	if listing := followupListing(t, instance, config); len(listing.Entries) != 0 {
 		t.Fatalf("follow-ups = %+v, want the excluded message hidden", listing.Entries)
 	}
@@ -726,8 +612,8 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 		first, last string
 		raisedAtSix bool
 	}{
-		"off then 5d": {offValue, "5d", true},
-		"5d then off": {"5d", offValue, false},
+		"off then 5d": {mailbox.OffValue, "5d", true},
+		"5d then off": {"5d", mailbox.OffValue, false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -742,7 +628,7 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 			syncOK(t, connector, config, fake)
 			setFollowDelay(t, instance, config, tc.first)
 			setFollowDelay(t, instance, config, tc.last)
-			now = base.Add(time.Hour + 4*followDay)
+			now = base.Add(time.Hour + 4*mailbox.Day)
 			syncOK(t, connector, config, fake)
 			notices := pendingNotices(t, connector, config)
 			if _, found := noticeFor(notices, "other@mail.example"); !found {
@@ -751,7 +637,7 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 			if _, found := noticeFor(notices, friendAddress); found {
 				t.Fatalf("notices at 4d = %+v, want no notice for the friend thread before 5d", notices)
 			}
-			now = base.Add(time.Hour + 6*followDay)
+			now = base.Add(time.Hour + 6*mailbox.Day)
 			syncOK(t, connector, config, fake)
 			_, raised := noticeFor(pendingNotices(t, connector, config), friendAddress)
 			if raised != tc.raisedAtSix {
@@ -774,8 +660,8 @@ func TestTheRuleOfAThreadSurvivesTheEvictionOfItsSend(t *testing.T) {
 		delay time.Duration
 		kept  bool
 	}{
-		"off":        {offValue, 0, false},
-		"a 5d delay": {"5d", 5 * followDay, true},
+		"off":        {mailbox.OffValue, 0, false},
+		"a 5d delay": {"5d", 5 * mailbox.Day, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -800,9 +686,9 @@ func assertRuleSurvivesEviction(t *testing.T, rule string, delay time.Duration, 
 	a.capacity = 2
 	syncAt(t, a, &now, base.Add(3*time.Hour))
 	assertOnlyLaterSendStored(t, a)
-	syncAt(t, a, &now, base.Add(2*time.Hour+4*followDay))
+	syncAt(t, a, &now, base.Add(2*time.Hour+4*mailbox.Day))
 	assertFollowedState(t, a, kept, "s2", base.Add(2*time.Hour+delay), delay)
-	syncAt(t, a, &now, base.Add(2*time.Hour+6*followDay))
+	syncAt(t, a, &now, base.Add(2*time.Hour+6*mailbox.Day))
 	assertFollowedState(t, a, kept, "s2", base.Add(2*time.Hour+delay), delay)
 }
 
@@ -831,7 +717,7 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(time.Hour)))
@@ -850,7 +736,7 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	now = base.Add(7 * followDay)
+	now = base.Add(7 * mailbox.Day)
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -862,7 +748,7 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	}
 }
 
-func followStateOf(t *testing.T, a *account) followState {
+func followStateOf(t *testing.T, a *account) mailbox.FollowState {
 	t.Helper()
 	lib, err := a.openLibrary()
 	if err != nil {
@@ -937,14 +823,14 @@ func assertReplyKeepsNotice(t *testing.T, tc replyCase) {
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
 	syncOK(t, connector, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	raised, found := noticeFor(pendingNotices(t, connector, config), friendAddress)
 	if !found {
 		t.Fatal("no follow-up notice raised at the delay")
 	}
-	fake.add(tc.mutate(replyMail("r1", "thread-1", tc.from, base.Add(time.Hour+4*followDay+time.Minute))))
-	now = base.Add(time.Hour + 4*followDay + 2*time.Minute)
+	fake.add(tc.mutate(replyMail("r1", "thread-1", tc.from, base.Add(time.Hour+4*mailbox.Day+time.Minute))))
+	now = base.Add(time.Hour + 4*mailbox.Day + 2*time.Minute)
 	syncOK(t, connector, config, fake)
 	after := pendingNotices(t, connector, config)
 	if kept, ok := noticeFor(after, friendAddress); !ok || kept.ID != raised.ID {
@@ -989,20 +875,20 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 		t.Fatal(err)
 	}
 	refusals = 1
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err == nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err == nil {
 		t.Fatal("a follow-up whose only write was refused once returned no error")
 	}
-	now = base.Add(time.Hour + 4*followDay)
+	now = base.Add(time.Hour + 4*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
 		t.Fatalf("notice %+v at 4d after a refused off, want none: the 5d rule of the thread must still apply", notice)
 	}
-	now = base.Add(time.Hour + 6*followDay)
+	now = base.Add(time.Hour + 6*mailbox.Day)
 	syncOK(t, connector, config, fake)
 	if _, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); !raised {
 		t.Fatal("no notice at 6d after a refused off, want one: the 5d rule of the thread was lost")
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: offValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatalf("retried follow-up returned %v, want success", err)
 	}
 	syncOK(t, connector, config, fake)

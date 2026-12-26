@@ -9,6 +9,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -295,13 +297,13 @@ func TestAReplyToAMessageYouSentGoesToItsRecipientsFromTheSameAlias(t *testing.T
 		t.Fatal(err)
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue})
-	if got := addressesIn(created.To); !slices.Equal(got, []string{"alice@partner.test"}) {
+	if got := mailbox.AddressesIn(created.To); !slices.Equal(got, []string{"alice@partner.test"}) {
 		t.Errorf("to = %q, want the recipient of the message you sent", created.To)
 	}
-	if got := addressesIn(created.Cc); !slices.Equal(got, []string{"carol@partner.test"}) {
+	if got := mailbox.AddressesIn(created.Cc); !slices.Equal(got, []string{"carol@partner.test"}) {
 		t.Errorf("cc = %q, want Carol alone", created.Cc)
 	}
-	if got := addressesIn(created.From); !slices.Equal(got, []string{teamAlias}) {
+	if got := mailbox.AddressesIn(created.From); !slices.Equal(got, []string{teamAlias}) {
 		t.Errorf("from = %q, want the alias that sent the message", created.From)
 	}
 }

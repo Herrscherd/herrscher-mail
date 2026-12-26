@@ -232,7 +232,7 @@ func (a *account) answer(draft *Draft, identifier string, everyone bool, call co
 		draft.Subject = replySubject(message.Subject)
 	}
 	if copiesCc {
-		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, addressesIn(draft.To)...))
+		copies, err := withoutAddresses(joinAddresses(message.To, message.Cc), append(selves, mailbox.AddressesIn(draft.To)...))
 		if err != nil {
 			return err
 		}
@@ -255,7 +255,7 @@ func (a *account) answerSender(draft *Draft, message mailbox.Message, call contr
 
 func replyTarget(message mailbox.Message, selves []string) string {
 	target := replyRecipient(message)
-	if !slices.ContainsFunc(addressesIn(target), func(address string) bool { return isAddressOf(address, selves) }) {
+	if !slices.ContainsFunc(mailbox.AddressesIn(target), mailbox.Ownership(selves).Has) {
 		return target
 	}
 	kept, err := withoutAddresses(target, selves)
@@ -272,18 +272,6 @@ func replyTarget(message mailbox.Message, selves []string) string {
 	return recipients
 }
 
-func addressesIn(list string) []string {
-	parsed, err := mail.ParseAddressList(list)
-	if err != nil {
-		return nil
-	}
-	addresses := make([]string, 0, len(parsed))
-	for _, address := range parsed {
-		addresses = append(addresses, address.Address)
-	}
-	return addresses
-}
-
 func withoutAddresses(list string, selves []string) (string, error) {
 	if strings.TrimSpace(list) == "" {
 		return "", nil
@@ -295,22 +283,13 @@ func withoutAddresses(list string, selves []string) (string, error) {
 	var kept []string
 	dropped := slices.Clone(selves)
 	for _, address := range addresses {
-		if isAddressOf(address.Address, dropped) {
+		if mailbox.Ownership(dropped).Has(address.Address) {
 			continue
 		}
 		dropped = append(dropped, address.Address)
 		kept = append(kept, address.String())
 	}
 	return strings.Join(kept, ", "), nil
-}
-
-func isAddressOf(address string, selves []string) bool {
-	for _, self := range selves {
-		if strings.EqualFold(address, self) {
-			return true
-		}
-	}
-	return false
 }
 
 func replyRecipient(message mailbox.Message) string {

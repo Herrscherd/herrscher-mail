@@ -13,9 +13,9 @@ func systemLabelID(info imapFolderInfo) (string, bool) {
 	case strings.EqualFold(info.name, "INBOX"):
 		return gmailInbox, true
 	case slices.Contains(info.attrs, imapAttrSent):
-		return gmailSent, true
+		return mailbox.SentLabel, true
 	case slices.Contains(info.attrs, imapAttrDrafts):
-		return gmailDraft, true
+		return mailbox.DraftLabel, true
 	case slices.Contains(info.attrs, imapAttrTrash):
 		return gmailTrash, true
 	case slices.Contains(info.attrs, imapAttrJunk):

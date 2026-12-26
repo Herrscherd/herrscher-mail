@@ -77,7 +77,7 @@ func (b *imapFollowBox) leaveOnlyARetiredCopy(t *testing.T) {
 }
 
 func (b *imapFollowBox) passDelay() {
-	b.now = b.sentAt.Add(3*followDay + time.Minute)
+	b.now = b.sentAt.Add(3*mailbox.Day + time.Minute)
 }
 
 func TestIMAPAcknowledgedNoticeIsNotRaisedAgainWhenTheFolderIsRenumbered(t *testing.T) {
@@ -219,7 +219,7 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 	if _, err := followups(t.Context(), box.account, contracts.OperationCall{}); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followups = %v, want ErrIMAPState", err)
 	}
-	if _, err := followupSet(t.Context(), box.account, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: copies[0].ID, paramDelay: offValue})); !errors.Is(err, ErrIMAPState) {
+	if _, err := followupSet(t.Context(), box.account, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: copies[0].ID, paramDelay: mailbox.OffValue})); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followup = %v, want ErrIMAPState", err)
 	}
 	if rules := followStateOf(t, box.account).Rules; len(rules) != 0 {
@@ -227,17 +227,17 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 	}
 }
 
-func liveOnly(identifiers ...string) followScope {
+func liveOnly(identifiers ...string) mailbox.FollowScope {
 	scope := threeDayScope()
-	scope.live = func(message mailbox.Message) bool { return slices.Contains(identifiers, message.ID) }
+	scope.Live = func(message mailbox.Message) bool { return slices.Contains(identifiers, message.ID) }
 	return scope
 }
 
 func TestARetiredCopyTakesPartInTheChoiceOfTheLatestSend(t *testing.T) {
 	base := syncWhen()
-	state := followState{Activated: base.Add(-time.Hour)}
-	older := sentFrom("older", "t", friendAddress, base)
-	latest := sentFrom("latest", "t", friendAddress, base.Add(time.Hour))
+	state := mailbox.FollowState{Activated: base.Add(-time.Hour)}
+	older := sentFrom("older", "t", base)
+	latest := sentFrom("latest", "t", base.Add(time.Hour))
 	again := latest
 	again.ID = "again"
 	cases := map[string]struct {
@@ -251,9 +251,9 @@ func TestARetiredCopyTakesPartInTheChoiceOfTheLatestSend(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			plan := planFollowups(tc.messages, state, liveOnly(tc.live))
-			if len(plan.open) != tc.open || tc.open == 1 && plan.open[0].message.ID != tc.live {
-				t.Fatalf("open follow-ups = %+v, want %d, on the live copy", plan.open, tc.open)
+			plan := mailbox.PlanFollowups(tc.messages, state, liveOnly(tc.live))
+			if len(plan.Open) != tc.open || tc.open == 1 && plan.Open[0].Message.ID != tc.live {
+				t.Fatalf("open follow-ups = %+v, want %d, on the live copy", plan.Open, tc.open)
 			}
 		})
 	}
@@ -261,11 +261,11 @@ func TestARetiredCopyTakesPartInTheChoiceOfTheLatestSend(t *testing.T) {
 
 func TestARetiredCopyOfAReplyStillAnswers(t *testing.T) {
 	base := syncWhen()
-	state := followState{Activated: base.Add(-time.Hour)}
-	sent := sentFrom("sent", "t", friendAddress, base)
+	state := mailbox.FollowState{Activated: base.Add(-time.Hour)}
+	sent := sentFrom("sent", "t", base)
 	reply := mailbox.Message{ID: "reply", Thread: "t", From: friendAddress, Date: base.Add(time.Hour)}
-	plan := planFollowups([]mailbox.Message{sent, reply}, state, liveOnly("sent"))
-	if len(plan.open) != 0 || !slices.Equal(plan.answered, []string{"sent"}) {
+	plan := mailbox.PlanFollowups([]mailbox.Message{sent, reply}, state, liveOnly("sent"))
+	if len(plan.Open) != 0 || !slices.Equal(plan.Answered, []string{"sent"}) {
 		t.Fatalf("plan = %+v, want the send answered by the retired copy of the reply", plan)
 	}
 }

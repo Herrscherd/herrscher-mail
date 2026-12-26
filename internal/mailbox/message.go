@@ -14,6 +14,8 @@ var messageIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 const (
 	UnreadLabel  = "UNREAD"
 	StarredLabel = "STARRED"
+	SentLabel    = "SENT"
+	DraftLabel   = "DRAFT"
 )
 
 // Label is a tag a message can carry, such as an inbox or a user folder.

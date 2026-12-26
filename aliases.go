@@ -164,7 +164,7 @@ func (a *account) isOwn(address string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return own != "" && strings.EqualFold(address, own), nil
+	return own != "" && mailbox.Ownership{own}.Has(address), nil
 }
 
 func (a *account) chooseSender(requested string) (string, error) {
@@ -232,7 +232,7 @@ func (a *account) senderFor(address string) (senderPick, error) {
 }
 
 func (a *account) senderVerified(from string) (bool, error) {
-	address, parsed := senderAddress(from)
+	address, parsed := mailbox.SenderAddress(from)
 	if !parsed {
 		return false, nil
 	}
@@ -241,19 +241,11 @@ func (a *account) senderVerified(from string) (bool, error) {
 }
 
 func (a *account) sentFromOwn(draft Draft) (bool, error) {
-	address, parsed := senderAddress(draft.From)
+	address, parsed := mailbox.SenderAddress(draft.From)
 	if !parsed {
 		return false, nil
 	}
 	return a.isOwn(address)
-}
-
-func senderAddress(from string) (string, bool) {
-	address, err := mail.ParseAddress(from)
-	if err != nil {
-		return "", false
-	}
-	return address.Address, true
 }
 
 func aliasList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {

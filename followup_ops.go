@@ -54,10 +54,10 @@ func followupSet(_ context.Context, box *account, call contracts.OperationCall) 
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: followChange{ID: identifier, Delay: followRuleLabel(rule)}}, nil
+	return contracts.OperationOutput{Data: followChange{ID: identifier, Delay: mailbox.RuleLabel(rule)}}, nil
 }
 
-func (a *account) setFollowRule(guard *mailboxGuard, layout placement, folder, identifier string, rule followRule) error {
+func (a *account) setFollowRule(guard *mailboxGuard, layout placement, folder, identifier string, rule mailbox.FollowRule) error {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return err
@@ -65,12 +65,12 @@ func (a *account) setFollowRule(guard *mailboxGuard, layout placement, folder, i
 	return a.storeFollowRule(guard, lib, layout, folder, identifier, rule)
 }
 
-func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout placement, folder, identifier string, rule followRule) error {
+func (a *account) storeFollowRule(guard *mailboxGuard, lib *library, layout placement, folder, identifier string, rule mailbox.FollowRule) error {
 	message, err := a.followTarget(lib, layout, folder, identifier)
 	if err != nil {
 		return err
 	}
-	return a.followUpNow(guard, a.clock(), nil, func(state *followState) { state.Rules[message.Thread] = rule })
+	return a.followUpNow(guard, a.clock(), nil, func(state *mailbox.FollowState) { state.Rules[message.Thread] = rule })
 }
 
 func (a *account) followTarget(lib *library, layout placement, folder, identifier string) (mailbox.Message, error) {
@@ -89,7 +89,7 @@ func (a *account) sentByBoxTarget(lib *library, identifier string) (mailbox.Mess
 	if err != nil {
 		return mailbox.Message{}, err
 	}
-	if !ownership(selves).sentToOthers(message) {
+	if !mailbox.Ownership(selves).SentToOthers(message) {
 		return mailbox.Message{}, ErrNotSentByBox
 	}
 	return message, nil
@@ -108,15 +108,15 @@ func followups(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	plan := planFollowups(lib.list(), state, scope)
+	plan := mailbox.PlanFollowups(lib.list(), state, scope)
 	now := box.clock()
-	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.open)}
-	for position := range plan.open {
+	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.Open)}
+	for position := range plan.Open {
 		if len(listing.Entries) == ListMessages {
 			listing.Truncated = true
 			break
 		}
-		listing.Entries = append(listing.Entries, plan.open[position].entry(now, state))
+		listing.Entries = append(listing.Entries, followEntryOf(plan.Open[position], now, state))
 	}
 	return contracts.OperationOutput{Data: listing}, nil
 }
