@@ -192,6 +192,27 @@ func TestIMAPServerRefusalIsNotAppliedAndKeepsTheLocalLabel(t *testing.T) {
 	}
 }
 
+func TestIMAPRefusedExpungeAfterTheCopyIsAnUnknownOutcome(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(false, true)
+	config, a, message, _ := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	fake.setRefuseVerb("EXPUNGE")
+
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: mailbox.FolderArchive})
+	_, err := move(t.Context(), a, call)
+	var unknown *unknownOutcomeError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("refused EXPUNGE after the COPY = %v, want an unknown outcome", err)
+	}
+	if errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Fatal("a refusal after the COPY was reported as not applied")
+	}
+	if got := fake.uidsIn(archive); len(got) != 1 {
+		t.Fatalf("Archive holds %d messages, want the copy the server kept", len(got))
+	}
+}
+
 func TestIMAPCutAfterTheCommandIsSentIsAnUnknownOutcome(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	config, a, message, _ := imapWriteMailbox(t, fake)

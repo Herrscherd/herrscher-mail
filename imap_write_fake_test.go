@@ -36,9 +36,9 @@ func (s *fakeIMAPSession) selectFolder(tag, name string) {
 
 func (s *fakeIMAPSession) mutate(tag, verb, args string) bool {
 	s.fake.mu.Lock()
-	refuse, move, uidPlus := s.fake.refuseWrites, s.fake.move, s.fake.uidPlus
+	refuse, refusedVerb, move, uidPlus := s.fake.refuseWrites, s.fake.refuseVerb, s.fake.move, s.fake.uidPlus
 	s.fake.mu.Unlock()
-	if refuse {
+	if refuse || verb == refusedVerb {
 		s.write(tag + " NO [CANNOT] writes refused\r\n")
 		return false
 	}
@@ -177,6 +177,12 @@ func (f *fakeIMAP) setRefuseWrites(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refuseWrites = on
+}
+
+func (f *fakeIMAP) setRefuseVerb(verb string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseVerb = verb
 }
 
 func (f *fakeIMAP) setDropAfterSend(on bool) {

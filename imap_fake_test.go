@@ -76,6 +76,7 @@ type fakeIMAP struct {
 	move          bool
 	uidPlus       bool
 	refuseWrites  bool
+	refuseVerb    string
 	dropAfterSend bool
 }
 
