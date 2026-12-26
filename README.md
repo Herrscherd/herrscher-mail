@@ -669,8 +669,8 @@ messages examined at most was read or excluded. A message the server lists witho
 ever returning it keeps the due follow-ups in the stale state, and a reply beyond the
 5000 examined messages is not seen. The Sent folder is the one the server marks
 `\Sent`, whatever its name: without that mark, nothing is tracked. A send moved out of
-it is no longer tracked. Without the `aliases` setting, a send from an alias is not tracked, and a
-message from an alias in the thread counts as a reply.
+it is no longer tracked. Without the `aliases` setting, a send from an alias is not
+tracked, and a message from an alias in the thread counts as a reply.
 
 Eviction never removes an unanswered tracked send, so that its notice can still be
 raised. An unreadable follow-up file evicts nothing.
