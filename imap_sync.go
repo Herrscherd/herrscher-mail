@@ -92,12 +92,12 @@ func (s *imapSync) run(ctx context.Context) error {
 	if err := s.writeLabels(folders); err != nil {
 		return err
 	}
-	err = s.readFolders(ctx, folders)
+	failure := s.readFolders(ctx, folders)
 	if unsafe {
-		err = errors.Join(err, ErrIMAPFolderName)
+		failure = errors.Join(failure, ErrIMAPFolderName)
 	}
-	if err != nil || s.partial {
-		return err
+	if failure != nil || s.partial {
+		return failure
 	}
 	return s.dropAbsent(listed)
 }
