@@ -359,6 +359,8 @@ func TestIMAPSettingsAreChecked(t *testing.T) {
 		{"bad fingerprint", map[string]string{settingFingerprint: "abc"}, ErrIMAPFingerprint},
 		{"bad port", map[string]string{settingPort: "70000"}, ErrIMAPSetting},
 		{"no host", map[string]string{settingHost: ""}, ErrIMAPSetting},
+		{"alias that is not an address", map[string]string{settingAliases: "contact@example.test, contact"}, ErrIMAPAliases},
+		{"alias with a display name", map[string]string{settingAliases: "Contact <contact@example.test>"}, ErrIMAPAliases},
 		{"no user", map[string]string{settingUser: ""}, ErrIMAPSetting},
 	}
 	for _, tc := range cases {

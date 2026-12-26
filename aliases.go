@@ -135,11 +135,15 @@ func (a *account) verifiedAlias(address string) (Alias, bool, error) {
 }
 
 func (a *account) selfAddresses() ([]string, error) {
-	own, err := a.ownAddress()
+	return a.provider.selfAddresses(a)
+}
+
+func (g gmailProvider) selfAddresses(acct *account) ([]string, error) {
+	own, err := g.ownAddress(acct)
 	if err != nil {
 		return nil, err
 	}
-	known, err := a.knownAliases()
+	known, err := acct.knownAliases()
 	if err != nil {
 		return nil, err
 	}

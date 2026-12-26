@@ -75,9 +75,14 @@ yet.
 
 Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
 default, or `starttls`; any other value is refused), `user`, `address` (the
-user by default), `fingerprint` (optional SHA-256 of the server certificate, in
+user by default), `aliases` (optional), `fingerprint` (optional SHA-256 of the server certificate, in
 hexadecimal, colons allowed), `exclude`, `followup`, and the password as a
 secret.
+
+IMAP has no command that lists the aliases of a mailbox, so `aliases` holds them:
+your other addresses, comma-separated. They only say which messages are yours, for
+the follow-ups and for the recipients of a reply. They are not offered as senders. An
+entry that is not a bare address is refused (`ErrIMAPAliases`).
 
 Security:
 - Without a fingerprint, the certificate chain must verify for the host. A
@@ -99,8 +104,9 @@ Sync:
   TRASH and SPAM. Any other folder becomes a user label named `folder:<name>`,
   so a folder called like a system label keeps its own label.
 - A listing without INBOX is refused (`ErrIMAPListing`) and deletes nothing. A
-  folder absent from a complete listing has its entries removed, and its state
-  is dropped once every removal has succeeded.
+  folder absent from the listing has its entries removed at the end of a complete
+  pass, and its state is dropped once every removal has succeeded. A pass that
+  fails, skips a folder name or stops on its budget keeps them.
 - A message is identified by its folder, its UIDVALIDITY and its UID. A copy in
   another folder is a separate entry, and a move appears as a removal plus an
   addition.
@@ -623,7 +629,10 @@ The `followup` setting of a box (a delay such as `3d` or `72h`, empty for none)
 tracks the messages the box sends to someone else. A send is a message in the Sent
 folder: a draft is neither tracked nor an answer. Messages sent before the setting
 was first seen are not tracked, and a message sent only to the box's own addresses
-is not tracked. Only the latest send of each thread is tracked.
+is not tracked. Only the latest send of each thread is tracked. The thread is Gmail's
+own. On IMAP it is the first identifier of `References`, else of `In-Reply-To`, else
+the message's own: an answer without `References` is linked to its send only when it
+answers the first message of the thread.
 
 The `followup` operation sets a rule on the thread of one send. A rule belongs to
 its thread: the last rule set on a thread wins (`off` included), it applies to the
@@ -657,7 +666,10 @@ covers at the next sync or follow-up change.
 On an IMAP box a pass is complete when every folder was read and each of the 5000
 messages examined at most was read or excluded. A message the server lists without ever returning it
 keeps the due follow-ups in the stale state, and a reply beyond the 5000 examined
-messages is not seen. A send moved out of the Sent folder is no longer tracked.
+messages is not seen. The Sent folder is the one the server marks `\Sent`, whatever its
+name: without that mark, nothing is tracked. A send moved out of it is no longer
+tracked. Without the `aliases` setting, a send from an alias is not tracked, and a
+message from an alias in the thread counts as a reply.
 
 Eviction never removes an unanswered tracked send, so that its notice can still be
 raised. An unreadable follow-up file evicts nothing.

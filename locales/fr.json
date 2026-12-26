@@ -985,6 +985,11 @@
     "other": "Adresse du compte, l'identifiant de connexion par défaut"
   },
   {
+    "id": "mail.setting.imap_aliases",
+    "description": "Aide du réglage imap aliases",
+    "other": "Vos autres adresses sur cette boîte, séparées par des virgules, pour que les relances les tiennent pour les vôtres ; elles ne sont pas proposées comme expéditeur"
+  },
+  {
     "id": "mail.setting.imap_fingerprint",
     "description": "Aide du réglage imap fingerprint",
     "other": "SHA-256 du certificat du serveur à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
@@ -1078,6 +1083,11 @@
     "id": "mail.error.imap_address",
     "description": "Error imap_address",
     "other": "le réglage IMAP address doit être l'adresse de la boîte, nue, comme reader@example.test : l'identifiant sert si c'en est une"
+  },
+  {
+    "id": "mail.error.imap_aliases",
+    "description": "Error imap_aliases",
+    "other": "le réglage IMAP aliases doit être une liste d'adresses nues séparées par des virgules, comme contact@example.test"
   },
   {
     "id": "mail.error.imap_search",

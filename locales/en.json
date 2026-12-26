@@ -985,6 +985,11 @@
     "other": "Address of the account, the login name by default"
   },
   {
+    "id": "mail.setting.imap_aliases",
+    "description": "Help of the setting imap aliases",
+    "other": "Your other addresses on this mailbox, comma-separated, so that follow-ups treat them as yours; they are not offered as senders"
+  },
+  {
     "id": "mail.setting.imap_fingerprint",
     "description": "Help of the setting imap fingerprint",
     "other": "SHA-256 of the server certificate to pin, in hexadecimal; empty to verify the certificate chain"
@@ -1078,6 +1083,11 @@
     "id": "mail.error.imap_address",
     "description": "Error imap_address",
     "other": "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one"
+  },
+  {
+    "id": "mail.error.imap_aliases",
+    "description": "Error imap_aliases",
+    "other": "the IMAP setting aliases must be a comma-separated list of bare mail addresses, such as contact@example.test"
   },
   {
     "id": "mail.error.imap_search",

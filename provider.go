@@ -11,6 +11,7 @@ import (
 type provider interface {
 	pass(ctx context.Context, a *account, lib *library, between func()) (complete bool, err error)
 	ownAddress(a *account) (string, error)
+	selfAddresses(a *account) ([]string, error)
 	writable() bool
 }
 
@@ -60,6 +61,10 @@ func (p *imapProvider) pass(ctx context.Context, a *account, lib *library, _ fun
 
 func (p *imapProvider) ownAddress(*account) (string, error) {
 	return p.settings.address, nil
+}
+
+func (p *imapProvider) selfAddresses(*account) ([]string, error) {
+	return append([]string{p.settings.address}, p.settings.aliases...), nil
 }
 
 func (p *imapProvider) writable() bool {
