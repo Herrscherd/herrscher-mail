@@ -55,3 +55,68 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 		t.Fatalf("the evicted message file is still there: %v", err)
 	}
 }
+
+func snoozedAt(t *testing.T, lib *library) bool {
+	t.Helper()
+	dates, err := lib.snoozeDates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, waiting := dates["m1"]
+	return waiting
+}
+
+func snoozedLibrary(t *testing.T, labels ...string) *library {
+	t.Helper()
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: labels}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.saveSnoozes(map[string]time.Time{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
+		t.Fatal(err)
+	}
+	return lib
+}
+
+func TestPuttingAMessageBackInTheInboxForgetsItsSnooze(t *testing.T) {
+	lib := snoozedLibrary(t, "SENT")
+	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: []string{gmailInbox}}); err != nil {
+		t.Fatal(err)
+	}
+	if snoozedAt(t, lib) {
+		t.Fatal("a message back in the inbox still waits for its snooze")
+	}
+}
+
+func TestPuttingAMessageOutsideTheInboxKeepsItsSnooze(t *testing.T) {
+	lib := snoozedLibrary(t, "SENT")
+	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: []string{"SENT"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !snoozedAt(t, lib) {
+		t.Fatal("a put outside the inbox forgot the snooze")
+	}
+}
+
+func TestRemovingAMessageForgetsItsSnooze(t *testing.T) {
+	lib := snoozedLibrary(t, "SENT")
+	if err := lib.remove("m1"); err != nil {
+		t.Fatal(err)
+	}
+	if snoozedAt(t, lib) {
+		t.Fatal("a removed message still waits for its snooze")
+	}
+}
+
+func TestTheStoreRemovalAloneKeepsTheSnooze(t *testing.T) {
+	lib := snoozedLibrary(t, "SENT")
+	if err := lib.Remove("m1"); err != nil {
+		t.Fatal(err)
+	}
+	if !snoozedAt(t, lib) {
+		t.Fatal("the persistence removal forgot the snooze, the report effect leaked into the store")
+	}
+}
