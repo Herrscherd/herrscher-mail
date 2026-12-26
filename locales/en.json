@@ -888,5 +888,135 @@
     "id": "mail.error.sender_unverified",
     "description": "Error of a scheduled message whose sender is no longer verified",
     "other": "the sender of the message is no longer verified"
+  },
+  {
+    "id": "mail.kind.imap",
+    "description": "Help of the kind imap",
+    "other": "IMAP mailbox read over TLS or STARTTLS, such as Proton Mail Bridge"
+  },
+  {
+    "id": "mail.setting.imap_host",
+    "description": "Help of the setting imap host",
+    "other": "Host name of the IMAP server, for example 127.0.0.1 for Proton Mail Bridge"
+  },
+  {
+    "id": "mail.setting.imap_port",
+    "description": "Help of the setting imap port",
+    "other": "Port of the IMAP server, 993 by default for TLS and 143 for STARTTLS"
+  },
+  {
+    "id": "mail.setting.imap_security",
+    "description": "Help of the setting imap security",
+    "other": "tls (default) or starttls, never a clear text connection"
+  },
+  {
+    "id": "mail.setting.imap_user",
+    "description": "Help of the setting imap user",
+    "other": "Login name of the IMAP account"
+  },
+  {
+    "id": "mail.setting.imap_address",
+    "description": "Help of the setting imap address",
+    "other": "Address of the account, the login name by default"
+  },
+  {
+    "id": "mail.setting.imap_fingerprint",
+    "description": "Help of the setting imap fingerprint",
+    "other": "SHA-256 of the server certificate to pin, in hexadecimal; empty to verify the certificate chain"
+  },
+  {
+    "id": "mail.setting.imap_password",
+    "description": "Help of the setting imap password",
+    "other": "Application password of the IMAP account, asked once and never shown"
+  },
+  {
+    "id": "mail.error.imap_insecure",
+    "description": "Error when an IMAP server is not reached over TLS or STARTTLS",
+    "other": "an IMAP server is reached over TLS or STARTTLS only, never in clear text"
+  },
+  {
+    "id": "mail.error.imap_setting",
+    "description": "Error when an IMAP setting is missing or malformed",
+    "other": "an IMAP setting is missing or malformed"
+  },
+  {
+    "id": "mail.error.imap_fingerprint",
+    "description": "Error when the IMAP certificate fingerprint is malformed",
+    "other": "the certificate fingerprint is a SHA-256 of 32 bytes in hexadecimal"
+  },
+  {
+    "id": "mail.error.imap_certificate",
+    "description": "Error when the IMAP certificate is refused",
+    "other": "the certificate of the IMAP server is refused, its SHA-256 is {{.Seen}}"
+  },
+  {
+    "id": "mail.error.imap_no_starttls",
+    "description": "Error when the IMAP server does not offer STARTTLS",
+    "other": "the IMAP server does not offer STARTTLS: the login is not sent"
+  },
+  {
+    "id": "mail.error.imap_plaintext",
+    "description": "Error when the IMAP server sends data before the TLS handshake",
+    "other": "the IMAP server sent data before the TLS handshake: the connection is refused"
+  },
+  {
+    "id": "mail.error.imap_malformed",
+    "description": "Error when the IMAP server sends a reply that is not IMAP",
+    "other": "the IMAP server sent a reply that is not IMAP"
+  },
+  {
+    "id": "mail.error.imap_oversized",
+    "description": "Error when the IMAP server sends more than a reply may hold",
+    "other": "the IMAP server sent more than a reply may hold"
+  },
+  {
+    "id": "mail.error.imap_login",
+    "description": "Error when the IMAP login is refused",
+    "other": "the IMAP server refused the login: check the user and the application password"
+  },
+  {
+    "id": "mail.error.imap_refused",
+    "description": "Error when the IMAP server refuses a command",
+    "other": "the IMAP server refused a command"
+  },
+  {
+    "id": "mail.error.imap_read_only",
+    "description": "Error when a change is asked on an IMAP mailbox",
+    "other": "this IMAP mailbox is read only: changes and sends are not available yet"
+  },
+  {
+    "id": "mail.error.imap_state",
+    "description": "Error when the IMAP sync state file is unreadable",
+    "other": "the IMAP sync state is unreadable: remove its file to read the mailbox again"
+  },
+  {
+    "id": "mail.error.imap_network",
+    "description": "Error imap_network",
+    "other": "the IMAP server could not be reached or stopped answering"
+  },
+  {
+    "id": "mail.error.imap_listing",
+    "description": "Error imap_listing",
+    "other": "the IMAP server listed no usable folders: nothing was deleted"
+  },
+  {
+    "id": "mail.error.imap_folder_name",
+    "description": "Error imap_folder_name",
+    "other": "an IMAP folder name holds a line break or a NUL: the folder is skipped"
+  },
+  {
+    "id": "mail.error.imap_non_ascii",
+    "description": "Error imap_non_ascii",
+    "other": "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters"
+  },
+  {
+    "id": "mail.error.imap_address",
+    "description": "Error imap_address",
+    "other": "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one"
+  },
+  {
+    "id": "mail.error.imap_search",
+    "description": "Error imap_search",
+    "other": "the address search is not available on an IMAP mailbox"
   }
 ]

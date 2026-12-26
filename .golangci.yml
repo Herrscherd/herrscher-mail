@@ -185,6 +185,9 @@ linters:
         text: "^G(304|703):"
       - path: ^register\.go$
         linters: [gochecknoinits]
+      - path: ^imap_wire\.go$
+        linters: [gosec]
+        text: "^G402:"
 
 formatters:
   enable:

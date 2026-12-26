@@ -66,6 +66,73 @@ following passes.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
 
+## IMAP (read only)
+
+The `imap` kind reads a mailbox over IMAP, for example Proton Mail through
+Proton Mail Bridge. It is read only: edits, queued sends and scheduled sends
+return `ErrConnectorUnsent` before any network call. SMTP is not implemented
+yet.
+
+Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
+default, or `starttls`; any other value is refused), `user`, `address` (the
+user by default), `fingerprint` (optional SHA-256 of the server certificate, in
+hexadecimal, colons allowed), `exclude`, and the password as a secret.
+
+Security:
+- Without a fingerprint, the certificate chain must verify for the host. A
+  self-signed certificate is refused, and no option ignores certificate errors.
+- With a fingerprint, the SHA-256 of the leaf certificate must match it, and
+  the chain and host name are not checked. A refusal reports the fingerprint
+  seen, so the operator can compare it.
+- STARTTLS must be advertised in CAPABILITY before the upgrade. A server that
+  does not offer it, or that sends data before the handshake ends, is refused
+  before LOGIN.
+- The password is sent only after the handshake. It never appears in an error
+  or in the output, even when the server echoes it.
+
+Sync:
+- Folders come from LIST, and `\Noselect` folders are skipped. A folder name
+  with a line break or a NUL is skipped too, and the pass then reports
+  `ErrIMAPFolderName`. Names are decoded from modified UTF-7 for the labels.
+  INBOX, `\Sent`, `\Drafts`, `\Trash` and `\Junk` map to INBOX, SENT, DRAFT,
+  TRASH and SPAM. Any other folder becomes a user label named `folder:<name>`,
+  so a folder called like a system label keeps its own label.
+- A listing without INBOX is refused (`ErrIMAPListing`) and deletes nothing. A
+  folder absent from a complete listing has its entries removed, and its state
+  is dropped once every removal has succeeded.
+- A message is identified by its folder, its UIDVALIDITY and its UID. A copy in
+  another folder is a separate entry, and a move appears as a removal plus an
+  addition.
+- Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
+  before the body is downloaded. When the header is cut at 64 KiB, the address
+  fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are
+  missing or cut, the message is excluded: the check fails closed. Reading never
+  sets `\Seen`. A message whose body the server does not return is skipped and
+  not stored.
+- Windows are read newest first, and the budget of 5000 examined messages is
+  shared across folders. Flags are refreshed with CONDSTORE (`CHANGEDSINCE`)
+  when the server has it. A MODSEQ that goes backwards refreshes every flag.
+- A pass is bounded to 200 messages or 16 MiB and resumes from `imap.json`.
+  Deletions happen only after a complete SEARCH. A new UIDVALIDITY re-reads the
+  folder, and the old entries go only once that re-read is complete.
+- A successful pass ends with LOGOUT. The handshake may take 30 seconds and each
+  command 2 minutes; a silent server is reported as a network error.
+- A server cannot exhaust memory: responses are capped per command in bytes
+  (64 MiB), lines (65536), values (1048576) and nesting depth (16), and a
+  quoted string is capped at 64 KiB.
+- MIME: multipart, base64 and quoted-printable, charsets, RFC 2231 and RFC 2047
+  file names, with bounds on depth, part count and size. A message that cannot
+  be read is kept with its headers and marked `truncated`.
+
+Read only, refused before any network call with `ErrIMAPReadOnly`: edits,
+queued and scheduled sends, rules, and snooze. Peer-address search is refused
+with `ErrIMAPSearch`. The own address is the `address` setting, so no state
+file is read.
+
+Credentials: the user must be ASCII, and a non-ASCII password is refused
+(`ErrIMAPNonASCII`) before LOGIN. LOGIN also refuses CR, LF and NUL in the user
+or the password (`ErrIMAPSetting`).
+
 ## Encoded headers
 
 The headers of a message are decoded once, when the message is stored. The

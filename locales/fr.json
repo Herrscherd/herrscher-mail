@@ -888,5 +888,135 @@
     "id": "mail.error.sender_unverified",
     "description": "Erreur d'un message programmé dont l'expéditeur n'est plus vérifié",
     "other": "l'expéditeur du message n'est plus vérifié"
+  },
+  {
+    "id": "mail.kind.imap",
+    "description": "Aide du type imap",
+    "other": "Boîte IMAP lue en TLS ou STARTTLS, par exemple Proton Mail Bridge"
+  },
+  {
+    "id": "mail.setting.imap_host",
+    "description": "Aide du réglage imap host",
+    "other": "Nom du serveur IMAP, par exemple 127.0.0.1 pour Proton Mail Bridge"
+  },
+  {
+    "id": "mail.setting.imap_port",
+    "description": "Aide du réglage imap port",
+    "other": "Port du serveur IMAP, 993 par défaut en TLS et 143 en STARTTLS"
+  },
+  {
+    "id": "mail.setting.imap_security",
+    "description": "Aide du réglage imap security",
+    "other": "tls (par défaut) ou starttls, jamais une connexion en clair"
+  },
+  {
+    "id": "mail.setting.imap_user",
+    "description": "Aide du réglage imap user",
+    "other": "Identifiant de connexion du compte IMAP"
+  },
+  {
+    "id": "mail.setting.imap_address",
+    "description": "Aide du réglage imap address",
+    "other": "Adresse du compte, l'identifiant de connexion par défaut"
+  },
+  {
+    "id": "mail.setting.imap_fingerprint",
+    "description": "Aide du réglage imap fingerprint",
+    "other": "SHA-256 du certificat du serveur à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
+  },
+  {
+    "id": "mail.setting.imap_password",
+    "description": "Aide du réglage imap password",
+    "other": "Mot de passe d'application du compte IMAP, demandé une fois et jamais affiché"
+  },
+  {
+    "id": "mail.error.imap_insecure",
+    "description": "Erreur quand un serveur IMAP n'est pas joint en TLS ou STARTTLS",
+    "other": "un serveur IMAP ne se joint qu'en TLS ou STARTTLS, jamais en clair"
+  },
+  {
+    "id": "mail.error.imap_setting",
+    "description": "Erreur quand un réglage IMAP manque ou est mal formé",
+    "other": "un réglage IMAP manque ou est mal formé"
+  },
+  {
+    "id": "mail.error.imap_fingerprint",
+    "description": "Erreur quand l'empreinte du certificat IMAP est mal formée",
+    "other": "l'empreinte du certificat est un SHA-256 de 32 octets en hexadécimal"
+  },
+  {
+    "id": "mail.error.imap_certificate",
+    "description": "Erreur quand le certificat IMAP est refusé",
+    "other": "le certificat du serveur IMAP est refusé, son SHA-256 est {{.Seen}}"
+  },
+  {
+    "id": "mail.error.imap_no_starttls",
+    "description": "Erreur quand le serveur IMAP n'offre pas STARTTLS",
+    "other": "le serveur IMAP n'offre pas STARTTLS : la connexion n'est pas envoyée"
+  },
+  {
+    "id": "mail.error.imap_plaintext",
+    "description": "Erreur quand le serveur IMAP envoie des données avant la poignée de main TLS",
+    "other": "le serveur IMAP a envoyé des données avant la poignée de main TLS : la connexion est refusée"
+  },
+  {
+    "id": "mail.error.imap_malformed",
+    "description": "Erreur quand le serveur IMAP envoie une réponse qui n'est pas de l'IMAP",
+    "other": "le serveur IMAP a envoyé une réponse qui n'est pas de l'IMAP"
+  },
+  {
+    "id": "mail.error.imap_oversized",
+    "description": "Erreur quand le serveur IMAP envoie plus qu'une réponse ne peut contenir",
+    "other": "le serveur IMAP a envoyé plus qu'une réponse ne peut contenir"
+  },
+  {
+    "id": "mail.error.imap_login",
+    "description": "Erreur quand la connexion IMAP est refusée",
+    "other": "le serveur IMAP a refusé la connexion : vérifiez l'identifiant et le mot de passe d'application"
+  },
+  {
+    "id": "mail.error.imap_refused",
+    "description": "Erreur quand le serveur IMAP refuse une commande",
+    "other": "le serveur IMAP a refusé une commande"
+  },
+  {
+    "id": "mail.error.imap_read_only",
+    "description": "Erreur quand une modification est demandée sur une boîte IMAP",
+    "other": "cette boîte IMAP est en lecture seule : les modifications et les envois ne sont pas encore disponibles"
+  },
+  {
+    "id": "mail.error.imap_state",
+    "description": "Erreur quand le fichier d'état de synchronisation IMAP est illisible",
+    "other": "l'état de synchronisation IMAP est illisible : supprimez son fichier pour relire la boîte"
+  },
+  {
+    "id": "mail.error.imap_network",
+    "description": "Error imap_network",
+    "other": "le serveur IMAP est injoignable ou ne répond plus"
+  },
+  {
+    "id": "mail.error.imap_listing",
+    "description": "Error imap_listing",
+    "other": "le serveur IMAP n'a listé aucun dossier utilisable : rien n'a été supprimé"
+  },
+  {
+    "id": "mail.error.imap_folder_name",
+    "description": "Error imap_folder_name",
+    "other": "un nom de dossier IMAP contient un saut de ligne ou un NUL : le dossier est ignoré"
+  },
+  {
+    "id": "mail.error.imap_non_ascii",
+    "description": "Error imap_non_ascii",
+    "other": "l'identifiant et le mot de passe IMAP doivent être en ASCII : corrigez le réglage user, ou créez un mot de passe d'application sans caractère accentué"
+  },
+  {
+    "id": "mail.error.imap_address",
+    "description": "Error imap_address",
+    "other": "le réglage IMAP address doit être l'adresse de la boîte, nue, comme reader@example.test : l'identifiant sert si c'en est une"
+  },
+  {
+    "id": "mail.error.imap_search",
+    "description": "Error imap_search",
+    "other": "la recherche par adresse n'est pas disponible sur une boîte IMAP"
   }
 ]

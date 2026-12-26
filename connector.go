@@ -279,6 +279,7 @@ func acceptParam() contracts.OperationParam {
 
 func kinds() []contracts.ConnectorKind {
 	return []contracts.ConnectorKind{
+		imapKind(),
 		{
 			Name: kindGmail, Help: "mail.kind.gmail", SignIn: contracts.SignInOAuth,
 			OAuth: contracts.OAuthEndpoint{

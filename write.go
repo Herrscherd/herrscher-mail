@@ -224,6 +224,9 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 }
 
 func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan editPlan) (contracts.OperationOutput, error) {
+	if err := a.refuseWrites(); err != nil {
+		return contracts.OperationOutput{}, err
+	}
 	ids, err := requestedIDs(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -90,15 +91,31 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 	}
 }
 
+func TestTheKindsAreExactlyGmailAndIMAP(t *testing.T) {
+	var names []string
+	for _, kind := range kinds() {
+		names = append(names, kind.Name)
+	}
+	slices.Sort(names)
+	if want := []string{kindGmail, kindIMAP}; !slices.Equal(names, want) {
+		t.Fatalf("kind names = %v, want exactly %v", names, want)
+	}
+}
+
 func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
-	kinds := kinds()
-	if len(kinds) != 1 || kinds[0].Name != kindGmail {
-		t.Fatalf("kinds = %+v, want only gmail", kinds)
+	var gmail contracts.ConnectorKind
+	for _, kind := range kinds() {
+		if kind.Name == kindGmail {
+			gmail = kind
+		}
 	}
-	if kinds[0].OAuth.ClientIDSetting != settingClientID || kinds[0].OAuth.ClientID != "" {
-		t.Errorf("client id = %q with setting %q, want no built in value and the setting %s", kinds[0].OAuth.ClientID, kinds[0].OAuth.ClientIDSetting, settingClientID)
+	if gmail.Name != kindGmail {
+		t.Fatalf("kinds = %+v, want gmail", kinds())
 	}
-	scopes := kinds[0].OAuth.Scopes
+	if gmail.OAuth.ClientIDSetting != settingClientID || gmail.OAuth.ClientID != "" {
+		t.Errorf("client id = %q with setting %q, want no built in value and the setting %s", gmail.OAuth.ClientID, gmail.OAuth.ClientIDSetting, settingClientID)
+	}
+	scopes := gmail.OAuth.Scopes
 	if len(scopes) != 1 || scopes[0] != gmailModifyScope {
 		t.Errorf("scopes = %v, want only %s", scopes, gmailModifyScope)
 	}
