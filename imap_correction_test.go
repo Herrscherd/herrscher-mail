@@ -396,7 +396,7 @@ func TestIMAPKindDeclaresTheSecretPassword(t *testing.T) {
 }
 
 func TestIMAPWindowIsNewestFirstAndSharedAcrossFolders(t *testing.T) {
-	s := &imapSync{examinable: 2}
+	s := &imapSync{remaining: 2}
 	if got := s.window([]uint32{1, 4, 2, 3}); !slices.Equal(got, []uint32{4, 3}) {
 		t.Fatalf("window = %v, want the two newest UIDs [4 3]", got)
 	}

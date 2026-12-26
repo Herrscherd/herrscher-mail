@@ -34,20 +34,20 @@ type imapFolder struct {
 }
 
 type imapSync struct {
-	lib        *library
-	excluded   exclusions
-	exclude    string
-	conn       *imapConn
-	guard      *mailboxGuard
-	state      imapState
-	observed   uint64
-	messages   int
-	bytes      int
-	examinable int
+	lib       *library
+	excluded  exclusions
+	exclude   string
+	conn      *imapConn
+	guard     *mailboxGuard
+	state     imapState
+	observed  uint64
+	messages  int
+	bytes     int
+	remaining int
 }
 
 func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
-	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, examinable: examinable}
+	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
 }
 
 func (a *account) imapPass(ctx context.Context, lib *library, settings imapSettings) error {
@@ -266,8 +266,8 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 func (s *imapSync) window(uids []uint32) []uint32 {
 	newest := slices.Clone(uids)
 	slices.SortFunc(newest, func(a, b uint32) int { return cmp.Compare(b, a) })
-	kept := newest[:min(len(newest), s.examinable)]
-	s.examinable -= len(kept)
+	kept := newest[:min(len(newest), s.remaining)]
+	s.remaining -= len(kept)
 	return kept
 }
 
