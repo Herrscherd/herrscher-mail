@@ -55,7 +55,7 @@ func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged once", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	id := bySubject(t, syncIMAP(t, a))["Flagged once"].ID
-	path := filepath.Join(a.root, disk.MessagesDir, id+".json")
+	path := filepath.Join(a.root, storedMessagesDir, id+".json")
 	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	var unreadable *mailbox.UnreadableError
+	var unreadable *unreadableStoredMessageError
 	if _, err := passIMAP(t, a); !errors.As(err, &unreadable) {
 		t.Fatalf("pass with an unreadable message = %v, want unreadableStoredMessageError", err)
 	}
@@ -161,7 +161,7 @@ func TestIMAPFlagsNotAppliedAreReadAgainOnTheNextPass(t *testing.T) {
 func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	root := t.TempDir()
 	lib := newLibrary(root, disk.OSFiles())
-	if err := lib.put(mailbox.Message{ID: "igone"}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "igone"}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)

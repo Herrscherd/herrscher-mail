@@ -146,7 +146,7 @@ func TestRemovingAMessageIsNotBlockedByAnUnreadableDatesFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.remove("0d4"); err != nil {
+	if err = lib.Remove("0d4"); err != nil {
 		t.Fatalf("removing a message with an unreadable dates file = %v", err)
 	}
 	if lib.Has("0d4") {
@@ -200,7 +200,7 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 		if getErr != nil {
 			return getErr
 		}
-		return fresh.put(mailbox.WithLabels(message, mailbox.Change{Add: []string{mailbox.StarredLabel}}.Apply(message.LabelIDs)))
+		return fresh.Put(mailbox.WithLabels(message, mailbox.Change{Add: []string{mailbox.StarredLabel}}.Apply(message.LabelIDs)))
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestEvictionKeepsAMessageWithAWaitingDate(t *testing.T) {
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index, id := range []string{"1", "2", "3", "4"} {
-		if err := lib.put(mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
+		if err := lib.Put(mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}

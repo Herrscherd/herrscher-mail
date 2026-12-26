@@ -41,7 +41,7 @@ func populateBenchmarkStore(b *testing.B, lib *library, count int) {
 		if index%25 == 0 {
 			message.Attachments = []mailbox.Attachment{{Name: "contrat-signé.pdf", Type: "application/pdf"}}
 		}
-		if err := lib.put(message); err != nil {
+		if err := lib.Put(message); err != nil {
 			b.Fatal(err)
 		}
 	}

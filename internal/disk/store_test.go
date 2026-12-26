@@ -2,8 +2,10 @@ package disk
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -43,7 +45,7 @@ func checkIndexFollowsChangedFile(t *testing.T, subject string, keepTime bool) {
 	t.Helper()
 	root := t.TempDir()
 	putStoredMessage(t, root, "first")
-	path := filepath.Join(root, MessagesDir, "a1.json")
+	path := filepath.Join(root, messagesDir, "a1.json")
 	before, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +65,52 @@ func checkIndexFollowsChangedFile(t *testing.T, subject string, keepTime bool) {
 	indexed, known := reopened.Indexed("a1")
 	if !known || indexed.Subject != subject {
 		t.Fatalf("reopened index holds subject %q, want %q rebuilt from the file", indexed.Subject, subject)
+	}
+}
+
+func TestAnUnreadableMessageIsReportedAndItsFileKept(t *testing.T) {
+	root := t.TempDir()
+	putStoredMessage(t, root, "first")
+	path := filepath.Join(root, messagesDir, "a1.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(root, OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Unreadable(); !slices.Equal(got, []string{"a1"}) {
+		t.Fatalf("unreadable messages = %v, want a1", got)
+	}
+	_, err = reopened.Get("a1")
+	if unreadable, ok := errors.AsType[*mailbox.UnreadableError](err); !ok || unreadable.ID != "a1" {
+		t.Fatalf("Get = %v, want a1 reported unreadable", err)
+	}
+	if kept, readErr := os.ReadFile(path); readErr != nil || string(kept) != "{not json" {
+		t.Fatalf("the unreadable file holds %q (%v), want it untouched", kept, readErr)
+	}
+}
+
+func TestAFailedReplacementKeepsThePreviousMessage(t *testing.T) {
+	root := t.TempDir()
+	putStoredMessage(t, root, "first")
+	refused := errors.New("rename refused")
+	files := OSFiles()
+	files.Rename = func(string, string) error { return refused }
+	lib, err := Open(root, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = lib.Put(mailbox.Message{ID: "a1", Subject: "second"}); !errors.Is(err, refused) {
+		t.Fatalf("Put = %v, want the refused rename", err)
+	}
+	kept, err := lib.Get("a1")
+	if err != nil || kept.Subject != "first" {
+		t.Fatalf("the message holds subject %q (%v), want first", kept.Subject, err)
+	}
+	left, err := os.ReadDir(filepath.Join(root, messagesDir))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("the directory holds %d files (%v), want the message alone", len(left), err)
 	}
 }
 

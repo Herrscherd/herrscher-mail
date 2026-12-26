@@ -258,7 +258,7 @@ func eventsOf(page historyPage, observed uint64) []historyEvent {
 func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
 	switch event.kind {
 	case eventDeleted:
-		return s.settleRemote(event.id, event.observed, func() error { return s.library.remove(event.id) })
+		return s.settleRemote(event.id, event.observed, func() error { return s.library.Remove(event.id) })
 	case eventRelabeled:
 		return s.relabel(ctx, event)
 	case eventAdded:
@@ -293,7 +293,7 @@ func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []string, observed uint64) error {
 	_, err := s.library.Get(identifier)
 	switch {
-	case errors.Is(err, mailbox.ErrAbsent):
+	case errors.Is(err, ErrNoMessage):
 		return nil
 	case isUnreadableStored(err):
 		return s.fetchNew(ctx, identifier)
@@ -305,7 +305,7 @@ func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []st
 		if err != nil {
 			return err
 		}
-		return s.library.put(mailbox.WithLabels(message, labelIDs))
+		return s.library.Put(mailbox.WithLabels(message, labelIDs))
 	})
 }
 
@@ -408,7 +408,7 @@ func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	minimal, err := s.client.minimal(ctx, identifier)
 	switch {
 	case isNotFound(err):
-		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
 	case isUnreadableAnswer(err):
 		s.deferRetry(identifier)
 		return nil
@@ -440,10 +440,10 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	observed := s.guard.now()
 	remove := func() error {
-		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
 	}
 	discard := func() error {
-		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
 	}
 	if !s.client.budget.covers(requestsPerNewMessage) {
 		return errBudgetSpent
@@ -473,7 +473,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		if carryErr != nil {
 			return carryErr
 		}
-		return s.library.put(carried)
+		return s.library.Put(carried)
 	})
 }
 
@@ -544,7 +544,7 @@ func settled(err error, advance func()) error {
 }
 
 func isUnreadableStored(err error) bool {
-	_, found := errors.AsType[*mailbox.UnreadableError](err)
+	_, found := errors.AsType[*unreadableStoredMessageError](err)
 	return found
 }
 

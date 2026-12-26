@@ -322,7 +322,7 @@ func TestSearchMakesNoNetworkCall(t *testing.T) {
 
 func TestSearchIgnoresAMessageFileThatCannotBeRead(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	path := filepath.Join(config.Dir, config.Instance.String(), disk.MessagesDir, "s3.json")
+	path := filepath.Join(config.Dir, config.Instance.String(), storedMessagesDir, "s3.json")
 	intact, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	const stored = 3 * searchWindow
 	for index := range stored {
 		message := mailbox.Message{ID: fmt.Sprintf("m%04d", index), Subject: "Budget", Date: syncWhen().Add(-time.Duration(index) * time.Minute)}
-		if err = lib.put(message); err != nil {
+		if err = lib.Put(message); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -370,7 +370,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 
 func makeMessageUnreadable(t *testing.T, root, identifier string) {
 	t.Helper()
-	path := filepath.Join(root, disk.MessagesDir, identifier+".json")
+	path := filepath.Join(root, storedMessagesDir, identifier+".json")
 	if err := errors.Join(os.Remove(path), os.Mkdir(path, disk.DirMode)); err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func storeMessages(t *testing.T, messages ...mailbox.Message) *library {
 		t.Fatal(err)
 	}
 	for index := range messages {
-		if err = lib.put(messages[index].Bounded()); err != nil {
+		if err = lib.Put(messages[index].Bounded()); err != nil {
 			t.Fatal(err)
 		}
 	}

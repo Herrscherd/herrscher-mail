@@ -34,9 +34,19 @@ func openLibraryWith(root string, files disk.Files) (*library, error) {
 	return &library{store}, nil
 }
 
-func (l *library) put(message mailbox.Message) error {
-	if err := l.Put(message); err != nil {
-		return err
+func (l *library) Get(identifier string) (mailbox.Message, error) {
+	message, err := l.Store.Get(identifier)
+	return message, storeRefusal(err)
+}
+
+func (l *library) Load(identifier string) (mailbox.Message, error) {
+	message, err := l.Store.Load(identifier)
+	return message, storeRefusal(err)
+}
+
+func (l *library) Put(message mailbox.Message) error {
+	if err := l.Store.Put(message); err != nil {
+		return storeRefusal(err)
 	}
 	if slices.Contains(message.LabelIDs, gmailInbox) {
 		return l.forgetWaiting(message.ID)
@@ -44,11 +54,25 @@ func (l *library) put(message mailbox.Message) error {
 	return nil
 }
 
-func (l *library) remove(identifier string) error {
-	if err := l.Remove(identifier); err != nil {
+func (l *library) Remove(identifier string) error {
+	if err := l.discard(identifier); err != nil {
 		return err
 	}
 	return l.forgetWaiting(identifier)
+}
+
+func (l *library) discard(identifier string) error {
+	return l.Store.Remove(identifier)
+}
+
+func storeRefusal(err error) error {
+	if errors.Is(err, mailbox.ErrAbsent) {
+		return ErrNoMessage
+	}
+	if unreadable, ok := errors.AsType[*mailbox.UnreadableError](err); ok {
+		return &unreadableStoredMessageError{id: unreadable.ID}
+	}
+	return err
 }
 
 func (l *library) evict(limit int, waiting map[string]time.Time) error {
@@ -61,7 +85,7 @@ func (l *library) evict(limit int, waiting map[string]time.Time) error {
 	}
 	var failures []error
 	for index := range victims {
-		failures = append(failures, l.remove(victims[index].ID))
+		failures = append(failures, l.Remove(victims[index].ID))
 	}
 	return errors.Join(failures...)
 }

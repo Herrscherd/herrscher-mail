@@ -599,7 +599,7 @@ func TestAnExcludedMessageAlreadyStoredIsHiddenFromTheListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(mailbox.Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{mailbox.SentLabel}}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "bank", Thread: "thread-bank", From: fakeAddress, To: bankAddress, Date: base.Add(time.Hour), Domains: []string{"bank.example"}, LabelIDs: []string{mailbox.SentLabel}}); err != nil {
 		t.Fatal(err)
 	}
 	now = base.Add(4 * mailbox.Day)

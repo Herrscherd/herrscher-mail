@@ -419,7 +419,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 func TestAReplyToAnExcludedMessageIsRefusedLikeAnAbsentOne(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t, "partner.test")
 	for _, reply := range []string{"m1", "missing"} {
-		if _, err := writeDraft(t, instance, config, map[string]string{paramReply: reply}); !errors.Is(err, mailbox.ErrAbsent) {
+		if _, err := writeDraft(t, instance, config, map[string]string{paramReply: reply}); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("reply to %q = %v, want ErrNoMessage", reply, err)
 		}
 	}

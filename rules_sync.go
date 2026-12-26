@@ -134,14 +134,14 @@ func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, er
 		for index := range verdicts {
 			verdict := verdicts[index]
 			message, err := s.library.Get(verdict.Message.ID)
-			if errors.Is(err, mailbox.ErrAbsent) {
+			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
 			if err != nil {
 				failures = append(failures, err)
 				continue
 			}
-			if putErr := s.library.put(mailbox.MarkVerdict(message, verdict)); putErr != nil {
+			if putErr := s.library.Put(mailbox.MarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 				continue
 			}
@@ -158,14 +158,14 @@ func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 		for index := range verdicts {
 			verdict := verdicts[index]
 			message, err := s.library.Get(verdict.Message.ID)
-			if errors.Is(err, mailbox.ErrAbsent) {
+			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
 			if err != nil {
 				failures = append(failures, err)
 				continue
 			}
-			if putErr := s.library.put(mailbox.UnmarkVerdict(message, verdict)); putErr != nil {
+			if putErr := s.library.Put(mailbox.UnmarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 			}
 		}
@@ -182,7 +182,7 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 	var touched []string
 	for index := range verdicts {
 		message, err := s.library.Get(verdicts[index].Message.ID)
-		if errors.Is(err, mailbox.ErrAbsent) {
+		if errors.Is(err, ErrNoMessage) {
 			continue
 		}
 		if err != nil {
@@ -190,7 +190,7 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 			continue
 		}
 		message = mailbox.WithLabels(message, edit.Apply(message.LabelIDs))
-		if putErr := s.library.put(message); putErr != nil {
+		if putErr := s.library.Put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue
 		}
@@ -212,7 +212,7 @@ func (l *library) forgetRule(name string) error {
 			failures = append(failures, err)
 			continue
 		}
-		if putErr := l.put(mailbox.ForgetRule(message, name)); putErr != nil {
+		if putErr := l.Put(mailbox.ForgetRule(message, name)); putErr != nil {
 			failures = append(failures, putErr)
 		}
 	}
@@ -221,11 +221,11 @@ func (l *library) forgetRule(name string) error {
 
 func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) {
 	previous, err := lib.Get(message.ID)
-	if _, unreadable := errors.AsType[*mailbox.UnreadableError](err); unreadable {
+	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
 		message.RulesClosed = true
 		return message, nil
 	}
-	if errors.Is(err, mailbox.ErrAbsent) {
+	if errors.Is(err, ErrNoMessage) {
 		message.RulesClosed = behindHorizon(message, lib)
 		return message, nil
 	}

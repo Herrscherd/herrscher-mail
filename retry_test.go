@@ -140,7 +140,7 @@ func assertOthersLandWhileBlocked(t *testing.T, fake *fakeGmail, connector *cont
 
 func TestABrokenLocalCopyAnsweringServerErrorDoesNotBlockNewMail(t *testing.T) {
 	fake, connector, config, ids := syncedMailbox(t, 3)
-	damaged := filepath.Join(instanceRoot(config), disk.MessagesDir, ids[0]+".json")
+	damaged := filepath.Join(instanceRoot(config), storedMessagesDir, ids[0]+".json")
 	if err := os.WriteFile(damaged, []byte("{nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}

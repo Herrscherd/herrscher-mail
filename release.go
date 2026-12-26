@@ -108,7 +108,7 @@ func (s *gmailSync) decideRelease(identifier string) (releaseDecision, error) {
 
 func (s *gmailSync) putReleased(identifier string) error {
 	message, err := s.library.Get(identifier)
-	if errors.Is(err, mailbox.ErrAbsent) {
+	if errors.Is(err, ErrNoMessage) {
 		return s.library.forgetSnoozes(identifier)
 	}
 	if err != nil {
@@ -118,5 +118,5 @@ func (s *gmailSync) putReleased(identifier string) error {
 		return s.library.forgetSnoozes(identifier)
 	}
 	released := mailbox.Change{Add: []string{gmailInbox, mailbox.UnreadLabel}}
-	return s.library.put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
+	return s.library.Put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
 }

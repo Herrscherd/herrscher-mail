@@ -150,7 +150,7 @@ func TestAWriteToAFolderTheMessageIsNotInIsRefusedBeforeAnyRemoteWrite(t *testin
 func TestAnUnknownOrExcludedIDRefusesTheWholeCallBeforeAnyRemoteWrite(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1,zz9", paramTo: choiceRead})
-	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, mailbox.ErrAbsent) {
+	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("mark with an unknown id = %v, want ErrNoMessage", err)
 	}
 	if got := modifyCount(fake); got != 0 {
@@ -313,7 +313,7 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
+	if err := lib.Put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
@@ -348,7 +348,7 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(message); err != nil {
+	if err := lib.Put(message); err != nil {
 		t.Fatal(err)
 	}
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
@@ -357,7 +357,7 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 		operationSnooze: editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramUntil: until}),
 	}
 	for name, call := range calls {
-		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, mailbox.ErrAbsent) {
+		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("%s of a message excluded beyond the cut = %v, want ErrNoMessage", name, err)
 		}
 	}

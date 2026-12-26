@@ -152,7 +152,7 @@ func TestIMAPEntryMissingFromTheLibraryIsReread(t *testing.T) {
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Again", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	lib := syncIMAP(t, a)
-	if err := lib.remove(imapIdentity("INBOX", 1, uid)); err != nil {
+	if err := lib.Remove(imapIdentity("INBOX", 1, uid)); err != nil {
 		t.Fatal(err)
 	}
 	if _, found := bySubject(t, syncIMAP(t, a))["Again"]; !found {
@@ -474,7 +474,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	root := t.TempDir()
 	lib := newLibrary(root, disk.OSFiles())
 	const identity = "ikeep"
-	if err := lib.put(mailbox.Message{ID: identity}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: identity}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)

@@ -151,7 +151,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())
@@ -189,7 +189,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
@@ -230,7 +230,7 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", From: "bank@bank.example", Subject: "Colis", Domains: []string{"bank.example"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
@@ -249,7 +249,7 @@ func TestRuleCarriedAcrossARefetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", RulesSeen: []string{"shop"}, RulesMatched: []string{"shop"}}); err != nil {
 		t.Fatal(err)
 	}
 	refetched, carryErr := carryRules(mailbox.Message{ID: "n1", Subject: "Colis"}, lib)

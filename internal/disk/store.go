@@ -9,12 +9,13 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-// Names of the files and directories of the store, relative to its root.
+// Names of the files of the store, relative to its root.
 const (
-	MessagesDir = "messages"
-	LabelsFile  = "labels.json"
-	IndexFile   = "index.json"
-	HorizonFile = "rules_horizon.json"
+	LabelsFile = "labels.json"
+	IndexFile  = "index.json"
+
+	messagesDir = "messages"
+	horizonFile = "rules_horizon.json"
 )
 
 // Store is the message store of one account, kept as JSON files.
@@ -24,8 +25,6 @@ type Store struct {
 	broken  map[string]bool
 	files   Files
 }
-
-var _ mailbox.Store = (*Store)(nil)
 
 // New returns an empty store on root, with the given file operations.
 func New(root string, files Files) *Store {
@@ -66,7 +65,7 @@ func (s *Store) Root() string {
 
 // Prepare creates the messages directory and drops the index so that it is rebuilt.
 func (s *Store) Prepare() error {
-	if err := os.MkdirAll(filepath.Join(s.root, MessagesDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), DirMode); err != nil {
 		return err
 	}
 	err := os.Remove(filepath.Join(s.root, IndexFile))
@@ -91,7 +90,7 @@ func (s *Store) Load(identifier string) (mailbox.Message, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return message, mailbox.ErrAbsent
 	}
-	found, err := s.ReadJSON(filepath.Join(MessagesDir, identifier+".json"), &message)
+	found, err := s.ReadJSON(filepath.Join(messagesDir, identifier+".json"), &message)
 	if err != nil {
 		return message, err
 	}
@@ -106,10 +105,10 @@ func (s *Store) Put(message mailbox.Message) error {
 	if !mailbox.ValidMessageID(message.ID) {
 		return mailbox.ErrAbsent
 	}
-	if err := os.MkdirAll(filepath.Join(s.root, MessagesDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), DirMode); err != nil {
 		return err
 	}
-	if err := s.WriteJSON(filepath.Join(MessagesDir, message.ID+".json"), message); err != nil {
+	if err := s.WriteJSON(filepath.Join(messagesDir, message.ID+".json"), message); err != nil {
 		return err
 	}
 	s.entries[message.ID] = message.Indexed()
@@ -122,7 +121,7 @@ func (s *Store) Remove(identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
-	if err := s.RemoveFile(filepath.Join(MessagesDir, identifier+".json")); err != nil {
+	if err := s.RemoveFile(filepath.Join(messagesDir, identifier+".json")); err != nil {
 		return err
 	}
 	delete(s.entries, identifier)
@@ -176,7 +175,7 @@ func (s *Store) DropWhere(drop func(mailbox.Message) bool) error {
 }
 
 func (s *Store) storedIDs() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, MessagesDir))
+	entries, err := os.ReadDir(filepath.Join(s.root, messagesDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

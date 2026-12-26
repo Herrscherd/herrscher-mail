@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -189,7 +188,7 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 	remote.LabelIDs = slices.DeleteFunc(slices.Clone(remote.LabelIDs), func(labelID string) bool { return labelID == mailbox.StarredLabel })
 	fake.messages["n1"] = remote
 	fake.mu.Unlock()
-	path := filepath.Join(config.Dir, config.Instance.String(), disk.MessagesDir, "n1.json")
+	path := filepath.Join(config.Dir, config.Instance.String(), storedMessagesDir, "n1.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -214,10 +213,10 @@ func TestRuleCarriedWhenTheStoredCopyIsIllegibleKeepsNoReplay(t *testing.T) {
 	if err = lib.saveRules([]mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(lib.Root(), disk.MessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(lib.Root(), storedMessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	refetched, err := carryRules(mailbox.Message{ID: "n1", Subject: "Colis", Date: ruleFuture()}, lib)
@@ -238,16 +237,16 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldDate := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err = lib.put(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = lib.evict(1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = lib.Get("old"); !errors.Is(err, mailbox.ErrAbsent) {
+	if _, err = lib.Get("old"); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("old message after eviction = %v, want ErrNoMessage", err)
 	}
 	refetched, err := carryRules(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}, lib)
@@ -271,13 +270,13 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(lib.Root(), disk.MessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(lib.Root(), storedMessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
@@ -303,7 +302,7 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"n1", "n2"} {
-		if err = lib.put(mailbox.Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+		if err = lib.Put(mailbox.Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -414,7 +413,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())

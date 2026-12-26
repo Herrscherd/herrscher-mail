@@ -7,8 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+)
+
+const (
+	storedMessagesDir = "messages"
+	storedHorizonFile = "rules_horizon.json"
 )
 
 func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
@@ -17,14 +21,14 @@ func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"../labels", "a/b", "", "a.b", "..", "x y"} {
-		if err := lib.put(mailbox.Message{ID: id}); !errors.Is(err, mailbox.ErrAbsent) {
+		if err := lib.Put(mailbox.Message{ID: id}); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("put(%q) = %v, want ErrNoMessage", id, err)
 		}
-		if _, err := lib.Get(id); !errors.Is(err, mailbox.ErrAbsent) {
+		if _, err := lib.Get(id); !errors.Is(err, ErrNoMessage) {
 			t.Errorf("get(%q) = %v, want ErrNoMessage", id, err)
 		}
 	}
-	if err := lib.put(mailbox.Message{ID: "abc-DEF_9"}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "abc-DEF_9"}); err != nil {
 		t.Fatalf("a non hexadecimal Gmail-style identifier is refused: %v", err)
 	}
 }
@@ -37,7 +41,7 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for index, id := range []string{"1", "2", "3", "4"} {
 		message := mailbox.Message{ID: id, Date: base.Add(time.Duration(index) * time.Hour), Starred: id == "1"}
-		if err := lib.put(message); err != nil {
+		if err := lib.Put(message); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +55,7 @@ func TestEvictionDropsTheOldestUnstarredMessagesFirst(t *testing.T) {
 	if len(kept) != 2 || kept[0] != "4" || kept[1] != "1" {
 		t.Fatalf("kept %v, want the newest 4 and the starred 1", kept)
 	}
-	if _, err := os.Stat(filepath.Join(lib.Root(), disk.MessagesDir, "2.json")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(lib.Root(), storedMessagesDir, "2.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the evicted message file is still there: %v", err)
 	}
 }
@@ -72,7 +76,7 @@ func snoozedLibrary(t *testing.T, labels ...string) *library {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: labels}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: labels}); err != nil {
 		t.Fatal(err)
 	}
 	if err := lib.saveSnoozes(map[string]time.Time{"m1": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}); err != nil {
@@ -83,7 +87,7 @@ func snoozedLibrary(t *testing.T, labels ...string) *library {
 
 func TestPuttingAMessageBackInTheInboxForgetsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: []string{gmailInbox}}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: []string{gmailInbox}}); err != nil {
 		t.Fatal(err)
 	}
 	if snoozedAt(t, lib) {
@@ -93,7 +97,7 @@ func TestPuttingAMessageBackInTheInboxForgetsItsSnooze(t *testing.T) {
 
 func TestPuttingAMessageOutsideTheInboxKeepsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.put(mailbox.Message{ID: "m1", LabelIDs: []string{"SENT"}}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: []string{"SENT"}}); err != nil {
 		t.Fatal(err)
 	}
 	if !snoozedAt(t, lib) {
@@ -103,7 +107,7 @@ func TestPuttingAMessageOutsideTheInboxKeepsItsSnooze(t *testing.T) {
 
 func TestRemovingAMessageForgetsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.remove("m1"); err != nil {
+	if err := lib.Remove("m1"); err != nil {
 		t.Fatal(err)
 	}
 	if snoozedAt(t, lib) {
@@ -111,12 +115,12 @@ func TestRemovingAMessageForgetsItsSnooze(t *testing.T) {
 	}
 }
 
-func TestTheStoreRemovalAloneKeepsTheSnooze(t *testing.T) {
+func TestDiscardingAMessageKeepsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.Remove("m1"); err != nil {
+	if err := lib.discard("m1"); err != nil {
 		t.Fatal(err)
 	}
 	if !snoozedAt(t, lib) {
-		t.Fatal("the persistence removal forgot the snooze, the report effect leaked into the store")
+		t.Fatal("a discarded message no longer waits for its snooze")
 	}
 }

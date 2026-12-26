@@ -398,7 +398,7 @@ func (s *imapSync) fetchOne(info imapFolderInfo, state *imapFolder, uid uint32, 
 	message := buildIMAPMessage(identity, []byte(body.text), truncated || header.truncated, labels, internal)
 	s.messages++
 	s.bytes += len(body.text) + len(header.text)
-	applied, err := s.guard.commit(identity, s.observed, func() error { return s.lib.put(message) })
+	applied, err := s.guard.commit(identity, s.observed, func() error { return s.lib.Put(message) })
 	if err != nil || !applied {
 		return err
 	}
@@ -491,7 +491,7 @@ func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record ima
 		return true, nil
 	}
 	message, err := s.lib.Get(identity)
-	if errors.Is(err, mailbox.ErrAbsent) {
+	if errors.Is(err, ErrNoMessage) {
 		return true, nil
 	}
 	if err != nil {
@@ -502,7 +502,7 @@ func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record ima
 		return true, nil
 	}
 	updated := mailbox.WithLabels(message, labels)
-	return s.guard.commit(identity, s.observed, func() error { return s.lib.put(updated) })
+	return s.guard.commit(identity, s.observed, func() error { return s.lib.Put(updated) })
 }
 
 func incrementalSince(state *imapFolder, selection imapSelection) uint64 {
@@ -513,7 +513,7 @@ func incrementalSince(state *imapFolder, selection imapSelection) uint64 {
 }
 
 func (s *imapSync) remove(identity string) (bool, error) {
-	return s.guard.commit(identity, s.observed, func() error { return s.lib.remove(identity) })
+	return s.guard.commit(identity, s.observed, func() error { return s.lib.Remove(identity) })
 }
 
 func identitiesOf(known map[uint32]string) []string {
