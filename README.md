@@ -656,10 +656,11 @@ the box's addresses, in any folder, and not a draft. The box's addresses include
 aliases: those Gmail lists, or on IMAP only those of the `aliases` setting. Bounces
 (`multipart/report`, a missing or unreadable sender, `mailer-daemon` or `postmaster`)
 and automatic replies (`Auto-Submitted` other than `no`) do not count. A message that
-an exclusion covers is not stored, so it does not count either. An answered send stays
-answered for as long as it is stored: its reply can be evicted without raising a notice
-again. The answer is forgotten at the first complete pass after the send itself left
-the local storage.
+an exclusion covers when a pass reads it is not stored, so it does not count either. A
+reply stored before the exclusion was added did arrive: it still counts until a sync
+removes it, and the answer it gave stays. An answered send stays answered for as long as
+it is stored: its reply can be evicted without raising a notice again. The answer is
+forgotten at the first complete pass after the send itself left the local storage.
 
 When the delay has passed without reply, one operator notice names the recipient,
 the subject and the delay. The notice is withdrawn when a reply is read, when the
@@ -695,9 +696,9 @@ is on the retry list because the server's answer for it is unreadable or too lar
 when a full listing of the box stops at 5000 messages before it reaches the reply.
 
 On IMAP the Sent folder is the one the server marks `\Sent`, whatever its name: without
-that mark, nothing is tracked. A send moved out of it is no longer tracked. Without the
-`aliases` setting, a send from an alias is not tracked, and a later message from an
-alias in the thread counts as a reply.
+that mark, nothing is tracked. A send moved out of it is no longer tracked once a pass
+has read that folder again. Without the `aliases` setting, a send from an alias is not
+tracked, and a later message from an alias in the thread counts as a reply.
 
 After a UIDVALIDITY change, an old entry that was not read again is an unknown state:
 it changes nothing. It raises no notice, withdraws none and does not protect from
@@ -729,9 +730,9 @@ notice of a send that is not stored, which may not be read again yet, even if it
 its delay or an exclusion changed: the next complete pass settles it.
 
 Eviction does not remove an unanswered tracked send, so that its notice can still be
-raised, except a send known in the Sent folder only by its old entry. An unreadable follow-up file evicts nothing, and neither does an unreadable
-`imap.json`: the follow-ups of the box are then refused, and no follow-up notice is
-raised or withdrawn.
+raised, except a send known in the Sent folder only by its old entry. An unreadable
+follow-up file evicts nothing, and neither does an unreadable `imap.json`: the
+follow-ups of the box are then refused, and no follow-up notice is raised or withdrawn.
 
 The `followups` operation (read only) lists the open follow-ups only, that is the
 tracked sends without reply, nearest due first, with their due date and state:
