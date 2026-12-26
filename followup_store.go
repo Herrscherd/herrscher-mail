@@ -2,7 +2,6 @@ package mail
 
 import (
 	"errors"
-	"maps"
 	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
@@ -155,7 +154,7 @@ func (s *noticeState) raiseFollowups(due []mailbox.FollowTrack) bool {
 	return changed
 }
 
-func (a *account) followProtected(lib *library) (map[string]time.Time, error) {
+func (a *account) followProtected(lib *library) (mailbox.Protected, error) {
 	state, err := lib.followState()
 	if err != nil {
 		return nil, err
@@ -165,16 +164,9 @@ func (a *account) followProtected(lib *library) (map[string]time.Time, error) {
 		return nil, err
 	}
 	plan := mailbox.PlanFollowups(lib.List(), state, scope)
-	protected := make(map[string]time.Time, len(plan.Open))
+	protected := make(mailbox.Protected, len(plan.Open))
 	for position := range plan.Open {
-		protected[plan.Open[position].Message.ID] = time.Time{}
+		protected.Protect(plan.Open[position].Message.ID)
 	}
 	return protected, nil
-}
-
-func mergeProtected(snoozed, followed map[string]time.Time) map[string]time.Time {
-	kept := make(map[string]time.Time, len(snoozed)+len(followed))
-	maps.Copy(kept, snoozed)
-	maps.Copy(kept, followed)
-	return kept
 }

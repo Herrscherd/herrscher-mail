@@ -2,7 +2,6 @@ package mail
 
 import (
 	"slices"
-	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -40,7 +39,7 @@ func systemFolders() []string {
 type placement struct {
 	names      map[string]string
 	users      []string
-	snoozed    map[string]time.Time
+	snoozed    mailbox.Snoozes
 	unreadable error
 }
 
@@ -62,8 +61,7 @@ func (p placement) trashedOrSpam(message mailbox.Message) bool {
 }
 
 func (p placement) waiting(message mailbox.Message) bool {
-	_, found := p.snoozed[message.ID]
-	return found
+	return p.snoozed.Holds(message.ID)
 }
 
 func (p placement) in(message mailbox.Message, folder string) bool {
@@ -149,8 +147,8 @@ func (l *library) layout() (placement, error) {
 			users = append(users, item.Name)
 		}
 	}
-	dates, snoozesErr := l.snoozeDates()
-	return placement{names: names, users: users, snoozed: dates, unreadable: snoozesErr}, nil
+	snoozes, snoozesErr := l.Snoozes()
+	return placement{names: names, users: users, snoozed: snoozes, unreadable: snoozesErr}, nil
 }
 
 func folderCounts(messages []mailbox.Message, layout placement) []folderCount {

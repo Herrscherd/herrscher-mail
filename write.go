@@ -207,7 +207,7 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 		return err
 	}
 	if edit.TouchesSnoozes() {
-		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
+		if _, snoozeErr := lib.Snoozes(); snoozeErr != nil {
 			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
 		}
 	}
@@ -232,14 +232,14 @@ func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []
 
 func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit mailbox.Change) error {
 	guard := a.guards.of(a.root)
-	prior := make(map[string]time.Time)
+	prior := make(mailbox.Snoozes)
 	err := guard.mutate(ids, func() error {
-		return lib.withSnoozes(func(dates map[string]time.Time) {
+		return lib.withSnoozes(func(snoozes mailbox.Snoozes) {
 			for _, identifier := range ids {
-				if previous, waiting := dates[identifier]; waiting {
+				if previous, waiting := snoozes[identifier]; waiting {
 					prior[identifier] = previous
 				}
-				dates[identifier] = edit.Until
+				snoozes[identifier] = edit.Until
 			}
 		})
 	})
@@ -252,21 +252,21 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 			if !definitelyNotApplied(remoteErr) {
 				return settleDates(lib, ids, edit)
 			}
-			return lib.withSnoozes(func(dates map[string]time.Time) {
-				restorePrior(dates, ids, prior)
+			return lib.withSnoozes(func(snoozes mailbox.Snoozes) {
+				restorePrior(snoozes, ids, prior)
 			})
 		}))
 	}
 	return guard.mutate(ids, func() error { return a.applyEdit(ids, edit) })
 }
 
-func restorePrior(dates map[string]time.Time, ids []string, prior map[string]time.Time) {
+func restorePrior(snoozes mailbox.Snoozes, ids []string, prior mailbox.Snoozes) {
 	for _, identifier := range ids {
 		if previous, waiting := prior[identifier]; waiting {
-			dates[identifier] = previous
+			snoozes[identifier] = previous
 			continue
 		}
-		delete(dates, identifier)
+		delete(snoozes, identifier)
 	}
 }
 
@@ -303,9 +303,9 @@ func applyLabels(lib *library, ids []string, edit mailbox.Change) ([]string, err
 func settleDates(lib *library, ids []string, edit mailbox.Change) error {
 	switch {
 	case !edit.Until.IsZero():
-		return lib.withSnoozes(func(dates map[string]time.Time) {
+		return lib.withSnoozes(func(snoozes mailbox.Snoozes) {
 			for _, identifier := range ids {
-				dates[identifier] = edit.Until
+				snoozes[identifier] = edit.Until
 			}
 		})
 	case edit.ClearSnooze:

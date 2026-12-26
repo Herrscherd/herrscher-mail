@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -179,7 +180,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 }
 
 func (a *account) evict(lib *library) error {
-	dates, err := lib.snoozeDates()
+	snoozes, err := lib.Snoozes()
 	if errors.Is(err, ErrSnoozesUnreadable) {
 		return nil
 	}
@@ -193,7 +194,9 @@ func (a *account) evict(lib *library) error {
 	if err != nil {
 		return err
 	}
-	return lib.evict(a.capacity, mergeProtected(dates, followed))
+	protected := snoozes.Protected()
+	maps.Copy(protected, followed)
+	return lib.evict(a.capacity, protected)
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {
