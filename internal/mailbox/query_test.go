@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func criterionOf(err error) string {
+func criterionOf(err error) Criterion {
 	if refused, ok := errors.AsType[CriterionError](err); ok {
 		return refused.Criterion
 	}
@@ -18,7 +18,8 @@ func criterionOf(err error) string {
 
 func TestQueryRefusesEachCriterionByName(t *testing.T) {
 	refusals := []struct {
-		name, words, from, to, criterion string
+		name, words, from, to string
+		criterion             Criterion
 	}{
 		{"words too long", strings.Repeat("a", maxQueryBytes+1), "", "", CriterionQuery},
 		{"too many words", "a b c d e f g h i", "", "", CriterionQuery},
