@@ -11,6 +11,10 @@ import (
 const (
 	// UserLabelType is the type of the labels that a rule may act on.
 	UserLabelType = "user"
+	// ActionArchive is the action and the folder of the messages out of the inbox.
+	ActionArchive = "archive"
+	// ActionTrash is the action and the folder of the messages in the trash.
+	ActionTrash = "trash"
 
 	maxRules       = 50
 	maxRuleActions = 5
@@ -21,8 +25,6 @@ const (
 	ruleUnstar     = "unstar"
 	ruleRead       = "read"
 	ruleUnread     = "unread"
-	ruleArchive    = "archive"
-	ruleTrash      = "trash"
 )
 
 var (
@@ -113,7 +115,7 @@ func ParseRuleActions(raw string) ([]string, error) {
 
 // CheckRuleAction refuses an action on a label the box does not hold or on a system label.
 func CheckRuleAction(token string, labels []Label) error {
-	if _, fixed := fixedChange(token, Folders{}); fixed {
+	if isFixedAction(token) {
 		return nil
 	}
 	_, name, _ := strings.Cut(token, ruleSeparator)
@@ -167,14 +169,14 @@ func EvaluateRules(message Message, checks []RuleCheck, labels []Label, folders 
 			continue
 		}
 		verdict.Matched = append(verdict.Matched, check.Rule.Name)
-		destination := check.Rule.Destination()
+		destination := check.Rule.destination()
 		moves := destination == "" || claimedDestination == "" || claimedDestination == destination
 		if moves && destination != "" {
 			claimedDestination = destination
 		}
-		full := check.Rule.Edit(labels, folders, moves)
-		verdict.Edit = verdict.Edit.With(full.Excluding(claimed))
-		claimed = UnionIDs(claimed, full.IDs())
+		full := check.Rule.edit(labels, folders, moves)
+		verdict.Edit = verdict.Edit.with(full.excluding(claimed))
+		claimed = UnionIDs(claimed, full.ids())
 	}
 	return verdict
 }
@@ -184,7 +186,7 @@ func GroupByEdit(verdicts []Verdict) []Batch {
 	var batches []Batch
 	for index := range verdicts {
 		verdict := verdicts[index]
-		position := slices.IndexFunc(batches, func(batch Batch) bool { return batch.Edit.SameEdit(verdict.Edit) })
+		position := slices.IndexFunc(batches, func(batch Batch) bool { return batch.Edit.sameEdit(verdict.Edit) })
 		if position < 0 {
 			batches = append(batches, Batch{Edit: verdict.Edit})
 			position = len(batches) - 1
@@ -228,8 +230,7 @@ func ForgetRule(message Message, name string) Message {
 	return message
 }
 
-// Destination is the move of the rule, archive or trash, or empty when it moves nothing.
-func (r Rule) Destination() string {
+func (r Rule) destination() string {
 	index := slices.IndexFunc(r.Actions, moveAction)
 	if index < 0 {
 		return ""
@@ -237,14 +238,13 @@ func (r Rule) Destination() string {
 	return r.Actions[index]
 }
 
-// Edit is the change the rule makes to a message, leaving out its moves when moves is false.
-func (r Rule) Edit(labels []Label, folders Folders, moves bool) Change {
+func (r Rule) edit(labels []Label, folders Folders, moves bool) Change {
 	var total Change
 	for _, token := range r.Actions {
 		if !moves && moveAction(token) {
 			continue
 		}
-		total = total.With(actionChange(token, labels, folders))
+		total = total.with(actionChange(token, labels, folders))
 	}
 	return total
 }
@@ -261,11 +261,16 @@ func (r Rule) Missing(labels []Label) []string {
 }
 
 func validRuleAction(token string) bool {
-	if _, fixed := fixedChange(token, Folders{}); fixed {
+	if isFixedAction(token) {
 		return true
 	}
 	kind, name, found := strings.Cut(token, ruleSeparator)
 	return found && (kind == ruleLabel || kind == ruleUnlabel) && name != ""
+}
+
+func isFixedAction(token string) bool {
+	_, fixed := fixedChange(token, Folders{})
+	return fixed
 }
 
 func fixedChange(token string, folders Folders) (Change, bool) {
@@ -278,9 +283,9 @@ func fixedChange(token string, folders Folders) (Change, bool) {
 		return Change{Remove: []string{UnreadLabel}}, true
 	case ruleUnread:
 		return Change{Add: []string{UnreadLabel}}, true
-	case ruleArchive:
+	case ActionArchive:
 		return ArchiveChange(folders.Inbox), true
-	case ruleTrash:
+	case ActionTrash:
 		return TrashChange(folders.Inbox, folders.Trash), true
 	}
 	return Change{}, false
@@ -310,7 +315,7 @@ func ruleLabelOf(labels []Label, wanted string) (Label, bool) {
 }
 
 func missingLabel(token string, labels []Label) string {
-	if _, fixed := fixedChange(token, Folders{}); fixed {
+	if isFixedAction(token) {
 		return ""
 	}
 	_, name, _ := strings.Cut(token, ruleSeparator)
@@ -321,7 +326,7 @@ func missingLabel(token string, labels []Label) string {
 }
 
 func moveAction(token string) bool {
-	return token == ruleArchive || token == ruleTrash
+	return token == ActionArchive || token == ActionTrash
 }
 
 func destinationCount(actions []string) int {

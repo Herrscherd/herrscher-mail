@@ -17,8 +17,8 @@ const (
 	folderSnoozed = "snoozed"
 	folderSent    = "sent"
 	folderDrafts  = "drafts"
-	folderArchive = "archive"
-	folderTrash   = "trash"
+	folderArchive = mailbox.ActionArchive
+	folderTrash   = mailbox.ActionTrash
 	folderSpam    = "spam"
 	folderAll     = "all"
 	stateUnread   = "unread"

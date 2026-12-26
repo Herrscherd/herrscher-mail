@@ -37,6 +37,7 @@ func (s *gmailSync) applyRules(ctx context.Context) error {
 func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]mailbox.Verdict, error) {
 	var verdicts []mailbox.Verdict
 	var failures []error
+	var checks []mailbox.RuleCheck
 	entries := s.library.list()
 	for index := range entries {
 		entry := entries[index]
@@ -52,7 +53,7 @@ func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 		if s.exclusions.ExcludesMessage(message) {
 			continue
 		}
-		checks, err := ruleChecks(pending)
+		checks, err = appendRuleChecks(checks[:0], pending)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -62,13 +63,12 @@ func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 	return verdicts, errors.Join(failures...)
 }
 
-func ruleChecks(pending []mailbox.Rule) ([]mailbox.RuleCheck, error) {
-	checks := make([]mailbox.RuleCheck, 0, len(pending))
+func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mailbox.RuleCheck, error) {
 	for index := range pending {
 		rule := pending[index]
 		request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
 		if err != nil {
-			return nil, err
+			return checks, err
 		}
 		checks = append(checks, mailbox.RuleCheck{Rule: rule, Query: request.query})
 	}

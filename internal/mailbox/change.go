@@ -47,13 +47,11 @@ func (c Change) TouchesSnoozes() bool {
 	return !c.Until.IsZero() || c.ClearSnooze
 }
 
-// IDs lists the labels the change adds or removes.
-func (c Change) IDs() []string {
+func (c Change) ids() []string {
 	return slices.Concat(c.Add, c.Remove)
 }
 
-// Excluding drops the given labels from the change.
-func (c Change) Excluding(identifiers []string) Change {
+func (c Change) excluding(identifiers []string) Change {
 	return Change{
 		Add:         slices.DeleteFunc(slices.Clone(c.Add), func(id string) bool { return slices.Contains(identifiers, id) }),
 		Remove:      slices.DeleteFunc(slices.Clone(c.Remove), func(id string) bool { return slices.Contains(identifiers, id) }),
@@ -62,8 +60,7 @@ func (c Change) Excluding(identifiers []string) Change {
 	}
 }
 
-// With merges next into the change, next winning on a label both name.
-func (c Change) With(next Change) Change {
+func (c Change) with(next Change) Change {
 	return Change{
 		Add:         UnionIDs(withoutIDs(c.Add, next.Remove), next.Add),
 		Remove:      UnionIDs(withoutIDs(c.Remove, next.Add), next.Remove),
@@ -72,8 +69,7 @@ func (c Change) With(next Change) Change {
 	}
 }
 
-// SameEdit reports two changes that add and remove the same labels and clear snoozes alike.
-func (c Change) SameEdit(other Change) bool {
+func (c Change) sameEdit(other Change) bool {
 	return slices.Equal(c.Add, other.Add) && slices.Equal(c.Remove, other.Remove) && c.ClearSnooze == other.ClearSnooze
 }
 

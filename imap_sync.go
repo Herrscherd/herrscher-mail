@@ -217,7 +217,7 @@ func (s *imapSync) writeLabels(folders []imapFolderInfo) error {
 	labels := []mailbox.Label{}
 	for _, folder := range folders {
 		if _, system := systemLabelID(folder); !system {
-			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: decodeMailboxName(folder.name), Type: "user"})
+			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: decodeMailboxName(folder.name), Type: mailbox.UserLabelType})
 		}
 	}
 	return s.lib.writeJSON(labelsFile, labels)
