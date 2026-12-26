@@ -16,11 +16,11 @@ type drafting struct {
 	identity   *account
 	guard      *mailboxGuard
 	exclusions mailbox.Exclusions
-	returns    func(store *library, guard *mailboxGuard, identifier string) error
+	returns    func(identifier string) error
 }
 
 func (a *account) drafting() *drafting {
-	return &drafting{identity: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: a.completeReturn}
+	return &drafting{identity: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: func(identifier string) error { return a.outbox().completeReturn(identifier) }}
 }
 
 func (d *drafting) store() *library {
@@ -58,7 +58,7 @@ func (d *drafting) writeDraft(edit draftEdit) (mailbox.Draft, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.Draft{}, ErrNoDraft
 	}
-	if err := d.returns(d.store(), d.guard, identifier); err != nil {
+	if err := d.returns(identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
 	var result mailbox.Draft
@@ -234,7 +234,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 		return mailbox.Draft{}, ErrNoDraft
 	}
 	store := d.store()
-	if returnErr := d.returns(store, d.guard, identifier); returnErr != nil {
+	if returnErr := d.returns(identifier); returnErr != nil {
 		return mailbox.Draft{}, returnErr
 	}
 	if _, visibleErr := d.editableDraft(store, identifier); visibleErr != nil {
@@ -284,7 +284,7 @@ func (d *drafting) placeAttachment(store *library, identifier, name string, stag
 func (d *drafting) detachFile(identifier, name string) (mailbox.Draft, error) {
 	var result mailbox.Draft
 	store := d.store()
-	if err := d.returns(store, d.guard, identifier); err != nil {
+	if err := d.returns(identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
 	err := d.guard.mutate([]string{identifier}, func() error {
@@ -310,7 +310,7 @@ func (d *drafting) discardDraft(store *library, identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoDraft)
 	}
-	if err := d.returns(store, d.guard, identifier); err != nil {
+	if err := d.returns(identifier); err != nil {
 		return unsent(err)
 	}
 	return d.guard.mutate([]string{identifier}, func() error {

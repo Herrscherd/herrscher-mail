@@ -17,6 +17,17 @@ const (
 	resolvedDraft = "draft"
 )
 
+type outbox struct {
+	identity   *account
+	store      *library
+	guard      *mailboxGuard
+	exclusions mailbox.Exclusions
+}
+
+func (a *account) outbox() *outbox {
+	return &outbox{identity: a, store: a.draftStore(), guard: a.guards.of(a.root), exclusions: a.exclusions}
+}
+
 func (l *library) Outgoing(identifier string) (mailbox.Outgoing, error) {
 	record, err := l.Store.Outgoing(identifier)
 	return record, outgoingRefusal(err)
@@ -32,8 +43,8 @@ func outgoingRefusal(err error) error {
 	return err
 }
 
-func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
-	if err := a.refuseWrites(); err != nil {
+func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
+	if err := o.identity.refuseWrites(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if err := requireDraftsFolder(call); err != nil {
@@ -43,16 +54,14 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	if !mailbox.ValidMessageID(identifier) {
 		return contracts.OperationOutput{}, unsent(ErrNoDraft)
 	}
-	store := a.draftStore()
-	guard := a.guards.of(a.root)
-	if err := a.completeReturn(store, guard, identifier); err != nil {
+	if err := o.completeReturn(identifier); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	draft, err := a.drafting().visibleDraft(store, identifier)
+	draft, err := o.identity.drafting().visibleDraft(o.store, identifier)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	if err = a.checkAlerts(ctx, probe, call, draft); err != nil {
+	if err = o.checkAlerts(ctx, probe, call, draft); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	messageID, err := newMessageID(draft.From)
@@ -60,8 +69,8 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	var record mailbox.Outgoing
-	err = guard.mutate([]string{identifier}, func() error {
-		queued, queueErr := a.queueLocked(store, identifier, draft, messageID, departs)
+	err = o.guard.mutate([]string{identifier}, func() error {
+		queued, queueErr := o.queueLocked(identifier, draft, messageID, departs)
 		record = queued
 		return queueErr
 	})
@@ -71,7 +80,7 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
 }
 
-func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft mailbox.Draft) error {
+func (o *outbox) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft mailbox.Draft) error {
 	if probe == nil {
 		return nil
 	}
@@ -79,7 +88,7 @@ func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contr
 	if err != nil {
 		return err
 	}
-	own, err := a.ownAddress()
+	own, err := o.identity.ownAddress()
 	if err != nil {
 		return err
 	}
@@ -89,37 +98,37 @@ func (a *account) checkAlerts(ctx context.Context, probe *forgeProbe, call contr
 	return nil
 }
 
-func (a *account) queueLocked(store *library, identifier string, draft mailbox.Draft, messageID string, departs time.Time) (mailbox.Outgoing, error) {
-	if queued, err := store.HasOutgoing(identifier); err != nil || queued {
+func (o *outbox) queueLocked(identifier string, draft mailbox.Draft, messageID string, departs time.Time) (mailbox.Outgoing, error) {
+	if queued, err := o.store.HasOutgoing(identifier); err != nil || queued {
 		return mailbox.Outgoing{}, unsent(errors.Join(err, ifQueued(queued)))
 	}
-	current, err := a.drafting().visibleDraft(store, identifier)
+	current, err := o.identity.drafting().visibleDraft(o.store, identifier)
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
 	if !current.Updated.Equal(draft.Updated) {
 		return mailbox.Outgoing{}, unsent(ErrDraftChanged)
 	}
-	delete(a.guards.of(a.root).retryAt, identifier)
+	delete(o.guard.retryAt, identifier)
 	record := mailbox.Queue(identifier, messageID, current, departs, time.Now())
-	outgoing, err := a.outgoingBytes(store, mailbox.Outgoing{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
+	outgoing, err := o.outgoingBytes(mailbox.Outgoing{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
 	if err := remoteError(gmail.CheckSize(len(outgoing))); err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
-	if err := store.SaveOutgoing(record); err != nil {
-		return mailbox.Outgoing{}, rollbackQueue(store, identifier, err)
+	if err := o.store.SaveOutgoing(record); err != nil {
+		return mailbox.Outgoing{}, o.rollbackQueue(identifier, err)
 	}
-	if err := store.RemoveDraft(identifier); err != nil {
-		return mailbox.Outgoing{}, rollbackQueue(store, identifier, err)
+	if err := o.store.RemoveDraft(identifier); err != nil {
+		return mailbox.Outgoing{}, o.rollbackQueue(identifier, err)
 	}
 	return record, nil
 }
 
-func rollbackQueue(store *library, identifier string, cause error) error {
-	if err := store.RemoveOutgoing(identifier); err != nil {
+func (o *outbox) rollbackQueue(identifier string, cause error) error {
+	if err := o.store.RemoveOutgoing(identifier); err != nil {
 		return errors.Join(cause, err)
 	}
 	return unsent(cause)
@@ -140,40 +149,39 @@ func outgoingAddresses(record mailbox.Outgoing) string {
 	return mailbox.JoinAddresses(record.Draft.To, record.Draft.Cc, record.Draft.Bcc)
 }
 
-func (a *account) cancelOutgoing(identifier string, now time.Time) error {
-	if err := a.refuseWrites(); err != nil {
+func (o *outbox) cancelOutgoing(identifier string, now time.Time) error {
+	if err := o.identity.refuseWrites(); err != nil {
 		return err
 	}
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoOutgoing)
 	}
-	return a.cancelWith(a.draftStore(), identifier, now)
+	return o.cancelWith(identifier, now)
 }
 
-func (a *account) cancelWith(store *library, identifier string, now time.Time) error {
-	guard := a.guards.of(a.root)
-	return guard.mutate([]string{identifier}, func() error {
-		record, err := store.Outgoing(identifier)
+func (o *outbox) cancelWith(identifier string, now time.Time) error {
+	return o.guard.mutate([]string{identifier}, func() error {
+		record, err := o.store.Outgoing(identifier)
 		if err != nil {
 			return unsent(err)
 		}
 		switch {
 		case record.State == mailbox.OutgoingReturning:
-			return a.finishPending(store, guard, record)
+			return o.finishPending(record)
 		case record.Cancellable(now):
-			returning, err := a.beginReturn(store, record, nil)
+			returning, err := o.beginReturn(record, nil)
 			if err != nil {
 				return unsent(err)
 			}
-			return a.finishPending(store, guard, returning)
+			return o.finishPending(returning)
 		default:
 			return unsent(ErrCancelTooLate)
 		}
 	})
 }
 
-func (a *account) resolveOutgoing(identifier, choice string) error {
-	if err := a.refuseWrites(); err != nil {
+func (o *outbox) resolveOutgoing(identifier, choice string) error {
+	if err := o.identity.refuseWrites(); err != nil {
 		return err
 	}
 	if !mailbox.ValidMessageID(identifier) {
@@ -182,15 +190,14 @@ func (a *account) resolveOutgoing(identifier, choice string) error {
 	if choice != resolvedSent && choice != resolvedDraft {
 		return ErrBadChoice
 	}
-	return a.resolveWith(a.draftStore(), identifier, choice)
+	return o.resolveWith(identifier, choice)
 }
 
-func (a *account) resolveWith(store *library, identifier, choice string) error {
-	guard := a.guards.of(a.root)
-	return guard.mutate([]string{identifier}, func() error {
-		record, err := store.Outgoing(identifier)
+func (o *outbox) resolveWith(identifier, choice string) error {
+	return o.guard.mutate([]string{identifier}, func() error {
+		record, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrUnreadableOutbox) {
-			return resolveUnreadable(store, identifier, choice)
+			return o.resolveUnreadable(identifier, choice)
 		}
 		if err != nil {
 			return err
@@ -199,35 +206,34 @@ func (a *account) resolveWith(store *library, identifier, choice string) error {
 			return ErrNotUncertain
 		}
 		if choice == resolvedDraft {
-			return a.returnRecord(store, guard, record, nil)
+			return o.returnRecord(record, nil)
 		}
-		return resolveSentRecord(store, identifier)
+		return o.resolveSentRecord(identifier)
 	})
 }
 
-func resolveUnreadable(store *library, identifier, choice string) error {
+func (o *outbox) resolveUnreadable(identifier, choice string) error {
 	if choice != resolvedSent {
 		return ErrNotUncertain
 	}
-	return resolveSentRecord(store, identifier)
+	return o.resolveSentRecord(identifier)
 }
 
-func resolveSentRecord(store *library, identifier string) error {
-	if err := store.DiscardDraft(identifier); err != nil {
+func (o *outbox) resolveSentRecord(identifier string) error {
+	if err := o.store.DiscardDraft(identifier); err != nil {
 		return err
 	}
-	return store.RemoveOutgoing(identifier)
+	return o.store.RemoveOutgoing(identifier)
 }
 
-func (a *account) outboxEntries() (mailbox.OutgoingListing, error) {
-	store := a.draftStore()
-	index, err := store.OutgoingIDs()
+func (o *outbox) entries() (mailbox.OutgoingListing, error) {
+	index, err := o.store.OutgoingIDs()
 	if err != nil {
 		return mailbox.OutgoingListing{}, err
 	}
 	entries := make([]mailbox.OutgoingEntry, 0, len(index.IDs)+len(index.Names))
 	for _, identifier := range index.IDs {
-		record, err := store.Outgoing(identifier)
+		record, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrUnreadableOutbox) {
 			entries = append(entries, mailbox.OutgoingEntry{ID: identifier, State: mailbox.OutgoingUnreadable})
 			continue
@@ -235,7 +241,7 @@ func (a *account) outboxEntries() (mailbox.OutgoingListing, error) {
 		if err != nil {
 			return mailbox.OutgoingListing{}, err
 		}
-		entries = append(entries, record.Entry(record.Draft.ExcludedBy(a.exclusions), outgoingAddresses(record)))
+		entries = append(entries, record.Entry(record.Draft.ExcludedBy(o.exclusions), outgoingAddresses(record)))
 	}
 	for _, name := range index.Names {
 		entries = append(entries, mailbox.OutgoingEntry{ID: strings.TrimSuffix(name, ".json"), State: mailbox.OutgoingUnreadable})
@@ -245,7 +251,7 @@ func (a *account) outboxEntries() (mailbox.OutgoingListing, error) {
 
 func send(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
 	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-		return box.queue(ctx, &probe, call, time.Now().Add(mailbox.DepartDelay))
+		return box.outbox().queue(ctx, &probe, call, time.Now().Add(mailbox.DepartDelay))
 	}
 }
 
@@ -259,13 +265,13 @@ func schedule(probe forgeProbe) func(context.Context, *account, contracts.Operat
 		if !scheduled.After(time.Now()) {
 			return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
 		}
-		return box.queue(ctx, &probe, call, scheduled.Add(mailbox.DepartDelay))
+		return box.outbox().queue(ctx, &probe, call, scheduled.Add(mailbox.DepartDelay))
 	}
 }
 
 func cancel(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	if err := box.cancelOutgoing(identifier, time.Now()); err != nil {
+	if err := box.outbox().cancelOutgoing(identifier, time.Now()); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
@@ -274,14 +280,14 @@ func cancel(_ context.Context, box *account, call contracts.OperationCall) (cont
 func resolve(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	choice, _ := call.Value(paramAs)
-	if err := box.resolveOutgoing(identifier, choice); err != nil {
+	if err := box.outbox().resolveOutgoing(identifier, choice); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func outbox(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	listing, err := box.outboxEntries()
+func listOutbox(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	listing, err := box.outbox().entries()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -367,6 +373,6 @@ func sendOperations(probe forgeProbe) []contracts.Operation[*account] {
 			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []contracts.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, outbox).WithText(outboxText),
+		}, listOutbox).WithText(outboxText),
 	}
 }

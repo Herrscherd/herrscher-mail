@@ -330,19 +330,17 @@ func TestAClaimAfterACancelThatLeftTheRecordReturningDoesNotSend(t *testing.T) {
 	backdate(t, config, draft.ID, base)
 	root := instanceRoot(config)
 	acct := &account{root: root, guards: newGuardTable(0), files: fault.files()}
-	store := acct.draftStore()
-	guard := acct.guards.of(root)
-	due, err := acct.dueOutgoing(store, guard, draft.ID, base.Add(time.Second))
+	due, err := acct.outbox().dueOutgoing(draft.ID, base.Add(time.Second))
 	if err != nil || !due {
 		t.Fatalf("dueOutgoing = %v, %v, want due", due, err)
 	}
 	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
-	if err = acct.cancelWith(acct.draftStore(), draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
+	if err = acct.outbox().cancelWith(draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
 	}
 	fault.clear()
-	_, claimed, err := acct.claim(acct.draftStore(), guard, draft.ID, base.Add(time.Second))
+	_, claimed, err := acct.outbox().claim(draft.ID, base.Add(time.Second))
 	if err != nil || claimed {
 		t.Fatalf("claim = %v, %v, want no claim on a returning record", claimed, err)
 	}
@@ -541,9 +539,10 @@ func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) 
 	instance, _, config, _ := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
 	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles()}
-	store := newLibrary(instanceRoot(config), failingDirectorySync())
+	ob := box.outbox()
+	ob.store = newLibrary(instanceRoot(config), failingDirectorySync())
 	var pending returnPendingError
-	if err := box.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := ob.cancelWith(draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
@@ -560,7 +559,7 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	}
 	older := held
 	older.Subject = "Version en file"
-	if err := restoreDraft(store, mailbox.Outgoing{ID: held.ID, State: mailbox.OutgoingReturning, Draft: older}); err != nil {
+	if err := (&outbox{store: store}).restoreDraft(mailbox.Outgoing{ID: held.ID, State: mailbox.OutgoingReturning, Draft: older}); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := store.Draft(held.ID)
@@ -605,7 +604,7 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 		}
 	}
 	acct := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
-	listing, err := acct.outboxEntries()
+	listing, err := acct.outbox().entries()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -132,10 +132,10 @@ func (a *account) sync(ctx context.Context) error {
 		return err
 	}
 	defer release()
-	store := a.draftStore()
+	box := a.outbox()
 	var departErr error
 	depart := func() {
-		departErr = errors.Join(departErr, guard.reportDeparture(a.departDue(ctx, store, guard), time.Now()))
+		departErr = errors.Join(departErr, guard.reportDeparture(box.departDue(ctx), time.Now()))
 	}
 	depart()
 	if !guard.remoteDue(time.Now()) {
