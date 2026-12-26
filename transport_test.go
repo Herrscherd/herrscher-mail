@@ -177,3 +177,16 @@ func TestASenderNoLongerVerifiedAtDepartureIsRefusedWithoutSending(t *testing.T)
 		t.Fatalf("notices = %+v, want one refused notice", notices)
 	}
 }
+
+func TestAMessageAlreadyClaimedIsNotClaimedAgain(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	box := departingAccount(t, config, fake, &recordingCourier{})
+	ob := box.outbox()
+	if _, claimed, err := ob.claim(draft.ID, time.Now()); err != nil || !claimed {
+		t.Fatalf("first claim = %v, %v, want claimed", claimed, err)
+	}
+	if _, claimed, err := ob.claim(draft.ID, time.Now()); err != nil || claimed {
+		t.Fatalf("second claim = %v, %v, want not claimed", claimed, err)
+	}
+}
