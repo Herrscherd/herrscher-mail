@@ -1,6 +1,11 @@
 package mail
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/Herrscherd/herrscher-mail/internal/imap"
+)
 
 const (
 	keyIMAPInsecure    = "mail.error.imap_insecure"
@@ -63,8 +68,6 @@ var (
 	ErrIMAPSearch = &messageError{text: "the address search is not available on an IMAP mailbox", key: keyIMAPSearch}
 )
 
-var errPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
-
 type imapCertificateError struct {
 	seen  string
 	cause error
@@ -86,6 +89,37 @@ func (e *imapCertificateError) Unwrap() error {
 	return e.cause
 }
 
-func certificateRefusal(seen string, cause error) error {
-	return &imapCertificateError{seen: seen, cause: cause}
+func translateIMAPError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if certificate, found := errors.AsType[*imap.CertificateError](err); found {
+		return &imapCertificateError{seen: certificate.Seen, cause: certificate.Cause}
+	}
+	if network, found := errors.AsType[*imap.NetworkError](err); found {
+		return fmt.Errorf("%w: %w", ErrIMAPNetwork, network.Cause)
+	}
+	return imapSentinelError(err)
+}
+
+func imapSentinelError(err error) error {
+	switch {
+	case errors.Is(err, imap.ErrMalformed):
+		return ErrIMAPMalformed
+	case errors.Is(err, imap.ErrOversized):
+		return ErrIMAPOversized
+	case errors.Is(err, imap.ErrRefused):
+		return ErrIMAPRefused
+	case errors.Is(err, imap.ErrLogin):
+		return ErrIMAPLogin
+	case errors.Is(err, imap.ErrNoSTARTTLS):
+		return ErrIMAPNoSTARTTLS
+	case errors.Is(err, imap.ErrPlaintext):
+		return ErrIMAPPlaintext
+	case errors.Is(err, imap.ErrNonASCII):
+		return ErrIMAPNonASCII
+	case errors.Is(err, imap.ErrCredential):
+		return ErrIMAPSetting
+	}
+	return err
 }

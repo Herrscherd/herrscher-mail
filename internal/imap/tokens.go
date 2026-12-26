@@ -1,4 +1,4 @@
-package mail
+package imap
 
 import (
 	"io"
@@ -7,27 +7,27 @@ import (
 )
 
 const (
-	imapLiteralKeep     = 4 << 20
-	imapMaxDepth        = 16
-	imapMaxValues       = 1 << 20
-	imapMaxQuoted       = 64 << 10
-	imapMaxNumberDigits = 10
+	literalKeep     = 4 << 20
+	maxDepth        = 16
+	maxValues       = 1 << 20
+	maxQuoted       = 64 << 10
+	maxNumberDigits = 10
 )
 
-type imapValue struct {
+type value struct {
 	text      string
-	list      []imapValue
+	list      []value
 	isList    bool
 	bare      bool
 	truncated bool
 }
 
-func (c *imapConn) readLine() ([]imapValue, error) {
+func (c *Client) readLine() ([]value, error) {
 	return c.readValues(0)
 }
 
-func (c *imapConn) readValues(depth int) ([]imapValue, error) {
-	var values []imapValue
+func (c *Client) readValues(depth int) ([]value, error) {
+	var values []value
 	for {
 		next, err := c.readByte()
 		if err != nil {
@@ -39,14 +39,14 @@ func (c *imapConn) readValues(depth int) ([]imapValue, error) {
 		if next == '\r' || next == ')' {
 			return values, c.closeList(next, depth)
 		}
-		value, err := c.readValue(next, depth)
+		item, err := c.readValue(next, depth)
 		if err != nil {
 			return nil, err
 		}
-		values = append(values, value)
+		values = append(values, item)
 		c.values++
-		if c.values > imapMaxValues {
-			return nil, ErrIMAPOversized
+		if c.values > maxValues {
+			return nil, ErrOversized
 		}
 		if depth == 0 && isStatusLine(values) {
 			return c.statusLine(values)
@@ -54,7 +54,7 @@ func (c *imapConn) readValues(depth int) ([]imapValue, error) {
 	}
 }
 
-func isStatusLine(values []imapValue) bool {
+func isStatusLine(values []value) bool {
 	return len(values) == 2 && !values[0].isList && values[1].bare && isStatusKeyword(values[1].text)
 }
 
@@ -66,19 +66,19 @@ func isStatusKeyword(text string) bool {
 	return false
 }
 
-func (c *imapConn) statusLine(values []imapValue) ([]imapValue, error) {
+func (c *Client) statusLine(values []value) ([]value, error) {
 	text, err := c.statusText()
 	if err != nil {
 		return nil, err
 	}
 	status := splitStatusCode(text)
 	if status.code != "" {
-		values = append(values, imapValue{text: status.code})
+		values = append(values, value{text: status.code})
 	}
-	return append(values, imapValue{text: status.rest}), nil
+	return append(values, value{text: status.rest}), nil
 }
 
-func (c *imapConn) statusText() (string, error) {
+func (c *Client) statusText() (string, error) {
 	var text []byte
 	for {
 		symbol, err := c.readByte()
@@ -89,10 +89,10 @@ func (c *imapConn) statusText() (string, error) {
 			break
 		}
 		if symbol == '\n' {
-			return "", ErrIMAPMalformed
+			return "", ErrMalformed
 		}
-		if len(text) >= imapMaxQuoted {
-			return "", ErrIMAPOversized
+		if len(text) >= maxQuoted {
+			return "", ErrOversized
 		}
 		text = append(text, symbol)
 	}
@@ -101,7 +101,7 @@ func (c *imapConn) statusText() (string, error) {
 		return "", err
 	}
 	if newline != '\n' {
-		return "", ErrIMAPMalformed
+		return "", ErrMalformed
 	}
 	return string(text), nil
 }
@@ -123,66 +123,66 @@ func splitStatusCode(text string) statusParts {
 	return statusParts{code: trimmed[:end+1], rest: strings.TrimLeft(trimmed[end+1:], " ")}
 }
 
-func (c *imapConn) closeList(terminator byte, depth int) error {
+func (c *Client) closeList(terminator byte, depth int) error {
 	if terminator == ')' {
 		if depth == 0 {
-			return ErrIMAPMalformed
+			return ErrMalformed
 		}
 		return nil
 	}
 	if depth > 0 {
-		return ErrIMAPMalformed
+		return ErrMalformed
 	}
 	newline, err := c.readByte()
 	if err != nil {
 		return err
 	}
 	if newline != '\n' {
-		return ErrIMAPMalformed
+		return ErrMalformed
 	}
 	return nil
 }
 
-func (c *imapConn) readValue(first byte, depth int) (imapValue, error) {
+func (c *Client) readValue(first byte, depth int) (value, error) {
 	switch first {
 	case '(':
-		if depth == imapMaxDepth {
-			return imapValue{}, ErrIMAPOversized
+		if depth == maxDepth {
+			return value{}, ErrOversized
 		}
 		inner, err := c.readValues(depth + 1)
 		if err != nil {
-			return imapValue{}, err
+			return value{}, err
 		}
-		return imapValue{list: inner, isList: true}, nil
+		return value{list: inner, isList: true}, nil
 	case '"':
 		text, err := c.readQuoted()
 		if err != nil {
-			return imapValue{}, err
+			return value{}, err
 		}
-		return imapValue{text: text}, nil
+		return value{text: text}, nil
 	case '{':
 		return c.readLiteral()
 	default:
 		if err := c.reader.UnreadByte(); err != nil {
-			return imapValue{}, err
+			return value{}, err
 		}
 		atom, err := c.readAtom()
 		if err != nil {
-			return imapValue{}, err
+			return value{}, err
 		}
-		return imapValue{text: atom, bare: true}, nil
+		return value{text: atom, bare: true}, nil
 	}
 }
 
-func (c *imapConn) readByte() (byte, error) {
+func (c *Client) readByte() (byte, error) {
 	if c.left <= 0 {
-		return 0, ErrIMAPOversized
+		return 0, ErrOversized
 	}
 	c.left--
 	return c.reader.ReadByte()
 }
 
-func (c *imapConn) readAtom() (string, error) {
+func (c *Client) readAtom() (string, error) {
 	var atom []byte
 	for {
 		next, err := c.reader.Peek(1)
@@ -199,12 +199,12 @@ func (c *imapConn) readAtom() (string, error) {
 		atom = append(atom, symbol)
 	}
 	if len(atom) == 0 {
-		return "", ErrIMAPMalformed
+		return "", ErrMalformed
 	}
 	return string(atom), nil
 }
 
-func (c *imapConn) readQuoted() (string, error) {
+func (c *Client) readQuoted() (string, error) {
 	var text []byte
 	for {
 		symbol, err := c.readByte()
@@ -221,38 +221,38 @@ func (c *imapConn) readQuoted() (string, error) {
 			}
 			text = append(text, escaped)
 		case '\r', '\n':
-			return "", ErrIMAPMalformed
+			return "", ErrMalformed
 		default:
 			text = append(text, symbol)
 		}
-		if len(text) > imapMaxQuoted {
-			return "", ErrIMAPOversized
+		if len(text) > maxQuoted {
+			return "", ErrOversized
 		}
 	}
 }
 
-func (c *imapConn) readLiteral() (imapValue, error) {
+func (c *Client) readLiteral() (value, error) {
 	size, err := c.readNumber()
 	if err != nil {
-		return imapValue{}, err
+		return value{}, err
 	}
 	if size > c.left {
-		return imapValue{}, ErrIMAPOversized
+		return value{}, ErrOversized
 	}
 	c.left -= size
-	keep := min(size, imapLiteralKeep)
+	keep := min(size, literalKeep)
 	buf := make([]byte, keep)
 	if _, err := io.ReadFull(c.reader, buf); err != nil {
-		return imapValue{}, err
+		return value{}, err
 	}
 	rest := size - keep
 	if _, err := io.CopyN(io.Discard, c.reader, int64(rest)); err != nil {
-		return imapValue{}, err
+		return value{}, err
 	}
-	return imapValue{text: string(buf), truncated: rest > 0}, nil
+	return value{text: string(buf), truncated: rest > 0}, nil
 }
 
-func (c *imapConn) readNumber() (int, error) {
+func (c *Client) readNumber() (int, error) {
 	var digits []byte
 	for {
 		symbol, err := c.readByte()
@@ -262,17 +262,17 @@ func (c *imapConn) readNumber() (int, error) {
 		if symbol == '}' {
 			break
 		}
-		if symbol < '0' || symbol > '9' || len(digits) >= imapMaxNumberDigits {
-			return 0, ErrIMAPMalformed
+		if symbol < '0' || symbol > '9' || len(digits) >= maxNumberDigits {
+			return 0, ErrMalformed
 		}
 		digits = append(digits, symbol)
 	}
 	if len(digits) == 0 {
-		return 0, ErrIMAPMalformed
+		return 0, ErrMalformed
 	}
 	number, err := strconv.Atoi(string(digits))
 	if err != nil {
-		return 0, ErrIMAPMalformed
+		return 0, ErrMalformed
 	}
 	if err := c.expectCRLF(); err != nil {
 		return 0, err
@@ -280,7 +280,7 @@ func (c *imapConn) readNumber() (int, error) {
 	return number, nil
 }
 
-func (c *imapConn) expectCRLF() error {
+func (c *Client) expectCRLF() error {
 	carriage, err := c.readByte()
 	if err != nil {
 		return err
@@ -290,7 +290,7 @@ func (c *imapConn) expectCRLF() error {
 		return err
 	}
 	if carriage != '\r' || newline != '\n' {
-		return ErrIMAPMalformed
+		return ErrMalformed
 	}
 	return nil
 }
