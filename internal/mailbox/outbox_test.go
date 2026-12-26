@@ -19,7 +19,24 @@ func TestAQueuedMessageWaitsUntilItsDepartureThenDeparts(t *testing.T) {
 	}
 }
 
-func TestTheStepOfADueMessageFollowsExclusionLatenessAndRetry(t *testing.T) {
+func TestTheNextStepOfAMessagePastItsDepartureFollowsItsState(t *testing.T) {
+	want := map[OutgoingState]OutgoingStep{
+		OutgoingQueued:     StepDepart,
+		OutgoingSending:    StepSettleStale,
+		OutgoingReturning:  StepFinishReturn,
+		OutgoingSent:       StepTidy,
+		OutgoingUncertain:  StepWait,
+		OutgoingBlocked:    StepWait,
+		OutgoingUnreadable: StepWait,
+	}
+	for state, step := range want {
+		if got := (Outgoing{State: state, Departs: noon()}).Next(departure()); got != step {
+			t.Errorf("Next of a %s message = %v, want %v", state, got, step)
+		}
+	}
+}
+
+func TestTheDepartureOfADueMessageFollowsExclusionLatenessAndRetry(t *testing.T) {
 	record := Outgoing{ID: "a1", State: OutgoingQueued, Departs: noon()}
 	late := Outgoing{ID: "a2", State: OutgoingQueued, Departs: noon().Add(-lateAfter - time.Minute)}
 	cases := []struct {
@@ -27,19 +44,19 @@ func TestTheStepOfADueMessageFollowsExclusionLatenessAndRetry(t *testing.T) {
 		record     Outgoing
 		excluded   bool
 		retryWaits bool
-		want       OutgoingStep
+		want       Departure
 	}{
-		{"excluded blocks before anything else", late, true, true, StepBlock},
-		{"late returns to the draft", late, false, true, StepReturnLate},
-		{"a retry holds a due message", record, false, true, StepWait},
-		{"a due message departs", record, false, false, StepDepart},
-		{"a message not yet due waits even when excluded", Outgoing{State: OutgoingQueued, Departs: noon().Add(time.Minute)}, true, false, StepWait},
-		{"a sent message is never sent again", Outgoing{State: OutgoingSent, Departs: noon().Add(-time.Minute)}, false, false, StepWait},
+		{"excluded blocks before anything else", late, true, true, DepartureBlock},
+		{"late returns to the draft", late, false, true, DepartureReturnLate},
+		{"a retry holds a due message", record, false, true, DepartureHold},
+		{"a due message departs", record, false, false, DepartureSend},
+		{"a message not yet due waits even when excluded", Outgoing{State: OutgoingQueued, Departs: noon().Add(time.Minute)}, true, false, DepartureHold},
+		{"a sent message is never sent again", Outgoing{State: OutgoingSent, Departs: noon().Add(-time.Minute)}, false, false, DepartureHold},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.record.DepartureStep(noon(), tc.excluded, tc.retryWaits); got != tc.want {
-				t.Fatalf("DepartureStep = %v, want %v", got, tc.want)
+			if got := tc.record.Departure(noon(), tc.excluded, tc.retryWaits); got != tc.want {
+				t.Fatalf("Departure = %v, want %v", got, tc.want)
 			}
 		})
 	}

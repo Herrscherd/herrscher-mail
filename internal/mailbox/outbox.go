@@ -28,15 +28,24 @@ const (
 // OutgoingStep is what the outbox does next with a waiting message.
 type OutgoingStep int
 
-// The steps of a waiting message: wait, depart, block, return to the draft because it is late, settle an interrupted send, finish a return, or tidy a sent one.
+// The steps of a waiting message: wait, depart, settle an interrupted send, finish a return, or tidy a sent one.
 const (
 	StepWait OutgoingStep = iota
 	StepDepart
-	StepBlock
-	StepReturnLate
 	StepSettleStale
 	StepFinishReturn
 	StepTidy
+)
+
+// Departure is what becomes of a waiting message when the outbox is about to send it.
+type Departure int
+
+// The departures of a waiting message: hold it, send it, block it because it is excluded, or return it to the draft because it is late.
+const (
+	DepartureHold Departure = iota
+	DepartureSend
+	DepartureBlock
+	DepartureReturnLate
 )
 
 // Outgoing is a message waiting in the outbox, with the draft it was made from.
@@ -75,10 +84,9 @@ func Queue(identifier, messageID string, draft Draft, departs, now time.Time) Ou
 func (o Outgoing) Next(now time.Time) OutgoingStep {
 	switch o.State {
 	case OutgoingQueued:
-		if now.Before(o.Departs) {
-			return StepWait
+		if !now.Before(o.Departs) {
+			return StepDepart
 		}
-		return StepDepart
 	case OutgoingSending:
 		return StepSettleStale
 	case OutgoingReturning:
@@ -86,24 +94,23 @@ func (o Outgoing) Next(now time.Time) OutgoingStep {
 	case OutgoingSent:
 		return StepTidy
 	case OutgoingUncertain, OutgoingBlocked, OutgoingUnreadable:
-		return StepWait
 	}
 	return StepWait
 }
 
-// DepartureStep says whether a queued message at now is blocked, returned because late, held by a retry, or sent, given its exclusion and retry state.
-func (o Outgoing) DepartureStep(now time.Time, excluded, retryWaits bool) OutgoingStep {
+// Departure says what becomes of the message at now, given whether it is excluded and whether a retry still waits.
+func (o Outgoing) Departure(now time.Time, excluded, retryWaits bool) Departure {
 	switch {
-	case o.State != OutgoingQueued || now.Before(o.Departs):
-		return StepWait
+	case o.Next(now) != StepDepart:
+		return DepartureHold
 	case excluded:
-		return StepBlock
+		return DepartureBlock
 	case now.Sub(o.Departs) > lateAfter:
-		return StepReturnLate
+		return DepartureReturnLate
 	case retryWaits:
-		return StepWait
+		return DepartureHold
 	}
-	return StepDepart
+	return DepartureSend
 }
 
 // Cancellable reports whether the message can still be taken back at now: when it is blocked, or queued before its departure.
@@ -114,11 +121,6 @@ func (o Outgoing) Cancellable(now time.Time) bool {
 // Resolvable reports whether the operator can settle the message, which is only possible when its send outcome is unknown.
 func (o Outgoing) Resolvable() bool {
 	return o.State == OutgoingUncertain
-}
-
-// Interrupted reports whether the message was being sent when the send stopped, so that its outcome is unknown.
-func (o Outgoing) Interrupted() bool {
-	return o.State == OutgoingSending
 }
 
 // Expired reports whether a sent message has been kept for long enough at now to be forgotten.

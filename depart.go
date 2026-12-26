@@ -49,7 +49,7 @@ func (a *account) departOne(ctx context.Context, store *library, guard *mailboxG
 		return a.completeReturn(store, guard, identifier)
 	case mailbox.StepTidy:
 		return a.tidySent(store, guard, record, now)
-	case mailbox.StepWait, mailbox.StepBlock, mailbox.StepReturnLate:
+	case mailbox.StepWait:
 	}
 	return nil
 }
@@ -115,15 +115,15 @@ func (a *account) dueOutgoing(store *library, guard *mailboxGuard, identifier st
 		if err != nil {
 			return err
 		}
-		switch current.DepartureStep(now, current.Draft.ExcludedBy(a.exclusions), guard.retryWaitsLocked(identifier, now)) {
-		case mailbox.StepBlock:
+		switch current.Departure(now, current.Draft.ExcludedBy(a.exclusions), guard.retryWaitsLocked(identifier, now)) {
+		case mailbox.DepartureBlock:
 			return a.block(store, guard, current)
-		case mailbox.StepReturnLate:
+		case mailbox.DepartureReturnLate:
 			notice := lateNotice(current)
 			return a.returnRecord(store, guard, current, &notice)
-		case mailbox.StepDepart:
+		case mailbox.DepartureSend:
 			due = true
-		case mailbox.StepWait, mailbox.StepSettleStale, mailbox.StepFinishReturn, mailbox.StepTidy:
+		case mailbox.DepartureHold:
 		}
 		return nil
 	})
@@ -196,10 +196,11 @@ func (a *account) settleStale(store *library, guard *mailboxGuard, identifier st
 		if err != nil {
 			return err
 		}
-		if !current.Interrupted() {
+		now := time.Now()
+		if current.Next(now) != mailbox.StepSettleStale {
 			return nil
 		}
-		current = current.MarkUncertain(time.Now())
+		current = current.MarkUncertain(now)
 		if err := store.SaveOutgoing(current); err != nil {
 			return err
 		}

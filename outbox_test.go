@@ -125,6 +125,10 @@ func backdate(t *testing.T, config contracts.ConnectorConfig, identifier string,
 	}
 }
 
+func outboxFile(identifier string) string {
+	return filepath.Join("outbox", identifier+".json")
+}
+
 func recordOf(t *testing.T, config contracts.ConnectorConfig, identifier string) mailbox.Outgoing {
 	t.Helper()
 	record, err := draftStore(instanceRoot(config)).Outgoing(identifier)
@@ -426,7 +430,7 @@ func TestSchedulingRefusesAPastDateAndHoldsAFutureOne(t *testing.T) {
 func TestAnUnreadableOutboxFileIsLeftIntactAndReported(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	identifier := strings.Repeat("ab", draftIDBytes)
-	path := filepath.Join(instanceRoot(config), filepath.Join("outbox", identifier+".json"))
+	path := filepath.Join(instanceRoot(config), outboxFile(identifier))
 	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
 		t.Fatal(err)
 	}

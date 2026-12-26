@@ -101,7 +101,7 @@ func TestResolvingWithAnotherChoiceIsRefused(t *testing.T) {
 func TestAnUnreadableRecordCanOnlyBeResolvedAsSent(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), filepath.Join("outbox", draft.ID+".json")), []byte("{garbage"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), outboxFile(draft.ID)), []byte("{garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	resolve := func(choice string) error {

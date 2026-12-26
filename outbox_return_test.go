@@ -106,7 +106,7 @@ func assertNoSend(t *testing.T, fake *fakeGmail) {
 func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
 	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	fault.fail(onFile("write", filepath.Join("outbox", draft.ID+".json")))
+	fault.fail(onFile("write", outboxFile(draft.ID)))
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want unsent", err)
 	}
@@ -152,7 +152,7 @@ func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
 func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	fault.fail(onFile("remove", filepath.Join("outbox", draft.ID+".json")))
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
@@ -236,7 +236,7 @@ func TestAQueueWhoseRecordWriteFailsIsUnsentAndKeepsTheDraft(t *testing.T) {
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
-	fault.fail(onFile("write", filepath.Join("outbox", draft.ID+".json")))
+	fault.fail(onFile("write", outboxFile(draft.ID)))
 	if err := sendDraft(t, instance, config, draft); !errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("send = %v, want unsent", err)
 	}
@@ -269,7 +269,7 @@ func TestAQueueWhoseRollbackFailsIsNotReportedAsUnsentAndSendsOnce(t *testing.T)
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
 	fault.fail(func(op, path string) bool {
-		return onFile("remove", draftFile(draft.ID))(op, path) || onFile("remove", filepath.Join("outbox", draft.ID+".json"))(op, path)
+		return onFile("remove", draftFile(draft.ID))(op, path) || onFile("remove", outboxFile(draft.ID))(op, path)
 	})
 	err := sendDraft(t, instance, config, draft)
 	if err == nil || errors.Is(err, contracts.ErrConnectorUnsent) {
@@ -307,7 +307,7 @@ func TestResolvingAnUncertainSendAsDraftWhoseWriteFailsReturnsAtTheNextPass(t *t
 
 func TestResolvingAnUncertainSendAsSentWhoseRemovalFailsCanBeRetried(t *testing.T) {
 	uncertain := uncertainDraft(t)
-	uncertain.faults.fail(onFile("remove", filepath.Join("outbox", uncertain.id+".json")))
+	uncertain.faults.fail(onFile("remove", outboxFile(uncertain.id)))
 	if err := uncertain.resolve(resolvedSent); err == nil {
 		t.Fatal("resolve with a failing removal must report it")
 	}
@@ -336,7 +336,7 @@ func TestAClaimAfterACancelThatLeftTheRecordReturningDoesNotSend(t *testing.T) {
 	if err != nil || !due {
 		t.Fatalf("dueOutgoing = %v, %v, want due", due, err)
 	}
-	fault.fail(onFile("remove", filepath.Join("outbox", draft.ID+".json")))
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
 	if err = acct.cancelWith(acct.draftStore(), draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
@@ -503,7 +503,7 @@ func TestAnUnreadableNoticesFileDoesNotStopTheRemotePass(t *testing.T) {
 func TestAnOperationStoppedByAPendingReturnNeverClaimsNothingChanged(t *testing.T) {
 	instance, _, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
-	fault.fail(onFile("remove", filepath.Join("outbox", draft.ID+".json")))
+	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	if err := cancelDraft(t, instance, config, draft.ID); err == nil {
 		t.Fatal("cancel with a failing record removal must report the pending return")
 	}
@@ -597,7 +597,8 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 	_, _, config, _ := outboxFixture(t)
 	root := instanceRoot(config)
 	store := draftStore(root)
-	for i := range 200 + 1 {
+	const maxListed = 200
+	for i := range maxListed + 1 {
 		record := mailbox.Outgoing{ID: fmt.Sprintf("n%03d", i), State: mailbox.OutgoingSent, Updated: time.Now().UTC()}
 		if err := store.SaveOutgoing(record); err != nil {
 			t.Fatal(err)
@@ -608,7 +609,7 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if listing.Total != 200+1 || !listing.Truncated || len(listing.Entries) != 200 {
+	if listing.Total != maxListed+1 || !listing.Truncated || len(listing.Entries) != maxListed {
 		t.Fatalf("listing total=%d truncated=%v entries=%d", listing.Total, listing.Truncated, len(listing.Entries))
 	}
 }

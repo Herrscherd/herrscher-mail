@@ -108,6 +108,6 @@ func TestTheOutboxListsValidIdentifiersSortedAndForeignNamesApart(t *testing.T) 
 		t.Fatalf("IDs = %v, want a1 then b2", index.IDs)
 	}
 	if !slices.Equal(index.Names, []string{"my notes.json"}) {
-		t.Fatalf("Names = %v, want notes.json", index.Names)
+		t.Fatalf("Names = %v, want my notes.json", index.Names)
 	}
 }
