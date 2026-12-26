@@ -116,7 +116,10 @@ Sync:
   Deletions happen only after a complete SEARCH. A new UIDVALIDITY re-reads the
   folder, and the old entries go only once that re-read is complete. A folder that
   does not fit in the remaining budget of examined messages is not complete: its old
-  entries stay next to the re-read ones, until a pass covers the whole folder.
+  entries stay next to the re-read ones, until a pass covers the whole folder. When
+  the folder never fits (above 5000 messages, or read after folders that use up the
+  budget), they stay until the storage limit evicts them, oldest first. Meanwhile an
+  old entry keeps the flags it had, and snoozing one copy leaves the other visible.
 - A successful pass ends with LOGOUT. The handshake may take 30 seconds and each
   command 2 minutes; a silent server is reported as a network error.
 - A server cannot exhaust memory: responses are capped per command in bytes

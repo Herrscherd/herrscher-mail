@@ -396,7 +396,7 @@ func TestIMAPKindDeclaresTheSecretPassword(t *testing.T) {
 }
 
 func TestIMAPWindowIsNewestFirstAndSharedAcrossFolders(t *testing.T) {
-	s := &imapSync{examined: maxStoredMessages - 2}
+	s := &imapSync{examinable: 2}
 	if got := s.window([]uint32{1, 4, 2, 3}); !slices.Equal(got, []uint32{4, 3}) {
 		t.Fatalf("window = %v, want the two newest UIDs [4 3]", got)
 	}
@@ -446,7 +446,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
-	s := newIMAPSync(lib, nil, "", nil, guard)
+	s := newIMAPSync(lib, nil, "", nil, guard, maxStoredMessages)
 	s.observed = guard.now()
 	state := &imapFolder{Known: map[uint32]string{7: identity}, Retired: []string{identity}}
 	if err := s.purgeRetired(state); err != nil {
@@ -465,50 +465,25 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *test
 			archive := fake.addFolder("Archive", `\HasNoChildren`)
 			fake.add(archive, fakeRawFrom("alice@example.test", "One", "1"))
 			fake.add(archive, fakeRawFrom("alice@example.test", "Two", "2"))
-			config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
-			a := imapAccount(t, config, fakeIMAPPassword)
+			a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 			before := syncIMAP(t, a).identifiers()
 
 			fake.setValidity(archive, 2)
-			narrow := narrowIMAPPass(t, a, config, maxStoredMessages-room)
+			a.examinable = room
+			narrow := syncIMAP(t, a)
 			for _, identity := range before {
 				if !narrow.has(identity) {
 					t.Fatalf("entry %s was removed, want it kept: the folder was not wholly re-read", identity)
 				}
 			}
 
+			a.examinable = maxStoredMessages
 			after := syncIMAP(t, a).identifiers()
 			if len(after) != 2 || slices.ContainsFunc(after, func(identity string) bool { return slices.Contains(before, identity) }) {
 				t.Fatalf("entries after a whole re-read = %v, want two new ones and none of %v", after, before)
 			}
 		})
 	}
-}
-
-func narrowIMAPPass(t *testing.T, a *account, config contracts.ConnectorConfig, examined int) *library {
-	t.Helper()
-	settings, err := parseIMAPSettings(config.Settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lib, err := a.openLibrary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := dialIMAP(t.Context(), settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.close()
-	if err := conn.login(settings.user, fakeIMAPPassword); err != nil {
-		t.Fatal(err)
-	}
-	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root))
-	mailbox.examined = examined
-	if err := mailbox.run(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	return lib
 }
 
 func TestIMAPUIDValidityReturningToAnEarlierEpochKeepsItsEntry(t *testing.T) {
