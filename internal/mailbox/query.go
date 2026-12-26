@@ -54,15 +54,14 @@ func NewQuery(words, sender, recipient string) (Query, error) {
 	if err != nil {
 		return Query{}, err
 	}
-	from, err := addressFilter(folds, sender, CriterionFrom)
-	if err != nil {
+	query := Query{folds: folds, terms: terms}
+	if query.from, err = addressFilter(folds, sender, CriterionFrom); err != nil {
 		return Query{}, err
 	}
-	to, err := addressFilter(folds, recipient, CriterionTo)
-	if err != nil {
+	if query.to, err = addressFilter(folds, recipient, CriterionTo); err != nil {
 		return Query{}, err
 	}
-	return Query{folds: folds, terms: terms, from: from, to: to}, nil
+	return query, nil
 }
 
 // WithFlags returns the query narrowed by its read and attachment flags.
