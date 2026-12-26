@@ -633,98 +633,116 @@ fetched again and treated as handled, so no rule replays on it.
 
 The `followup` setting of a box (a delay such as `3d` or `72h`, empty for none)
 tracks the messages the box sends to someone else. A send is a message in the Sent
-folder: a draft is neither tracked nor an answer. Messages sent before the setting
-was first seen are not tracked, and a message sent only to the box's own addresses
-is not tracked. Only the latest send of each thread is tracked. The thread is Gmail's
-own. On IMAP it is the first identifier of `References`, else of `In-Reply-To`, else
-the message's own: an answer without `References` is linked to its send only when it
-answers the first message of the thread.
+folder, from one of the box's addresses: a draft is neither tracked nor an answer. A
+message sent before the setting was turned on is tracked only when its thread has its
+own rule, and a message sent only to the box's own addresses is not tracked. Only the
+latest send of each thread is tracked. The thread is Gmail's own. On IMAP it is the
+first identifier of `References`, else of `In-Reply-To`, else the message's own: an
+answer without `References` is linked to its send only when it answers the first
+message of the thread.
 
 The `followup` operation sets a rule on the thread of one send. A rule belongs to
 its thread: the last rule set on a thread wins (`off` included), it applies to the
 latest send of that thread, and it keeps applying when the sends of the thread are
 evicted from the local storage. A rule on one thread does not act on another. A
 positive delay of at most one year sets the delay, `off` stops the tracking. A zero,
-negative or longer delay is refused, and so is a message the box did not send.
+negative or longer delay is refused, and so is a message the box did not send to
+someone else.
 
 A reply is a later message of the same thread, from an address that is not one of
 the box's addresses, in any folder, and not a draft. The box's addresses include its
 aliases: those Gmail lists, or on IMAP only those of the `aliases` setting. Bounces
-(`multipart/report`, an empty sender, `mailer-daemon` or `postmaster`) and automatic
-replies (`Auto-Submitted` other than `no`) do not count. An answered send stays
-answered: its reply can be evicted from the local storage without raising a notice
-again.
+(`multipart/report`, a missing or unreadable sender, `mailer-daemon` or `postmaster`)
+and automatic replies (`Auto-Submitted` other than `no`) do not count. A message that
+an exclusion covers is not stored, so it does not count either. An answered send stays
+answered for as long as it is stored: its reply can be evicted without raising a notice
+again. The answer is forgotten at the first complete pass after the send itself left
+the local storage.
 
 When the delay has passed without reply, one operator notice names the recipient,
-the subject and the delay. The notice is withdrawn when a reply arrives, when the
+the subject and the delay. The notice is withdrawn when a reply is read, when the
 tracking stops, when the due time changes with the delay, or when the message is no
-longer stored after a complete pass. After a longer delay, a new notice comes at the new due time. A new
-send in the same thread moves the tracking to that send. Nothing is ever sent to the
-recipient.
+longer stored after a complete pass. After a change of delay, a new notice comes at the
+new due time if there is still no reply. A new send in the same thread moves the
+tracking to that send. Nothing is ever sent to the recipient.
 
 Acknowledging a notice clears it only if the operator was given that exact notice:
 a withdrawal that was never delivered stays pending, and a notice raised again after
 its withdrawal was delivered stays pending until it is delivered and acknowledged.
 
-A notice is raised only after a complete successful pass whose start is at or after
-the due time: a failed or budget-limited pass, or one older than the due time,
-raises nothing. The date of the last complete pass is erased before each pass and
-written again only when that pass is complete, so nothing is raised during a pass or
-after an interrupted one, even when the delay is changed then. A pass does not start
+A notice is raised only once a complete successful pass has started at or after the
+due time: a pass that failed, that stopped before its end, or that is older than the
+due time raises nothing. The date of the last complete pass is erased before each pass
+and written again only when that pass is complete, so nothing is raised during a pass
+or after an interrupted one, even when the delay is changed then. A pass does not start
 when the date cannot be erased, except with an unreadable follow-up file, which
 raises nothing. Messages with an excluded participant are hidden from the listing
-and never produce a notice. An exclusion added later withdraws the notices it
-covers at the next sync or follow-up change.
+and produce no notice. An exclusion added later withdraws the notices of the stored
+sends it covers at the next sync or follow-up change.
 
-On an IMAP box a pass is complete when every folder was read and each of the 5000
-messages examined at most was read or excluded. A message the server lists without
-ever returning it keeps the due follow-ups in the stale state, and a reply beyond the
-5000 examined messages is not seen. The Sent folder is the one the server marks
-`\Sent`, whatever its name: without that mark, nothing is tracked. A send moved out of
-it is no longer tracked. Without the `aliases` setting, a send from an alias is not
-tracked, and a message from an alias in the thread counts as a reply.
+On an IMAP box a pass examines at most 5000 messages, all folders together, the newest
+first in each folder. It is complete when it reached every folder without error and
+each message it examined was read or excluded. A folder that is not read, or not in
+full, because those 5000 messages are used up does not prevent the pass from being
+complete: a reply left there is not seen, and a notice can be raised for a send that was
+answered. An examined message the server lists without ever returning it keeps the due
+follow-ups in the stale state.
+
+A Gmail pass can be complete without a reply too, with the same effect: when the reply
+is on the retry list because the server's answer for it is unreadable or too large, and
+when a full listing of the box stops at 5000 messages before it reaches the reply.
+
+On IMAP the Sent folder is the one the server marks `\Sent`, whatever its name: without
+that mark, nothing is tracked. A send moved out of it is no longer tracked. Without the
+`aliases` setting, a send from an alias is not tracked, and a later message from an
+alias in the thread counts as a reply.
 
 After a UIDVALIDITY change, an old entry that was not read again is an unknown state:
 it changes nothing. It raises no notice, withdraws none and does not protect from
-eviction. Only a known fact withdraws a notice: a reply that was read, a changed rule,
-delay or list of aliases, an exclusion, a later send in the thread, a send read again
-outside the Sent folder, or a message that is no longer stored after a complete pass.
-The old entry of a send still counts in the choice of the latest send of its thread,
-and the old entry of a reply still answers.
-This has three consequences for a send known only by its old entry:
+eviction. What was read before still counts: the old entry of a send takes part in the
+choice of the latest send of its thread, and the old entry of a reply still answers.
+Only a known fact withdraws a notice:
 
-- A notice already raised stays, even if the send really left a renumbered folder that
-  is never read in full, until one of the facts above.
+- a reply that was read;
+- a change of the rule, of the delay or of the box's addresses;
+- an exclusion;
+- a later send in the thread;
+- a send read again outside the Sent folder, once its old entry is no longer stored;
+- a message that is no longer stored after a complete pass.
+
+This has three consequences for a send known in the Sent folder only by its old entry:
+
+- A notice already raised stays until one of the facts above, even if the send really
+  left a renumbered folder that is never read in full, and even if it was read again in
+  another folder.
 - `followups` does not list the send, even while its notice is still shown.
 - After a change of delay, the old notice is withdrawn and the new one is raised only
-  once the send is read again.
+  once the send is read again in the Sent folder.
 
 The answered state and the notices follow the `Message-Id` of the send, so reading a
-folder again neither forgets an answer nor raises a notice twice, except for a send
-without `Message-Id`. A pass that is not complete forgets no answer, and does not
-withdraw a notice because its send is not stored: it may not be read again yet.
+folder again neither forgets an answer nor raises a notice twice. There are two
+exceptions: a send without `Message-Id`, and a send that was not stored any more at the
+end of a complete pass. A pass that is not complete forgets no answer. It also keeps the
+notice of a send that is not stored, which may not be read again yet, even if its rule,
+its delay or an exclusion changed: the next complete pass settles it.
 
-Eviction never removes an unanswered tracked send, so that its notice can still be
-raised. An unreadable follow-up file evicts nothing, and neither does an unreadable
-`imap.json`: the follow-ups of the box are then refused, and no notice is raised or
-withdrawn.
+Eviction does not remove an unanswered tracked send, so that its notice can still be
+raised, except a send known in the Sent folder only by its old entry. An unreadable follow-up file evicts nothing, and neither does an unreadable
+`imap.json`: the follow-ups of the box are then refused, and no follow-up notice is
+raised or withdrawn.
 
 The `followups` operation (read only) lists the open follow-ups only, that is the
 tracked sends without reply, nearest due first, with their due date and state:
-waiting, unanswered or stale (no complete pass at or after the due time, which is
-also what a due follow-up shows during a pass and after one that did not complete).
+waiting, unanswered or stale (no complete pass started at or after the due time, which
+is also what a due follow-up shows during a pass and after one that did not complete).
 The listing is bounded like the other listings: at most 200 entries, with the total
 and a line saying the listing was cut.
 
 The tracking state lives in `followups.json` in the box's local storage, and the
 notices already raised in `notices.json`, next to the pending ones. The tracking state
 is written first: when that write is refused, no notice is raised or withdrawn. When
-the write of the notices is refused, the next sync or follow-up change makes up for it,
+the write of the notices is refused, a later sync or follow-up change makes up for it,
 even for a notice already acknowledged.
-
-A file that cannot be read is reported as an error at each pass and kept as it is; it
-is never deleted or rebuilt. While either file is unreadable, no follow-up notice is
-raised or withdrawn, so one already raised stays, even after a reply.
 
 ## Errors
 
