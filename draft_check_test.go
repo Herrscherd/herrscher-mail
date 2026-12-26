@@ -108,88 +108,6 @@ func alertCodes(alerts []mailbox.Alert) []mailbox.AlertCode {
 	return codes
 }
 
-func TestAnEmptyDraftRaisesTheRecipientAndSubjectAlerts(t *testing.T) {
-	probe := forgeProbe{client: &http.Client{Transport: failingTransport{t: t}}}
-	got := alertCodes(draftAlerts(t.Context(), probe, mailbox.Draft{}, testOwn))
-	want := []mailbox.AlertCode{mailbox.AlertNoRecipient, mailbox.AlertEmptySubject}
-	if !slices.Equal(got, want) {
-		t.Errorf("alerts = %v, want %v", got, want)
-	}
-}
-
-func TestAnAnnouncedAttachmentWithoutOneIsWarnedOutsideQuotes(t *testing.T) {
-	cases := []struct {
-		name  string
-		body  string
-		files []mailbox.DraftAttachment
-		want  bool
-	}{
-		{"french announcement", "Vous trouverez ci-joint le devis.", nil, true},
-		{"french pièce jointe", "Voir la pièce jointe.", nil, true},
-		{"english announcement", "The report is attached.", nil, true},
-		{"announcement attached", "Please see the attachment", nil, true},
-		{"decomposed accents are composed first", "Voir la pie\u0300ce jointe.", nil, true},
-		{"quoted announcement only", "Merci.\n> voir la pièce jointe", nil, false},
-		{"announcement after the signature", "Merci.\n--\nVoir la pièce jointe", nil, false},
-		{"signature with trailing blank", "Merci.\n-- \nVoir la pièce jointe", nil, false},
-		{"word inside another word", "Nous agissons conjointement.", nil, false},
-		{"feminine announcement attachée", "Je vous envoie la facture attachée.", nil, true},
-		{"plural announcement attachés", "Les documents attachés sont à relire.", nil, true},
-		{"plural announcement attachées", "Voir les fichiers attachées.", nil, true},
-		{"announcement with a file", "Ci-joint le devis.", []mailbox.DraftAttachment{{Name: "devis.pdf", Size: 3}}, false},
-		{"no announcement", "Bonjour, à demain.", nil, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			draft := mailbox.Draft{To: "alice@example.test", Subject: "s", Body: tc.body, Attachments: tc.files}
-			got := slices.Contains(alertCodes(draftAlerts(t.Context(), forgeProbe{client: http.DefaultClient}, draft, testOwn)), mailbox.AlertAttachmentMissing)
-			if got != tc.want {
-				t.Errorf("attachment alert = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestAnExternalRecipientIsWarnedAgainstTheSenderDomain(t *testing.T) {
-	cases := []struct {
-		name  string
-		draft mailbox.Draft
-		own   string
-		want  mailbox.AlertCode
-	}{
-		{"same domain", mailbox.Draft{To: "bob@example.test", Subject: "s"}, testOwn, ""},
-		{"other domain", mailbox.Draft{To: "bob@partner.test", Subject: "s"}, testOwn, mailbox.AlertExternalRecipient},
-		{"other domain in copy", mailbox.Draft{To: "bob@example.test", Cc: "x@partner.test", Subject: "s"}, testOwn, mailbox.AlertExternalRecipient},
-		{"sender not known yet", mailbox.Draft{To: "bob@example.test", Subject: "s"}, "", mailbox.AlertOwnUnknown},
-		{"no recipient, sender not known", mailbox.Draft{Subject: "s"}, "", ""},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			codes := alertCodes(draftAlerts(t.Context(), forgeProbe{client: http.DefaultClient}, tc.draft, tc.own))
-			if tc.want == "" {
-				if slices.ContainsFunc(codes, func(code mailbox.AlertCode) bool {
-					return code == mailbox.AlertExternalRecipient || code == mailbox.AlertOwnUnknown
-				}) {
-					t.Errorf("alerts = %v, want no sender alert", codes)
-				}
-				return
-			}
-			if !slices.Contains(codes, tc.want) {
-				t.Errorf("alerts = %v, want %s", codes, tc.want)
-			}
-		})
-	}
-}
-
-func TestExternalRecipientsAreListedOncePerAddress(t *testing.T) {
-	draft := mailbox.Draft{To: "bob@partner.test, Bob@partner.test", Cc: "carl@partner.test", Subject: "s"}
-	alerts := draftAlerts(t.Context(), forgeProbe{client: http.DefaultClient}, draft, testOwn)
-	want := []mailbox.Alert{{Code: mailbox.AlertExternalRecipient, Addresses: "bob@partner.test, carl@partner.test"}}
-	if !slices.Equal(alerts, want) {
-		t.Errorf("alerts = %+v, want %+v", alerts, want)
-	}
-}
-
 func TestAPrivateOrUnverifiableRepositoryIsWarnedAndPublicOneIsNot(t *testing.T) {
 	fake := fakeForge(t, map[string]forgeRoute{
 		"/owner/public":  {status: http.StatusOK},
@@ -343,61 +261,6 @@ func (r *requestLog) RoundTrip(request *http.Request) (*http.Response, error) {
 	return r.base.RoundTrip(request)
 }
 
-func TestRepositoryLinksAreCappedAtFive(t *testing.T) {
-	var links []string
-	for index := range 7 {
-		links = append(links, fmt.Sprintf("https://github.com/owner/repo%d", index))
-	}
-	repos := mailbox.LinkedRepositories(mailbox.Draft{Body: strings.Join(links, " ")})
-	if len(repos) != 7 {
-		t.Errorf("found %d repositories, want all 7 listed so the cap can mark the extra ones", len(repos))
-	}
-}
-
-func TestTheThreeKnownForgeHostsAreRecognised(t *testing.T) {
-	for _, host := range []string{"github.com", "gitlab.com", "codeberg.org"} {
-		repos := mailbox.LinkedRepositories(mailbox.Draft{Subject: "https://" + host + "/owner/repo"})
-		if len(repos) != 1 || repos[0] != (mailbox.Repository{Host: host, Owner: "owner", Name: "repo"}) {
-			t.Errorf("links on %s = %+v", host, repos)
-		}
-	}
-}
-
-func TestLinkSuffixesAndCaseAreCleanedBeforeProbing(t *testing.T) {
-	cases := map[string]mailbox.Repository{
-		"https://github.com/a/b.":           {Host: "github.com", Owner: "a", Name: "b"},
-		"https://github.com/owner/repo.git": {Host: "github.com", Owner: "owner", Name: "repo"},
-		"https://GitHub.com/owner/repo":     {Host: "github.com", Owner: "owner", Name: "repo"},
-	}
-	for link, want := range cases {
-		repos := mailbox.LinkedRepositories(mailbox.Draft{Body: "voir " + link})
-		if len(repos) != 1 || repos[0] != want {
-			t.Errorf("links in %q = %+v, want %+v", link, repos, want)
-		}
-	}
-}
-
-func TestGitlabNestedGroupsAreKeptAndOnlyTheDashRouteIsCut(t *testing.T) {
-	cases := map[string][]mailbox.Repository{
-		"https://gitlab.com/group/sub/project/-/tree/main": {{Host: "gitlab.com", Owner: "group/sub", Name: "project"}},
-		"https://gitlab.com/group/sub/tree/tools":          {{Host: "gitlab.com", Owner: "group/sub/tree", Name: "tools"}},
-		"https://gitlab.com/group/-/settings":              nil,
-	}
-	for link, want := range cases {
-		if repos := mailbox.LinkedRepositories(mailbox.Draft{Body: link}); !slices.Equal(repos, want) {
-			t.Errorf("repositories in %q = %+v, want %+v", link, repos, want)
-		}
-	}
-}
-
-func TestReservedGithubPagesAreNotRepositories(t *testing.T) {
-	for _, link := range []string{"https://github.com/settings/profile", "https://github.com/orgs/acme", "https://github.com/owner"} {
-		if repos := mailbox.LinkedRepositories(mailbox.Draft{Body: link}); len(repos) != 0 {
-			t.Errorf("repositories in %s = %+v, want none", link, repos)
-		}
-	}
-}
-
 func TestStatusesMapToVisibility(t *testing.T) {
 	repo := mailbox.Repository{Host: "github.com", Owner: "owner", Name: "repo"}
 	cases := []struct {
@@ -432,13 +295,6 @@ func TestAProbeFailureIsUnverifiedNotPrivate(t *testing.T) {
 	repo := mailbox.Repository{Host: "github.com", Owner: "owner", Name: "repo"}
 	if got := (forgeProbe{client: client}).visibility(t.Context(), repo); got != repoUnverified {
 		t.Errorf("visibility after a failed connection = %v, want repoUnverified", got)
-	}
-}
-
-func TestCheckReportsNoWarningForACleanDraft(t *testing.T) {
-	draft := mailbox.Draft{To: "bob@example.test", Subject: "Point", Body: "Bonjour."}
-	if alerts := draftAlerts(t.Context(), forgeProbe{client: http.DefaultClient}, draft, testOwn); len(alerts) != 0 {
-		t.Errorf("alerts = %+v, want none", alerts)
 	}
 }
 

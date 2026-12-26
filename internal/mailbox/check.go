@@ -35,8 +35,7 @@ const (
 	textSignature   = "--"
 )
 
-// AlertCodes lists every code a draft can raise.
-func AlertCodes() []AlertCode {
+func knownAlertCodes() []AlertCode {
 	return []AlertCode{
 		AlertNoRecipient, AlertEmptySubject, AlertAttachmentMissing, AlertExternalRecipient,
 		AlertPrivateRepository, AlertUnverifiedRepo, AlertOwnUnknown,
@@ -46,7 +45,7 @@ func AlertCodes() []AlertCode {
 // ParseAlertCode returns the alert code of a text, and false when it names none.
 func ParseAlertCode(text string) (AlertCode, bool) {
 	code := AlertCode(text)
-	return code, slices.Contains(AlertCodes(), code)
+	return code, slices.Contains(knownAlertCodes(), code)
 }
 
 // Unaccepted returns each code raised by the alerts that the accepted codes do not cover, in order.

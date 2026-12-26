@@ -64,16 +64,16 @@ const (
 )
 
 // Reason says why a draft or an attachment name is refused.
-type Reason int
+type Reason string
 
 // Refusal reasons.
 const (
-	ReasonHeaderBreak Reason = iota + 1
-	ReasonBadAddress
-	ReasonBadReference
-	ReasonFieldTooLarge
-	ReasonBodyTooLarge
-	ReasonBadAttachmentName
+	ReasonHeaderBreak       Reason = "a header or a name holds a control character"
+	ReasonBadAddress        Reason = "an address list does not parse"
+	ReasonBadReference      Reason = "a message reference is not an identifier between angle brackets"
+	ReasonFieldTooLarge     Reason = "a header is too long"
+	ReasonBodyTooLarge      Reason = "the body is too long"
+	ReasonBadAttachmentName Reason = "an attachment name is not a plain file name"
 )
 
 // RefusalError is the error a draft or an attachment name is refused with, naming the field when one is at fault.
@@ -84,7 +84,11 @@ type RefusalError struct {
 
 // Error describes the refusal.
 func (r *RefusalError) Error() string {
-	return "the draft is refused"
+	text := "the draft is refused: " + string(r.Reason)
+	if r.Field == "" {
+		return text
+	}
+	return text + ": " + string(r.Field)
 }
 
 // NewDraft returns an empty draft created at the given instant.

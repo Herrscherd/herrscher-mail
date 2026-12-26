@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
@@ -128,7 +130,7 @@ func (m rawMessage) metadataResult() mailapi.MailMetadata {
 		ID:         m.ID,
 		Subject:    mimetext.DecodeText(m.headerValue(mimetext.HeaderSubject)),
 		From:       firstAddress(m.headerValue(mimetext.HeaderFrom)),
-		Recipients: recipientAddresses(m.headerValue(mimetext.HeaderTo), m.headerValue(mimetext.HeaderCc)),
+		Recipients: slices.Concat(mailbox.AddressesIn(m.headerValue(mimetext.HeaderTo)), mailbox.AddressesIn(m.headerValue(mimetext.HeaderCc))),
 		Date:       m.date(),
 	}
 }
@@ -139,18 +141,4 @@ func firstAddress(header string) string {
 		return ""
 	}
 	return addresses[0].Address
-}
-
-func recipientAddresses(headers ...string) []string {
-	var recipients []string
-	for _, header := range headers {
-		addresses, err := mail.ParseAddressList(header)
-		if err != nil {
-			continue
-		}
-		for _, address := range addresses {
-			recipients = append(recipients, address.Address)
-		}
-	}
-	return recipients
 }

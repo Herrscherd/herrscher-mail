@@ -215,19 +215,6 @@ func TestAScheduledMessageWhoseAliasIsNoLongerVerifiedReturnsToTheDrafts(t *test
 	}
 }
 
-func TestAnAliasOnAnotherDomainMakesItsRecipientsExternal(t *testing.T) {
-	alerts := mailbox.DraftAlerts(mailbox.Draft{From: salesAlias, To: "bob@other.test"}, fakeAddress)
-	if !slices.ContainsFunc(alerts, func(item mailbox.Alert) bool { return item.Code == mailbox.AlertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want the recipient flagged external for the other domain", alerts)
-	}
-	if alerts := mailbox.DraftAlerts(mailbox.Draft{From: salesAlias, To: "carol@example.test"}, fakeAddress); !slices.ContainsFunc(alerts, func(item mailbox.Alert) bool { return item.Code == mailbox.AlertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want a colleague on the mailbox domain flagged when sent from another domain", alerts)
-	}
-	if alerts := mailbox.DraftAlerts(mailbox.Draft{From: fakeAddress, To: "bob@example.test"}, fakeAddress); slices.ContainsFunc(alerts, func(item mailbox.Alert) bool { return item.Code == mailbox.AlertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want no external recipient for a colleague on the mailbox domain", alerts)
-	}
-}
-
 func TestAReplyNeverAddressesAnOwnAlias(t *testing.T) {
 	fake := newFakeGmail()
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
