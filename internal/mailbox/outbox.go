@@ -157,7 +157,7 @@ func (o Outgoing) MarkBlocked(now time.Time) Outgoing {
 	return o
 }
 
-// Requeue returns the message put back to wait at now, after a send that the provider refused before storing it.
+// Requeue returns the message put back to wait at now, after a send that never left the connector.
 func (o Outgoing) Requeue(now time.Time) Outgoing {
 	o.State = OutgoingQueued
 	o.Updated = now.UTC()

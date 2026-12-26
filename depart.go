@@ -159,7 +159,7 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 
 func (a *account) settle(store *library, guard *mailboxGuard, record mailbox.Outgoing, sendErr error) error {
 	return guard.mutate([]string{record.ID}, func() error {
-		now := time.Now()
+		now := time.Now().UTC()
 		switch {
 		case sendErr == nil:
 			if err := store.SaveOutgoing(record.MarkSent(now)); err != nil {
