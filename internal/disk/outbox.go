@@ -2,7 +2,6 @@ package disk
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -60,10 +59,7 @@ func (s *Store) RemoveOutgoing(identifier string) error {
 
 // OutgoingIDs lists the outbox: an absent outbox holds nothing.
 func (s *Store) OutgoingIDs() (OutgoingIndex, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, outboxDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return OutgoingIndex{}, nil
-	}
+	entries, err := s.listDir(outboxDir)
 	if err != nil {
 		return OutgoingIndex{}, err
 	}

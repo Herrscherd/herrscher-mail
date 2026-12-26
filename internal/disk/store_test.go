@@ -91,29 +91,6 @@ func TestAnUnreadableMessageIsReportedAndItsFileKept(t *testing.T) {
 	}
 }
 
-func TestAFailedReplacementKeepsThePreviousMessage(t *testing.T) {
-	root := t.TempDir()
-	putStoredMessage(t, root, "first")
-	refused := errors.New("rename refused")
-	files := OSFiles()
-	files.Rename = func(*os.Root, string, string) error { return refused }
-	lib, err := Open(root, files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = lib.Put(mailbox.Message{ID: "a1", Subject: "second"}); !errors.Is(err, refused) {
-		t.Fatalf("Put = %v, want the refused rename", err)
-	}
-	kept, err := lib.Get("a1")
-	if err != nil || kept.Subject != "first" {
-		t.Fatalf("the message holds subject %q (%v), want first", kept.Subject, err)
-	}
-	left, err := os.ReadDir(filepath.Join(root, messagesDir))
-	if err != nil || len(left) != 1 {
-		t.Fatalf("the directory holds %d files (%v), want the message alone", len(left), err)
-	}
-}
-
 func putStoredMessage(t *testing.T, root, subject string) {
 	t.Helper()
 	lib, err := Open(root, OSFiles())

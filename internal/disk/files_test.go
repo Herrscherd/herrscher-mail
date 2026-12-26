@@ -19,6 +19,7 @@ type refusedFile struct {
 
 	step    string
 	failure error
+	open    *int
 }
 
 func (f refusedFile) Write(p []byte) (int, error) {
@@ -36,13 +37,14 @@ func (f refusedFile) Sync() error {
 }
 
 func (f refusedFile) Close() error {
+	*f.open--
 	if f.step == "closing" {
 		return errors.Join(f.File.Close(), f.failure)
 	}
 	return f.File.Close()
 }
 
-func refusingStep(step string, failure error) Files {
+func refusingStep(step string, failure error, open *int) Files {
 	files := OSFiles()
 	create := files.Create
 	files.Create = func(root *os.Root, name string) (File, error) {
@@ -53,7 +55,8 @@ func refusingStep(step string, failure error) Files {
 		if err != nil {
 			return nil, err
 		}
-		return refusedFile{File: file, step: step, failure: failure}, nil
+		*open++
+		return refusedFile{File: file, step: step, failure: failure, open: open}, nil
 	}
 	if step == "renaming" {
 		files.Rename = func(*os.Root, string, string) error { return failure }
@@ -92,7 +95,8 @@ func TestAFailureAtAnyStepKeepsThePreviousFileAndLeavesNoTemporary(t *testing.T)
 		t.Run(step, func(t *testing.T) {
 			root := t.TempDir()
 			storeWithKept(t, root)
-			refusing := New(root, refusingStep(step, failure))
+			open := 0
+			refusing := New(root, refusingStep(step, failure, &open))
 			if err := refusing.WriteJSON(keptName, "next"); !errors.Is(err, failure) {
 				t.Fatalf("WriteJSON = %v, want %v", err, failure)
 			}
@@ -102,6 +106,9 @@ func TestAFailureAtAnyStepKeepsThePreviousFileAndLeavesNoTemporary(t *testing.T)
 			entries, err := os.ReadDir(root)
 			if err != nil || len(entries) != 1 {
 				t.Fatalf("store holds %d entries (%v), want %s alone", len(entries), err, keptName)
+			}
+			if open != 0 {
+				t.Fatalf("a failure while %s leaves %d files open, want none", step, open)
 			}
 		})
 	}
@@ -182,6 +189,74 @@ func TestARemovalThroughALinkOutsideTheStoreIsRefused(t *testing.T) {
 	}
 }
 
+func TestAReadThroughALinkOutsideTheStoreIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges on Windows")
+	}
+	reads := []struct {
+		name string
+		link string
+		read func(*Store) error
+	}{
+		{name: "an attachment", link: draftFilesDir(draftTestID), read: func(store *Store) error {
+			_, err := store.ReadAttachments(draftTestID, []mailbox.DraftAttachment{{Name: "secret.txt", File: "secret.txt"}})
+			return err
+		}},
+		{name: "the drafts", link: draftsDir, read: func(store *Store) error {
+			_, err := store.DraftIDs()
+			return err
+		}},
+		{name: "a draft", link: draftsDir, read: func(store *Store) error {
+			_, err := store.HasDraft(draftTestID)
+			return err
+		}},
+		{name: "the outbox", link: outboxDir, read: func(store *Store) error {
+			_, err := store.OutgoingIDs()
+			return err
+		}},
+		{name: "the messages", link: messagesDir, read: func(store *Store) error {
+			_, err := Open(store.Root(), OSFiles())
+			return err
+		}},
+	}
+	for _, tc := range reads {
+		t.Run(tc.name, func(t *testing.T) {
+			outside, root := t.TempDir(), t.TempDir()
+			if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), fileMode); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(root, tc.link)
+			if err := os.MkdirAll(filepath.Dir(link), dirMode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.read(New(root, OSFiles())); err == nil {
+				t.Fatal("the read through a link outside the store succeeded")
+			}
+		})
+	}
+}
+
+func TestAMessageReplacedByALinkOutsideTheStoreIsNotTrustedFromTheIndex(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need privileges on Windows")
+	}
+	root := t.TempDir()
+	putStoredMessage(t, root, "first")
+	stored, outside := filepath.Join(root, messagesDir, "a1.json"), filepath.Join(t.TempDir(), "a1.json")
+	if err := os.Rename(stored, outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(root, OSFiles()); err == nil {
+		t.Fatal("the index vouched for a message behind a link outside the store")
+	}
+}
+
 func TestAWriteTightensAWiderStateFolderAndItsSubfolders(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not keep Unix permissions")
@@ -258,7 +333,7 @@ func readEverything(t *testing.T, root string) {
 func TestAnAttachmentCopyThatFailsAtItsCloseLeavesNoCopy(t *testing.T) {
 	root := t.TempDir()
 	failure := errors.New("disk refused the close")
-	_, err := New(root, refusingStep("closing", failure)).StageAttachment(draftTestID, strings.NewReader("notes"))
+	_, err := New(root, refusingStep("closing", failure, new(int))).StageAttachment(draftTestID, strings.NewReader("notes"))
 	if !errors.Is(err, failure) {
 		t.Fatalf("StageAttachment = %v, want %v", err, failure)
 	}

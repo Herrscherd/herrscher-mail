@@ -168,10 +168,7 @@ func (s *Store) DropWhere(drop func(mailbox.Message) bool) error {
 }
 
 func (s *Store) storedIDs() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, messagesDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	entries, err := s.listDir(messagesDir)
 	if err != nil {
 		return nil, err
 	}

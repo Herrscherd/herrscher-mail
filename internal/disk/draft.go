@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,10 +52,7 @@ func draftFilesDir(identifier string) string {
 
 // DraftIDs lists the drafts whose file name is a valid identifier: an absent folder holds none.
 func (s *Store) DraftIDs() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(s.root, draftsDir))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	entries, err := s.listDir(draftsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -198,60 +196,65 @@ func (s *Store) AbandonStaged(identifier string, staged StagedAttachment) error 
 	})
 }
 
-// SweepAttachments deletes the attached files that the draft no longer holds, except the copies still being written.
+// SweepAttachments deletes the attached files that the draft no longer holds, except the copies still being written. A file that cannot be deleted waits for the next sweep.
 func (s *Store) SweepAttachments(identifier string, draft mailbox.Draft) {
 	if !mailbox.ValidMessageID(identifier) {
 		return
 	}
-	root, err := os.OpenRoot(s.root)
-	if err != nil {
-		return
-	}
-	dir := draftFilesDir(identifier)
-	entries, err := listDir(root, dir)
-	if err == nil {
-		s.sweepEntries(root, dir, draft, entries)
-	}
-	if err := root.Close(); err != nil {
+	if err := s.withRootIfPresent(func(root *os.Root) error {
+		return s.sweepDir(root, draftFilesDir(identifier), draft)
+	}); err != nil {
 		return
 	}
 }
 
-func (s *Store) sweepEntries(root *os.Root, dir string, draft mailbox.Draft, entries []os.DirEntry) {
+func (s *Store) sweepDir(root *os.Root, dir string, draft mailbox.Draft) error {
+	entries, failure := entriesOf(root, dir)
 	for _, entry := range entries {
 		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
 			continue
 		}
-		if err := s.removeIfPresent(root, filepath.Join(dir, entry.Name())); err != nil {
-			continue
-		}
+		failure = errors.Join(failure, s.removeIfPresent(root, filepath.Join(dir, entry.Name())))
 	}
+	return failure
 }
 
 // ReadAttachments reads the attached files of a draft in the order of its attachments, from inside its folder only.
 func (s *Store) ReadAttachments(identifier string, attachments []mailbox.DraftAttachment) ([]mimetext.File, error) {
-	files := make([]mimetext.File, 0, len(attachments))
 	if len(attachments) == 0 {
-		return files, nil
+		return []mimetext.File{}, nil
 	}
 	if !mailbox.ValidMessageID(identifier) {
 		return nil, mailbox.ErrAbsent
 	}
-	root, err := os.OpenRoot(filepath.Join(s.root, draftFilesDir(identifier)))
+	var files []mimetext.File
+	err := s.withRoot(func(root *os.Root) error {
+		folder, err := root.OpenRoot(draftFilesDir(identifier))
+		if err != nil {
+			return err
+		}
+		files, err = readAttached(folder, attachments)
+		return errors.Join(err, folder.Close())
+	})
 	if err != nil {
 		return nil, err
 	}
+	return files, nil
+}
+
+func readAttached(folder *os.Root, attachments []mailbox.DraftAttachment) ([]mimetext.File, error) {
+	files := make([]mimetext.File, 0, len(attachments))
 	for _, item := range attachments {
-		data, err := root.ReadFile(item.File)
+		data, err := folder.ReadFile(item.File)
 		if err != nil {
-			return nil, errors.Join(err, root.Close())
+			return nil, err
 		}
 		files = append(files, mimetext.File{Name: item.Name, Data: data})
 	}
-	return files, root.Close()
+	return files, nil
 }
 
-func isLiveCopy(entry os.DirEntry) bool {
+func isLiveCopy(entry fs.DirEntry) bool {
 	if !strings.HasPrefix(entry.Name(), draftCopyPrefix) {
 		return false
 	}
@@ -261,10 +264,7 @@ func isLiveCopy(entry os.DirEntry) bool {
 
 func (s *Store) removeFilesDirIfEmpty(root *os.Root, identifier string) error {
 	dir := draftFilesDir(identifier)
-	entries, err := listDir(root, dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	entries, err := entriesOf(root, dir)
 	if err != nil || len(entries) > 0 {
 		return err
 	}

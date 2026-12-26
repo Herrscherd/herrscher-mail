@@ -221,9 +221,10 @@ message still works. A message put back in the inbox by hand leaves its snooze.
 The date is dropped only once Gmail says that the message is in the inbox now: a
 history event can be older than the snooze, so it never drops a date by itself.
 
-Local files are written only inside the storage folder. Every write, rename and
-removal goes through a root confined to that folder, so a symbolic link that
-points outside it is refused. A folder that already exists with wider permissions
+Local files are read and written only inside the storage folder. Every read,
+write, rename and removal of a stored file goes through a root confined to that
+folder, so a symbolic link that points outside it is refused. Removing the
+account deletes the whole folder. A folder that already exists with wider permissions
 is tightened to `0700` before a write. Each file is written to a temporary file
 that is flushed, closed and then renamed over the old one, and the folder is
 flushed after the rename. A failure before the rename removes the temporary file

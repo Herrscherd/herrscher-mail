@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -140,13 +141,22 @@ func makeDir(root *os.Root, dir string) error {
 	return restrict(root, dir)
 }
 
-func listDir(root *os.Root, dir string) ([]os.DirEntry, error) {
-	handle, err := root.Open(dir)
-	if err != nil {
-		return nil, err
+func entriesOf(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	entries, readErr := handle.ReadDir(-1)
-	return entries, errors.Join(readErr, handle.Close())
+	return entries, err
+}
+
+func (s *Store) listDir(dir string) ([]fs.DirEntry, error) {
+	var entries []fs.DirEntry
+	err := s.withRootIfPresent(func(root *os.Root) error {
+		var listErr error
+		entries, listErr = entriesOf(root, dir)
+		return listErr
+	})
+	return entries, err
 }
 
 func (s *Store) removeIfPresent(root *os.Root, name string) error {
@@ -165,22 +175,31 @@ func (s *Store) RemoveFile(name string) error {
 }
 
 func (s *Store) fileExists(name string) (bool, error) {
-	_, err := os.Stat(filepath.Join(s.root, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	return err == nil, err
+	exists := false
+	err := s.withRootIfPresent(func(root *os.Root) error {
+		_, statErr := root.Stat(name)
+		if errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+		exists = statErr == nil
+		return statErr
+	})
+	return exists, err
 }
 
 // WriteJSON replaces a file of the store atomically with the JSON of value, creating and tightening its folders.
 func (s *Store) WriteJSON(name string, value any) error {
+	return s.withDir(filepath.Dir(name), func(root *os.Root) error {
+		return s.replaceJSON(root, name, value)
+	})
+}
+
+func (s *Store) replaceJSON(root *os.Root, name string, value any) error {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	return s.withDir(filepath.Dir(name), func(root *os.Root) error {
-		return s.replaceFile(root, name, raw)
-	})
+	return s.replaceFile(root, name, raw)
 }
 
 func (s *Store) replaceFile(root *os.Root, name string, raw []byte) error {
@@ -209,19 +228,17 @@ func writeAndSync(file File, raw []byte) error {
 
 // ReadJSON decodes a file of the store into the given value, and reports whether the file exists. Reading creates nothing.
 func (s *Store) ReadJSON(name string, into any) (bool, error) {
-	root, err := os.OpenRoot(s.root)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	raw, readErr := root.ReadFile(name)
-	closeErr := root.Close()
-	if errors.Is(readErr, os.ErrNotExist) {
-		return false, nil
-	}
-	if err := errors.Join(readErr, closeErr); err != nil {
+	var raw []byte
+	found := false
+	err := s.withRootIfPresent(func(root *os.Root) error {
+		content, readErr := root.ReadFile(name)
+		if errors.Is(readErr, os.ErrNotExist) {
+			return nil
+		}
+		raw, found = content, readErr == nil
+		return readErr
+	})
+	if err != nil || !found {
 		return false, err
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
