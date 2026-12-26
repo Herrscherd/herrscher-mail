@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-func mimeMessage(headers, body string) []byte {
-	return []byte("From: alice@example.test\r\nSubject: Mime\r\nMessage-ID: <mime@example.test>\r\n" + headers + "\r\n" + body)
-}
-
 func nestedMIMEPart(depth int) string {
 	if depth == 0 {
 		return "Content-Type: text/plain\r\n\r\ninner\r\n"
@@ -17,8 +13,7 @@ func nestedMIMEPart(depth int) string {
 }
 
 func nestedMIMEMessage(depth int) []byte {
-	body := "--root\r\n" + nestedMIMEPart(depth) + "\r\n--root--\r\n"
-	return mimeMessage("Content-Type: multipart/mixed; boundary=\"root\"\r\n", body)
+	return []byte("Content-Type: multipart/mixed; boundary=\"root\"\r\n\r\n--root\r\n" + nestedMIMEPart(depth) + "\r\n--root--\r\n")
 }
 
 func TestIMAPMIMEDepthIsBounded(t *testing.T) {

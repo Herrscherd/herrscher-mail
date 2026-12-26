@@ -17,6 +17,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -313,7 +314,11 @@ func (d *Draft) validate() error {
 		name  string
 		value string
 	}{
-		{"From", d.From}, {"To", d.To}, {"Cc", d.Cc}, {"Bcc", d.Bcc}, {"Subject", d.Subject},
+		{mimetext.HeaderFrom, d.From},
+		{mimetext.HeaderTo, d.To},
+		{mimetext.HeaderCc, d.Cc},
+		{mimetext.HeaderBcc, d.Bcc},
+		{mimetext.HeaderSubject, d.Subject},
 	}
 	for _, field := range fields {
 		if err := checkLine(field.value); err != nil {
