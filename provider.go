@@ -7,6 +7,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -37,8 +38,8 @@ func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, betw
 
 func (gmailProvider) ownAddress(acct *account) (string, error) {
 	var state syncState
-	found, err := acct.draftStore().readJSON(syncFile, &state)
-	if errors.Is(err, errCorrupt) || errors.Is(err, os.ErrNotExist) {
+	found, err := acct.draftStore().ReadJSON(syncFile, &state)
+	if errors.Is(err, disk.ErrCorrupt) || errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {

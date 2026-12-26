@@ -12,6 +12,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 )
 
 var errVault = errors.New("vault unavailable")
@@ -25,11 +27,11 @@ func (failingVault) Secret(context.Context, string) (contracts.ConnectorSecret, 
 }
 
 func TestAMissingOrFailingAccessTokenIsNeverPresentedAsAnUnsentWrite(t *testing.T) {
-	missing := &account{files: osFiles()}
+	missing := &account{files: disk.OSFiles()}
 	if _, err := missing.accessToken(context.Background()); !errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("no secrets: %v, want ErrSignInExpired and no ErrConnectorUnsent", err)
 	}
-	failing := &account{secrets: failingVault{}, files: osFiles()}
+	failing := &account{secrets: failingVault{}, files: disk.OSFiles()}
 	if _, err := failing.accessToken(context.Background()); !errors.Is(err, errVault) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("vault failure: %v, want the vault error and no ErrConnectorUnsent", err)
 	}

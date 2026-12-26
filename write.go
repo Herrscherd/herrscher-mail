@@ -62,7 +62,7 @@ func markEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) 
 
 func labelEdit(lib *library, call contracts.OperationCall) (mailbox.Change, error) {
 	wanted, _ := call.Value(paramLabel)
-	labels, err := lib.labels()
+	labels, err := lib.Labels()
 	if err != nil {
 		return mailbox.Change{}, err
 	}
@@ -153,7 +153,7 @@ func requestedIDs(call contracts.OperationCall) ([]string, error) {
 
 func (a *account) checkMembers(lib *library, layout placement, folder string, ids []string) error {
 	for _, identifier := range ids {
-		message, err := lib.get(identifier)
+		message, err := lib.Get(identifier)
 		if err != nil {
 			return err
 		}
@@ -283,7 +283,7 @@ func applyLabels(lib *library, ids []string, edit mailbox.Change) ([]string, err
 	var applied []string
 	var failures []error
 	for _, identifier := range ids {
-		message, err := lib.get(identifier)
+		message, err := lib.Get(identifier)
 		if errors.Is(err, mailbox.ErrAbsent) {
 			continue
 		}

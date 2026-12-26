@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -26,7 +27,7 @@ const (
 
 func (l *library) snoozeDates() (map[string]time.Time, error) {
 	var entries []snoozeEntry
-	found, err := l.readJSON(snoozesFile, &entries)
+	found, err := l.ReadJSON(snoozesFile, &entries)
 	if err != nil {
 		return nil, errors.Join(ErrSnoozesUnreadable, err)
 	}
@@ -42,13 +43,13 @@ func (l *library) snoozeDates() (map[string]time.Time, error) {
 
 func (l *library) saveSnoozes(dates map[string]time.Time) error {
 	if len(dates) == 0 {
-		return l.removeFile(snoozesFile)
+		return l.RemoveFile(snoozesFile)
 	}
 	entries := make([]snoozeEntry, 0, len(dates))
 	for _, identifier := range slices.Sorted(maps.Keys(dates)) {
 		entries = append(entries, snoozeEntry{ID: identifier, Until: dates[identifier]})
 	}
-	return l.writeJSON(snoozesFile, entries)
+	return l.WriteJSON(snoozesFile, entries)
 }
 
 func (l *library) withSnoozes(apply func(dates map[string]time.Time)) error {
@@ -110,7 +111,7 @@ func (l *library) releaseDecisionFor(identifier string, now time.Time) (releaseD
 	if !waiting || until.After(now) {
 		return releaseWait, nil
 	}
-	message, err := l.get(identifier)
+	message, err := l.Get(identifier)
 	switch {
 	case errors.Is(err, mailbox.ErrAbsent):
 		return releaseNow, nil
@@ -135,5 +136,5 @@ func hasAnyLabel(message mailbox.Message, labelIDs ...string) bool {
 }
 
 func (l *library) dropIndex() error {
-	return l.removeFile(indexFile)
+	return l.RemoveFile(disk.IndexFile)
 }

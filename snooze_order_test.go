@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -148,7 +149,7 @@ func TestRemovingAMessageIsNotBlockedByAnUnreadableDatesFile(t *testing.T) {
 	if err = lib.remove("0d4"); err != nil {
 		t.Fatalf("removing a message with an unreadable dates file = %v", err)
 	}
-	if lib.has("0d4") {
+	if lib.Has("0d4") {
 		t.Error("the removed message is still stored")
 	}
 	got, err := os.ReadFile(path)
@@ -163,7 +164,7 @@ func TestRemovingAMessageIsNotBlockedByAnUnreadableDatesFile(t *testing.T) {
 func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root, files: osFiles()}
+	a := &account{root: root, files: disk.OSFiles()}
 	if err := a.applyEdit([]string{"gone", "0d4"}, mailbox.Change{Add: []string{mailbox.UnreadLabel}}); err != nil {
 		t.Fatalf("an edit with a vanished message = %v", err)
 	}
@@ -171,7 +172,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := lib.get("0d4")
+	message, err := lib.Get("0d4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles(), provider: gmailProvider{}}
+	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: disk.OSFiles(), provider: gmailProvider{}}
 	guard := a.guards.of(root)
 	stale, err := openLibrary(root)
 	if err != nil {
@@ -195,7 +196,7 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 		if openErr != nil {
 			return openErr
 		}
-		message, getErr := fresh.get("0d4")
+		message, getErr := fresh.Get("0d4")
 		if getErr != nil {
 			return getErr
 		}
@@ -211,10 +212,10 @@ func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fresh.has("0d4") {
+	if !fresh.Has("0d4") {
 		t.Error("the message starred during the pass was evicted by a stale view")
 	}
-	if fresh.has("0a1") {
+	if fresh.Has("0a1") {
 		t.Error("the unstarred message stayed above the cap")
 	}
 }
@@ -234,7 +235,7 @@ func TestEvictionKeepsAMessageWithAWaitingDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var kept []string
-	for _, message := range lib.list() {
+	for _, message := range lib.List() {
 		kept = append(kept, message.ID)
 	}
 	slices.Sort(kept)

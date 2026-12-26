@@ -15,6 +15,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -45,14 +46,16 @@ func assertConverged(t *testing.T, fake *fakeGmail, config contracts.ConnectorCo
 func assertIndexMatchesFiles(t *testing.T, config contracts.ConnectorConfig) {
 	t.Helper()
 	root := instanceRoot(config)
-	data, err := os.ReadFile(filepath.Join(root, indexFile))
+	data, err := os.ReadFile(filepath.Join(root, disk.IndexFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	var indexed []indexedEntry
+	var indexed []struct {
+		Message mailbox.Message `json:"message"`
+	}
 	if err = json.Unmarshal(data, &indexed); err != nil {
 		t.Fatalf("index is unreadable after a failed pass: %v", err)
 	}
@@ -61,7 +64,7 @@ func assertIndexMatchesFiles(t *testing.T, config contracts.ConnectorConfig) {
 		entry := &indexed[index]
 		indexedIDs = append(indexedIDs, entry.Message.ID)
 	}
-	entries, err := os.ReadDir(filepath.Join(root, messagesDir))
+	entries, err := os.ReadDir(filepath.Join(root, disk.MessagesDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +259,7 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	damaged := filepath.Join(instanceRoot(config), messagesDir, ids[0]+".json")
+	damaged := filepath.Join(instanceRoot(config), disk.MessagesDir, ids[0]+".json")
 	if err := os.WriteFile(damaged, []byte("{nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +267,7 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, getErr := lib.get(ids[0])
+	_, getErr := lib.Get(ids[0])
 	var unreadable *mailbox.UnreadableError
 	if !errors.As(getErr, &unreadable) || unreadable.ID != ids[0] {
 		t.Fatalf("reading the damaged message = %v, want an unreadable message error naming %s", getErr, ids[0])

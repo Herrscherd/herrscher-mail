@@ -16,6 +16,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -108,7 +109,7 @@ func gatedRuleMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInsta
 }
 
 func messageWrites(config contracts.ConnectorConfig) func(op, path string) bool {
-	dir := filepath.Join(config.Dir, config.Instance.String(), messagesDir)
+	dir := filepath.Join(config.Dir, config.Instance.String(), disk.MessagesDir)
 	return func(op, path string) bool {
 		return op == "write" && filepath.Dir(path) == dir
 	}
@@ -297,7 +298,7 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable(0).of(lib.root)
+	guard := newGuardTable(0).of(lib.Root())
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
 	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {

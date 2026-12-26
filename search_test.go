@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -321,7 +322,7 @@ func TestSearchMakesNoNetworkCall(t *testing.T) {
 
 func TestSearchIgnoresAMessageFileThatCannotBeRead(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
-	path := filepath.Join(config.Dir, config.Instance.String(), messagesDir, "s3.json")
+	path := filepath.Join(config.Dir, config.Instance.String(), disk.MessagesDir, "s3.json")
 	intact, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -369,8 +370,8 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 
 func makeMessageUnreadable(t *testing.T, root, identifier string) {
 	t.Helper()
-	path := filepath.Join(root, messagesDir, identifier+".json")
-	if err := errors.Join(os.Remove(path), os.Mkdir(path, storeDirMode)); err != nil {
+	path := filepath.Join(root, disk.MessagesDir, identifier+".json")
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, disk.DirMode)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -404,9 +405,9 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 		mailbox.Message{ID: "secret", From: "Dana <dana@secret.example>", Subject: "Budget", Date: syncWhen()},
 		mailbox.Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
 	)
-	makeMessageUnreadable(t, lib.root, "secret")
+	makeMessageUnreadable(t, lib.Root(), "secret")
 	request := searchRequest{query: queryOf(t, "budget"), folder: folderAll, limit: 10}
-	excluding := account{root: lib.root, exclusions: mustExclude(t, "secret.example")}
+	excluding := account{root: lib.Root(), exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("an excluded message failed the search: %v", err)
@@ -414,7 +415,7 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 	if len(matched) != 1 || matched[0].ID != "visible" {
 		t.Fatalf("matched %d messages, want the visible one alone", len(matched))
 	}
-	open := account{root: lib.root}
+	open := account{root: lib.Root()}
 	if _, err = open.search(context.Background(), lib, request, placement{}); err == nil {
 		t.Fatal("a disk error on a message that is not excluded was hidden")
 	}
@@ -432,7 +433,7 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 	}
 	lib := storeMessages(t, messages...)
 	request := searchRequest{query: queryOf(t, "ОТЧЕТ"), folder: folderAll, limit: ListMessages}
-	matched, err := (&account{root: lib.root, files: osFiles()}).search(context.Background(), lib, request, placement{})
+	matched, err := (&account{root: lib.Root(), files: disk.OSFiles()}).search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +448,7 @@ func TestMessagesOfTheSameDateKeepOneOrder(t *testing.T) {
 	for index := range stored {
 		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("d%02d", index), Date: syncWhen()})
 	}
-	listed := storeMessages(t, messages...).list()
+	listed := storeMessages(t, messages...).List()
 	for index := range listed {
 		if want := messages[index].ID; listed[index].ID != want {
 			t.Fatalf("position %d holds %s, want %s", index, listed[index].ID, want)

@@ -137,7 +137,7 @@ func (a *account) placementForEdit() (placement, error) {
 }
 
 func (l *library) layout() (placement, error) {
-	labels, err := l.labels()
+	labels, err := l.Labels()
 	if err != nil {
 		return placement{}, err
 	}

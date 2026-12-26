@@ -18,6 +18,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -426,7 +427,7 @@ func TestAnUnreadableOutboxFileIsLeftIntactAndReported(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	identifier := strings.Repeat("ab", draftIDBytes)
 	path := filepath.Join(instanceRoot(config), outboxFile(identifier))
-	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	damaged := []byte("{not json")
@@ -605,15 +606,16 @@ func TestCancelOfABlockedMessageReturnsTheDraftWithItsAttachments(t *testing.T) 
 
 var errDirectorySync = errors.New("directory sync refused")
 
-func failingDirectorySync(store *library) {
-	store.syncDirectory = func(string) error { return errDirectorySync }
+func failingDirectorySync() disk.Files {
+	files := disk.OSFiles()
+	files.SyncDirectory = func(string) error { return errDirectorySync }
+	return files
 }
 
 func TestAFailedDirectorySyncIsReturnedForAQueuedRecord(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
-	store := draftStore(instanceRoot(config))
-	failingDirectorySync(store)
+	store := newLibrary(instanceRoot(config), failingDirectorySync())
 	if err := store.saveRecord(outboxRecord{ID: draft.ID, State: outboxQueued}); !errors.Is(err, errDirectorySync) {
 		t.Fatalf("save = %v, want the sync failure", err)
 	}
@@ -622,8 +624,7 @@ func TestAFailedDirectorySyncIsReturnedForAQueuedRecord(t *testing.T) {
 func TestAFailedDirectorySyncIsReturnedForTheSendingState(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps"})
-	store := draftStore(instanceRoot(config))
-	failingDirectorySync(store)
+	store := newLibrary(instanceRoot(config), failingDirectorySync())
 	if err := store.saveRecord(outboxRecord{ID: draft.ID, State: outboxSending}); !errors.Is(err, errDirectorySync) {
 		t.Fatalf("save = %v, want the sync failure", err)
 	}

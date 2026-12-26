@@ -81,7 +81,7 @@ func (a *account) followTarget(lib *library, layout placement, folder, identifie
 }
 
 func (a *account) sentByBoxTarget(lib *library, identifier string) (mailbox.Message, error) {
-	message, err := lib.get(identifier)
+	message, err := lib.Get(identifier)
 	if err != nil {
 		return mailbox.Message{}, err
 	}
@@ -108,7 +108,7 @@ func followups(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	plan := mailbox.PlanFollowups(lib.list(), state, scope)
+	plan := mailbox.PlanFollowups(lib.List(), state, scope)
 	now := box.clock()
 	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.Open)}
 	for position := range plan.Open {

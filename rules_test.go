@@ -154,7 +154,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable(0).of(lib.root)
+	guard := newGuardTable(0).of(lib.Root())
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes for a message the operator changed, want none", got)
 	}
-	message, err := lib.get("n1")
+	message, err := lib.Get("n1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
-	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.root), time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.Root()), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes with a spent budget, want none", got)
 	}
-	message, err := lib.get("n1")
+	message, err := lib.Get("n1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0); err != nil {
 		t.Fatal(err)
 	}
-	message, err = lib.get("n1")
+	message, err = lib.Get("n1")
 	if err != nil {
 		t.Fatal(err)
 	}

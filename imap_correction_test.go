@@ -16,6 +16,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -140,7 +141,7 @@ func TestIMAPListingWithoutINBOXDeletesNothing(t *testing.T) {
 	if !errors.Is(err, ErrIMAPListing) {
 		t.Fatalf("pass over an empty listing = %v, want ErrIMAPListing", err)
 	}
-	if got := len(lib.identifiers()); got != 1 {
+	if got := len(lib.Identifiers()); got != 1 {
 		t.Fatalf("entries after an empty listing = %d, want 1 (nothing deleted)", got)
 	}
 }
@@ -185,7 +186,7 @@ func TestIMAPFolderNameWithALineBreakIsSkipped(t *testing.T) {
 		t.Fatal("the INBOX message was not stored next to a skipped folder")
 	}
 	var labels []mailbox.Label
-	if _, err := lib.readJSON(labelsFile, &labels); err != nil {
+	if _, err := lib.ReadJSON(disk.LabelsFile, &labels); err != nil {
 		t.Fatal(err)
 	}
 	for _, label := range labels {
@@ -471,7 +472,7 @@ func TestIMAPBodyIsFetchedWithPeek(t *testing.T) {
 
 func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	root := t.TempDir()
-	lib := newLibrary(root, osFiles())
+	lib := newLibrary(root, disk.OSFiles())
 	const identity = "ikeep"
 	if err := lib.put(mailbox.Message{ID: identity}); err != nil {
 		t.Fatal(err)
@@ -483,7 +484,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 	if err := s.purgeRetired(state); err != nil {
 		t.Fatal(err)
 	}
-	if !lib.has(identity) {
+	if !lib.Has(identity) {
 		t.Fatal("an identity still known was purged as retired")
 	}
 }
@@ -497,19 +498,19 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesOfAFolderBeyondTheWindow(t *test
 			fake.add(archive, fakeRawFrom("alice@example.test", "One", "1"))
 			fake.add(archive, fakeRawFrom("alice@example.test", "Two", "2"))
 			a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-			before := syncIMAP(t, a).identifiers()
+			before := syncIMAP(t, a).Identifiers()
 
 			fake.setValidity(archive, 2)
 			a.examinable = room
 			narrow := syncIMAP(t, a)
 			for _, identity := range before {
-				if !narrow.has(identity) {
+				if !narrow.Has(identity) {
 					t.Fatalf("entry %s was removed, want it kept: the folder was not wholly re-read", identity)
 				}
 			}
 
 			a.examinable = maxStoredMessages
-			after := syncIMAP(t, a).identifiers()
+			after := syncIMAP(t, a).Identifiers()
 			if len(after) != 2 || slices.ContainsFunc(after, func(identity string) bool { return slices.Contains(before, identity) }) {
 				t.Fatalf("entries after a whole re-read = %v, want two new ones and none of %v", after, before)
 			}

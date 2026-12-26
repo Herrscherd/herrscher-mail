@@ -117,7 +117,7 @@ func (g *mailboxGuard) pruneSeen(store *library, unreadableNames []string) error
 
 func (l *library) noticeState() (noticeState, error) {
 	var state noticeState
-	_, err := l.readJSON(noticesFile, &state)
+	_, err := l.ReadJSON(noticesFile, &state)
 	if errors.Is(err, os.ErrNotExist) {
 		return noticeState{}, nil
 	}
@@ -129,7 +129,7 @@ func (l *library) updateNotices(change func(*noticeState) bool) error {
 	if err != nil || !change(&state) {
 		return err
 	}
-	return l.writeJSON(noticesFile, state)
+	return l.WriteJSON(noticesFile, state)
 }
 
 func (l *library) raiseNotice(notice noticeEntry) error {

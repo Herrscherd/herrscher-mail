@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -172,8 +173,8 @@ func (s *imapSync) removeFolder(state *imapFolder) (bool, error) {
 
 func (l *library) imapState() (imapState, error) {
 	var state imapState
-	_, err := l.readJSON(imapStateFile, &state)
-	if errors.Is(err, errCorrupt) {
+	_, err := l.ReadJSON(imapStateFile, &state)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return imapState{}, ErrIMAPState
 	}
 	return state, err
@@ -206,7 +207,7 @@ func dropExcluded(folder *imapFolder) {
 }
 
 func (s *imapSync) save() error {
-	return s.lib.writeJSON(imapStateFile, s.state)
+	return s.lib.WriteJSON(imapStateFile, s.state)
 }
 
 func (s *imapSync) spent() bool {
@@ -220,7 +221,7 @@ func (s *imapSync) writeLabels(folders []imapFolderInfo) error {
 			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: decodeMailboxName(folder.name), Type: "user"})
 		}
 	}
-	return s.lib.writeJSON(labelsFile, labels)
+	return s.lib.WriteJSON(disk.LabelsFile, labels)
 }
 
 func (s *imapSync) folder(info imapFolderInfo) error {
@@ -315,7 +316,7 @@ func (s *imapSync) held(state *imapFolder, uid uint32) bool {
 	if !known {
 		return false
 	}
-	return identity == "" || s.lib.has(identity)
+	return identity == "" || s.lib.Has(identity)
 }
 
 func (s *imapSync) allHeld(state *imapFolder, uids []uint32) bool {
@@ -489,7 +490,7 @@ func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record ima
 	if identity == "" {
 		return true, nil
 	}
-	message, err := s.lib.get(identity)
+	message, err := s.lib.Get(identity)
 	if errors.Is(err, mailbox.ErrAbsent) {
 		return true, nil
 	}

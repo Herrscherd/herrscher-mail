@@ -11,6 +11,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -60,7 +61,7 @@ func outboxFile(identifier string) string {
 }
 
 func (l *library) hasRecord(identifier string) (bool, error) {
-	return l.fileExists(outboxFile(identifier))
+	return l.FileExists(outboxFile(identifier))
 }
 
 func (l *library) loadRecord(identifier string) (outboxRecord, error) {
@@ -68,8 +69,8 @@ func (l *library) loadRecord(identifier string) (outboxRecord, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return record, ErrNoOutgoing
 	}
-	found, err := l.readJSON(outboxFile(identifier), &record)
-	if errors.Is(err, errCorrupt) {
+	found, err := l.ReadJSON(outboxFile(identifier), &record)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return record, ErrUnreadableOutbox
 	}
 	if err != nil {
@@ -82,14 +83,14 @@ func (l *library) loadRecord(identifier string) (outboxRecord, error) {
 }
 
 func (l *library) saveRecord(record outboxRecord) error {
-	if err := os.MkdirAll(filepath.Join(l.root, outboxDir), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(l.Root(), outboxDir), disk.DirMode); err != nil {
 		return err
 	}
-	return l.writeJSON(outboxFile(record.ID), record)
+	return l.WriteJSON(outboxFile(record.ID), record)
 }
 
 func (l *library) removeRecord(identifier string) error {
-	return l.removeFile(outboxFile(identifier))
+	return l.RemoveFile(outboxFile(identifier))
 }
 
 type recordIndex struct {
@@ -98,7 +99,7 @@ type recordIndex struct {
 }
 
 func (l *library) recordIDs() (recordIndex, error) {
-	entries, err := os.ReadDir(filepath.Join(l.root, outboxDir))
+	entries, err := os.ReadDir(filepath.Join(l.Root(), outboxDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return recordIndex{}, nil
 	}
@@ -107,7 +108,7 @@ func (l *library) recordIDs() (recordIndex, error) {
 	}
 	var index recordIndex
 	for _, entry := range entries {
-		identifier, isRecord := stripJSON(entry.Name())
+		identifier, isRecord := disk.StripJSON(entry.Name())
 		if !isRecord {
 			continue
 		}
@@ -201,7 +202,7 @@ func (a *account) queueLocked(store *library, identifier string, draft mailbox.D
 	if err := store.saveRecord(record); err != nil {
 		return outboxRecord{}, rollbackQueue(store, identifier, err)
 	}
-	if err := store.removeFile(draftFile(identifier)); err != nil {
+	if err := store.RemoveFile(draftFile(identifier)); err != nil {
 		return outboxRecord{}, rollbackQueue(store, identifier, err)
 	}
 	return record, nil

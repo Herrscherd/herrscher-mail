@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
@@ -29,10 +30,10 @@ func followClock(now *time.Time) func() time.Time {
 
 func followMailbox(t *testing.T, fake *fakeGmail, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
 	t.Helper()
-	return followMailboxWithFiles(t, fake, osFiles(), clock)
+	return followMailboxWithFiles(t, fake, disk.OSFiles(), clock)
 }
 
-func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
+func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
 	t.Helper()
 	connector, config := mailboxConfigWith(t, fake, "bank.example", files, clock)
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example", settingFollowup: "3d"}}
@@ -118,7 +119,7 @@ func evictionAccount(t *testing.T, fake *fakeGmail, clock func() time.Time, capa
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	a, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, newGuardTable(0), osFiles(), clock)
+	a, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, newGuardTable(0), disk.OSFiles(), clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +357,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config := mailboxConfigWith(t, fake, "", osFiles(), followClock(&now))
+	connector, config := mailboxConfigWith(t, fake, "", disk.OSFiles(), followClock(&now))
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingFollowup: "3d"}}
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
@@ -462,7 +463,7 @@ func TestAnUnansweredSendIsNotEvicted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasMessage(lib.list(), "s1") {
+	if !hasMessage(lib.List(), "s1") {
 		t.Fatal("the unanswered send was evicted, want it kept while it is followed")
 	}
 }
@@ -487,7 +488,7 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hasMessage(lib.list(), "r1") {
+	if hasMessage(lib.List(), "r1") {
 		t.Fatal("the reply was not evicted, the scenario does not hold")
 	}
 	state, err := lib.followState()
@@ -516,7 +517,7 @@ func TestAnUnreadableFollowupsFileEvictsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(lib.list()); got != 2 {
+	if got := len(lib.List()); got != 2 {
 		t.Fatalf("stored messages = %d, want 2 kept while the follow-up file is unreadable", got)
 	}
 }
@@ -703,7 +704,7 @@ func syncAt(t *testing.T, a *account, now *time.Time, at time.Time) {
 func assertOnlyLaterSendStored(t *testing.T, a *account) {
 	t.Helper()
 	lib, err := a.openLibrary()
-	if err != nil || hasMessage(lib.list(), "s1") || !hasMessage(lib.list(), "s2") {
+	if err != nil || hasMessage(lib.List(), "s1") || !hasMessage(lib.List(), "s2") {
 		t.Fatalf("stored after eviction: err %v, want s1 evicted and s2 kept", err)
 	}
 }
@@ -860,9 +861,9 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	fake := newFakeGmail()
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	refusals := 0
-	files := osFiles()
-	rename := files.rename
-	files.rename = func(oldpath, newpath string) error {
+	files := disk.OSFiles()
+	rename := files.Rename
+	files.Rename = func(oldpath, newpath string) error {
 		if filepath.Base(newpath) == followupsFile && refusals > 0 {
 			refusals--
 			return errors.New("disk full")

@@ -16,6 +16,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -139,7 +140,7 @@ func assertOthersLandWhileBlocked(t *testing.T, fake *fakeGmail, connector *cont
 
 func TestABrokenLocalCopyAnsweringServerErrorDoesNotBlockNewMail(t *testing.T) {
 	fake, connector, config, ids := syncedMailbox(t, 3)
-	damaged := filepath.Join(instanceRoot(config), messagesDir, ids[0]+".json")
+	damaged := filepath.Join(instanceRoot(config), disk.MessagesDir, ids[0]+".json")
 	if err := os.WriteFile(damaged, []byte("{nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -239,14 +240,14 @@ func TestAnExclusionAddedLaterRemovesTheMessageAfterASuccessfulPass(t *testing.T
 func TestAnUnreadableLabelsFileIsTreatedAsAbsent(t *testing.T) {
 	_, _, config, _ := syncedMailbox(t, 1)
 	damaged := []byte(`[{"id":"secret-label-id",`)
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), labelsFile), damaged, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), disk.LabelsFile), damaged, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
 		t.Fatal(err)
 	}
-	labels, err := lib.labels()
+	labels, err := lib.Labels()
 	if err != nil {
 		t.Fatalf("labels of a damaged file = %v, want no error", err)
 	}

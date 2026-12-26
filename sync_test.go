@@ -20,6 +20,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -450,10 +451,10 @@ func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contra
 
 func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
-	return mailboxConfigWith(tb, fake, excluded, osFiles(), time.Now)
+	return mailboxConfigWith(tb, fake, excluded, disk.OSFiles(), time.Now)
 }
 
-func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files disk.Files, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
@@ -479,7 +480,7 @@ func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
 		t.Fatal(err)
 	}
 	var ids []string
-	messages := lib.list()
+	messages := lib.List()
 	for index := range messages {
 		ids = append(ids, messages[index].ID)
 	}
@@ -493,7 +494,7 @@ func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) ma
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := lib.get(id)
+	message, err := lib.Get(id)
 	if err != nil {
 		t.Fatal(err)
 	}

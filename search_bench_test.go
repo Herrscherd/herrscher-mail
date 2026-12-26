@@ -45,7 +45,7 @@ func populateBenchmarkStore(b *testing.B, lib *library, count int) {
 			b.Fatal(err)
 		}
 	}
-	if err := lib.flush(); err != nil {
+	if err := lib.Flush(); err != nil {
 		b.Fatal(err)
 	}
 }
@@ -53,9 +53,9 @@ func populateBenchmarkStore(b *testing.B, lib *library, count int) {
 func benchmarkPlainReads(b *testing.B, lib *library) {
 	b.Helper()
 	for range b.N {
-		entries := lib.list()
+		entries := lib.List()
 		for index := range entries {
-			if _, err := lib.load(entries[index].ID); err != nil {
+			if _, err := lib.Load(entries[index].ID); err != nil {
 				b.Fatal(err)
 			}
 		}
