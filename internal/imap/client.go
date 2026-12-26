@@ -1,0 +1,287 @@
+package imap
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const (
+	HeaderKeep   = 64 << 10
+	bodyKeep     = 2 << 20
+	addressKeep  = 64 << 10
+	addressBlock = "FROM SENDER REPLY-TO TO CC BCC"
+	attrNoselect = `\noselect`
+)
+
+type Folder struct {
+	Name  string
+	Attrs []string
+}
+
+func (f Folder) DecodedName() string {
+	return decodeMailboxName(f.Name)
+}
+
+type Selection struct {
+	Validity uint32
+	Modseq   uint64
+}
+
+type Section struct {
+	Text      string
+	Truncated bool
+}
+
+type Fetch struct {
+	seq    uint32
+	fields map[string]value
+}
+
+func (c *Client) List() ([]Folder, error) {
+	reply, err := c.run(`LIST "" "*"`)
+	if err != nil {
+		return nil, err
+	}
+	var folders []Folder
+	for _, line := range reply.lines {
+		if len(line) < 5 || !strings.EqualFold(line[1].text, "LIST") || !line[2].isList {
+			continue
+		}
+		folder := Folder{Name: line[4].text}
+		for _, attr := range line[2].list {
+			folder.Attrs = append(folder.Attrs, strings.ToLower(attr.text))
+		}
+		if !slices.Contains(folder.Attrs, attrNoselect) {
+			folders = append(folders, folder)
+		}
+	}
+	return folders, nil
+}
+
+func (c *Client) Examine(name string) (Selection, error) {
+	reply, err := c.run("EXAMINE " + quoteIMAP(name))
+	if err != nil {
+		return Selection{}, err
+	}
+	var selection Selection
+	for _, line := range reply.lines {
+		code := responseCode(line)
+		switch code.name {
+		case "UIDVALIDITY":
+			selection.Validity, err = parseUint32(code.argument)
+		case "HIGHESTMODSEQ":
+			selection.Modseq, err = parseUint64(code.argument)
+		}
+		if err != nil {
+			return Selection{}, ErrMalformed
+		}
+	}
+	if selection.Validity == 0 {
+		return Selection{}, ErrMalformed
+	}
+	return selection, nil
+}
+
+func (c *Client) SearchAll() ([]uint32, error) {
+	reply, err := c.run("UID SEARCH ALL")
+	if err != nil {
+		return nil, err
+	}
+	var uids []uint32
+	for _, line := range reply.lines {
+		if len(line) < 2 || !strings.EqualFold(line[1].text, "SEARCH") {
+			continue
+		}
+		for _, item := range line[2:] {
+			uid, err := parseUint32(item.text)
+			if err != nil {
+				return nil, ErrMalformed
+			}
+			uids = append(uids, uid)
+		}
+	}
+	return uids, nil
+}
+
+func (c *Client) FetchHeaders(uids []uint32) ([]Fetch, error) {
+	return c.fetches(fmt.Sprintf("UID FETCH %s (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER]<0.%d>)", uidSet(uids), HeaderKeep))
+}
+
+func (c *Client) FetchAddresses(uid uint32) (Section, bool, error) {
+	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[HEADER.FIELDS (%s)]<0.%d>", addressBlock, addressKeep), "BODY[HEADER.FIELDS]")
+}
+
+func (c *Client) FetchBody(uid uint32) (Section, bool, error) {
+	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[]<0.%d>", bodyKeep), "BODY[]")
+}
+
+func (c *Client) fetchSection(uid uint32, section, key string) (Section, bool, error) {
+	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID %s)", uid, section))
+	if err != nil {
+		return Section{}, false, err
+	}
+	for _, record := range records {
+		if owner, ok := record.UID(); !ok || owner != uid {
+			continue
+		}
+		if item, found := record.fields[key]; found {
+			return Section{Text: item.text, Truncated: item.truncated}, true, nil
+		}
+	}
+	return Section{}, false, nil
+}
+
+func (c *Client) FetchFlags(uids []uint32, since uint64) ([]Fetch, error) {
+	command := fmt.Sprintf("UID FETCH %s (UID FLAGS)", uidSet(uids))
+	if since != 0 {
+		command = fmt.Sprintf("%s (CHANGEDSINCE %d)", command, since)
+	}
+	return c.fetches(command)
+}
+
+func (c *Client) fetches(command string) ([]Fetch, error) {
+	reply, err := c.run(command)
+	if err != nil {
+		return nil, err
+	}
+	var records []Fetch
+	for _, line := range reply.lines {
+		if len(line) < 4 || !strings.EqualFold(line[2].text, "FETCH") || !line[3].isList {
+			continue
+		}
+		seq, err := parseUint32(line[1].text)
+		if err != nil {
+			return nil, ErrMalformed
+		}
+		records = append(records, Fetch{seq: seq, fields: fieldsOf(line[3].list)})
+	}
+	return records, nil
+}
+
+func fieldsOf(items []value) map[string]value {
+	fields := make(map[string]value)
+	for index := 0; index < len(items); {
+		key := itemKey(items[index:])
+		index += key.consumed
+		if index >= len(items) {
+			break
+		}
+		fields[key.name] = items[index]
+		index++
+	}
+	return fields
+}
+
+type fieldKey struct {
+	name     string
+	consumed int
+}
+
+func itemKey(items []value) fieldKey {
+	key := strings.ToUpper(items[0].text)
+	if !strings.HasPrefix(key, "BODY[") || strings.Contains(key, "]") {
+		return fieldKey{name: trimPartial(key), consumed: 1}
+	}
+	var section strings.Builder
+	_, _ = section.WriteString(key)
+	consumed := 1
+	for ; consumed < len(items) && !strings.Contains(section.String(), "]"); consumed++ {
+		if items[consumed].isList {
+			_, _ = section.WriteString(" (" + listedTexts(items[consumed].list) + ")")
+			continue
+		}
+		_, _ = section.WriteString(items[consumed].text)
+	}
+	name := trimPartial(section.String())
+	if strings.HasPrefix(name, "BODY[HEADER.FIELDS") {
+		name = "BODY[HEADER.FIELDS]"
+	}
+	return fieldKey{name: name, consumed: consumed}
+}
+
+func listedTexts(items []value) string {
+	texts := make([]string, len(items))
+	for index := range items {
+		texts[index] = items[index].text
+	}
+	return strings.Join(texts, " ")
+}
+
+func trimPartial(key string) string {
+	base, _, _ := strings.Cut(key, "<")
+	return base
+}
+
+func (f Fetch) UID() (uint32, bool) {
+	raw, found := f.fields["UID"]
+	if !found {
+		return 0, false
+	}
+	uid, err := parseUint32(raw.text)
+	return uid, err == nil
+}
+
+func (f Fetch) Flags() []string {
+	raw, found := f.fields["FLAGS"]
+	if !found {
+		return nil
+	}
+	var flags []string
+	for _, item := range raw.list {
+		flags = append(flags, strings.ToLower(item.text))
+	}
+	return flags
+}
+
+func (f Fetch) InternalDate() string {
+	return f.fields["INTERNALDATE"].text
+}
+
+func (f Fetch) Size() int64 {
+	size, err := strconv.ParseInt(f.fields["RFC822.SIZE"].text, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return size
+}
+
+func (f Fetch) Header() (Section, bool) {
+	raw, found := f.fields["BODY[HEADER]"]
+	return Section{Text: raw.text, Truncated: raw.truncated}, found
+}
+
+type statusCode struct {
+	name     string
+	argument string
+}
+
+func responseCode(line []value) statusCode {
+	for _, item := range line {
+		if item.isList || !strings.HasPrefix(item.text, "[") {
+			continue
+		}
+		inner := strings.TrimSuffix(strings.TrimPrefix(item.text, "["), "]")
+		name, argument, _ := strings.Cut(inner, " ")
+		return statusCode{name: strings.ToUpper(name), argument: argument}
+	}
+	return statusCode{}
+}
+
+func uidSet(uids []uint32) string {
+	parts := make([]string, len(uids))
+	for index, uid := range uids {
+		parts[index] = strconv.FormatUint(uint64(uid), 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+func parseUint32(text string) (uint32, error) {
+	value, err := strconv.ParseUint(text, 10, 32)
+	return uint32(value), err
+}
+
+func parseUint64(text string) (uint64, error) {
+	return strconv.ParseUint(text, 10, 64)
+}
