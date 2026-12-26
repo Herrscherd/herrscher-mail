@@ -25,6 +25,7 @@ type account struct {
 	files       fileOps
 	clock       func() time.Time
 	followDelay time.Duration
+	provider    provider
 }
 
 func (a *account) draftStore() *library {
@@ -47,6 +48,10 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	if err != nil {
 		return nil, err
 	}
+	chosen, err := providerFor(config)
+	if err != nil {
+		return nil, err
+	}
 	return &account{
 		root:        filepath.Join(config.Dir, config.Instance.String()),
 		capacity:    maxStoredMessages,
@@ -59,6 +64,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		files:       files,
 		clock:       clock,
 		followDelay: followDelay,
+		provider:    chosen,
 	}, nil
 }
 
@@ -145,18 +151,7 @@ func (a *account) sync(ctx context.Context) error {
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
-	token, err := a.accessToken(ctx)
-	if err != nil {
-		return false, err
-	}
-	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	gmailPass, err := newGmailSync(lib, a.exclusions, client, a.guards.of(a.root), a.clock)
-	if err != nil {
-		return false, err
-	}
-	gmailPass.between = between
-	err = gmailPass.run(ctx)
-	return !gmailPass.partial, err
+	return a.provider.pass(ctx, a, lib, between)
 }
 
 func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error {
