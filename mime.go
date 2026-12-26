@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -71,7 +73,7 @@ func (h *messageHeader) addRecipients(draft Draft, withBcc bool) ([]string, erro
 
 func encodedSubject(subject string) string {
 	encoded := mime.QEncoding.Encode("utf-8", subject)
-	if encoded != subject || decodeText(subject) == subject {
+	if encoded != subject || mimetext.DecodeText(subject) == subject {
 		return encoded
 	}
 	var words []string

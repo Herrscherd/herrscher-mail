@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"slices"
 	"strings"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -36,15 +38,15 @@ func newMessage(raw rawMessage) Message {
 }
 
 func (m Message) displayed() Message {
-	m.From = displayAddresses(m.From)
-	m.Sender = displayAddresses(m.Sender)
-	m.ReplyTo = displayAddresses(m.ReplyTo)
-	m.To = displayAddresses(m.To)
-	m.Cc = displayAddresses(m.Cc)
-	m.Bcc = displayAddresses(m.Bcc)
-	m.Subject = decodeText(m.Subject)
+	m.From = mimetext.DisplayAddresses(m.From)
+	m.Sender = mimetext.DisplayAddresses(m.Sender)
+	m.ReplyTo = mimetext.DisplayAddresses(m.ReplyTo)
+	m.To = mimetext.DisplayAddresses(m.To)
+	m.Cc = mimetext.DisplayAddresses(m.Cc)
+	m.Bcc = mimetext.DisplayAddresses(m.Bcc)
+	m.Subject = mimetext.DecodeText(m.Subject)
 	for index := range m.Attachments {
-		m.Attachments[index].Name = decodeText(m.Attachments[index].Name)
+		m.Attachments[index].Name = mimetext.DecodeText(m.Attachments[index].Name)
 	}
 	return m
 }
@@ -60,7 +62,7 @@ func bodyOf(payload messagePart) string {
 	if text := firstPart(payload, "text/plain"); text != "" {
 		return text
 	}
-	return htmlText(firstPart(payload, "text/html"))
+	return mimetext.HTMLText(firstPart(payload, "text/html"))
 }
 
 func firstPart(part messagePart, mimeType string) string {

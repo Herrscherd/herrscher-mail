@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const (
@@ -149,7 +151,7 @@ func TestASubjectIsReadByTheRecipientAsItWasStored(t *testing.T) {
 		"Re: =?X-UNKNOWN?Q?a=E9b?= fin": "Re: =?X-UNKNOWN?Q?a=E9b?= fin",
 		long:                            long,
 	} {
-		if got := decodeText(encodedSubject(subject)); got != want {
+		if got := mimetext.DecodeText(encodedSubject(subject)); got != want {
 			t.Errorf("the recipient reads %q, want %q", got, want)
 		}
 	}

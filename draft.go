@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
@@ -273,14 +274,14 @@ func attachmentName(raw string) (string, error) {
 	switch {
 	case name == "", name == ".", name == "..", strings.HasPrefix(name, "."):
 		return "", ErrBadAttachmentName
-	case len(name) > maxAttachmentNameBytes, strings.ContainsAny(name, `/\:`), hasControl(name):
+	case len(name) > maxAttachmentNameBytes, strings.ContainsAny(name, `/\:`), strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return "", ErrBadAttachmentName
 	}
 	return name, nil
 }
 
 func checkLine(value string) error {
-	if hasControl(value) {
+	if strings.IndexFunc(value, unicode.IsControl) >= 0 {
 		return ErrHeaderBreak
 	}
 	return nil

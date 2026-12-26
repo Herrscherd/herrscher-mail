@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
 
@@ -125,7 +126,7 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 func (m rawMessage) metadataResult() mailapi.MailMetadata {
 	return mailapi.MailMetadata{
 		ID:         m.ID,
-		Subject:    decodeText(m.headerValue(headerSubject)),
+		Subject:    mimetext.DecodeText(m.headerValue(headerSubject)),
 		From:       firstAddress(m.headerValue(headerFrom)),
 		Recipients: recipientAddresses(m.headerValue(headerTo), m.headerValue(headerCc)),
 		Date:       m.date(),
