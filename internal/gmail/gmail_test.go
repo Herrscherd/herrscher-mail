@@ -48,7 +48,7 @@ func TestAPersistentServerErrorStopsAfterTheAttemptBound(t *testing.T) {
 	_, err := client.Labels(context.Background())
 	var failure StatusError
 	if !errors.As(err, &failure) || failure.Code != http.StatusServiceUnavailable {
-		t.Fatalf("error = %v, want an apiError with status 503", err)
+		t.Fatalf("error = %v, want a StatusError with status 503", err)
 	}
 	if calls.Load() != maxAttempts {
 		t.Fatalf("calls = %d, want %d", calls.Load(), maxAttempts)
@@ -167,6 +167,6 @@ func TestARedirectionIsNotReadAsAnAnswerEvenWithJSON(t *testing.T) {
 	_, err := client.Labels(context.Background())
 	var failure StatusError
 	if !errors.As(err, &failure) || failure.Code != http.StatusMultipleChoices {
-		t.Fatalf("labels = %v, want an apiError with status 300", err)
+		t.Fatalf("labels = %v, want a StatusError with status 300", err)
 	}
 }

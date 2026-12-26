@@ -254,6 +254,8 @@ func kindOf(kind gmail.ChangeKind) historyKind {
 		return eventDeleted
 	case gmail.ChangeRelabeled:
 		return eventRelabeled
+	case gmail.ChangeAdded:
+		return eventAdded
 	}
 	return eventAdded
 }

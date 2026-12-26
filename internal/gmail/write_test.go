@@ -120,7 +120,7 @@ func (u unreachableOnce) RoundTrip(request *http.Request) (*http.Response, error
 func TestAWriteThatNeverConnectedIsTriedAgain(t *testing.T) {
 	var attempts atomic.Int32
 	client := New("http://gmail.invalid", &http.Client{Transport: unreachableOnce{attempts: &attempts}}, "token", time.Millisecond)
-	if err := client.BatchModify(context.Background(), ModifyRequest{IDs: []string{"0a1"}}); err != nil {
+	if err := client.write(context.Background(), pathBatchModify, ModifyRequest{IDs: []string{"0a1"}}, false); err != nil {
 		t.Errorf("a write that connects at its second attempt = %v, want success", err)
 	}
 	if attempts.Load() != 2 {

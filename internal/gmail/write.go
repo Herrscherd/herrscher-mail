@@ -26,12 +26,14 @@ const (
 
 const pathBatchModify = "/messages/batchModify"
 
+// ModifyRequest adds and removes labels on a batch of messages.
 type ModifyRequest struct {
 	IDs            []string `json:"ids"`
 	AddLabelIDs    []string `json:"addLabelIds,omitempty"`
 	RemoveLabelIDs []string `json:"removeLabelIds,omitempty"`
 }
 
+// BatchModify applies a label change, repeating it when its outcome is unknown.
 func (c *Client) BatchModify(ctx context.Context, request ModifyRequest) error {
 	return c.write(ctx, pathBatchModify, request, true)
 }
@@ -98,7 +100,7 @@ func (c *Client) post(ctx context.Context, target, contentType string, body io.R
 	if err != nil {
 		return nil, false, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Authorization", c.authorization())
 	request.Header.Set("Content-Type", contentType)
 	client := *c.http
 	client.CheckRedirect = refuseRedirects

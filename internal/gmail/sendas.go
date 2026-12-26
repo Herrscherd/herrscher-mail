@@ -4,6 +4,7 @@ import "context"
 
 const pathSendAs = "/settings/sendAs"
 
+// SendAs is an address the mailbox may send from.
 type SendAs struct {
 	Address      string `json:"sendAsEmail"`
 	DisplayName  string `json:"displayName"`
@@ -12,6 +13,7 @@ type SendAs struct {
 	Verification string `json:"verificationStatus"`
 }
 
+// SendAs returns the addresses the mailbox may send from.
 func (c *Client) SendAs(ctx context.Context) ([]SendAs, error) {
 	var answer struct {
 		SendAs []SendAs `json:"sendAs"`

@@ -2,6 +2,7 @@ package gmail
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,12 +15,18 @@ const secretToken = "ya29.token-value-never-printed"
 
 func TestTheClientNeverPrintsItsToken(t *testing.T) {
 	client := New("https://gmail.example.test", http.DefaultClient, secretToken, time.Millisecond)
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
-		if got := fmt.Sprintf(verb, client); strings.Contains(got, secretToken) {
-			t.Errorf("%s prints the token: %q", verb, got)
-		}
-		if got := fmt.Sprintf(verb, *client); strings.Contains(got, secretToken) {
-			t.Errorf("%s of the value prints the token: %q", verb, got)
+	holders := map[string]any{
+		"the client":                     client,
+		"the client value":               *client,
+		"a value holding the client":     struct{ held *Client }{client},
+		"a value holding a client value": struct{ held Client }{*client},
+	}
+	for name, holder := range holders {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+			got := fmt.Sprintf(verb, holder)
+			if strings.Contains(got, secretToken) || strings.Contains(got, hex.EncodeToString([]byte(secretToken))) {
+				t.Errorf("%s of %s prints the token: %q", verb, name, got)
+			}
 		}
 	}
 }
@@ -42,7 +49,7 @@ func TestAnErrorNeverCarriesTheToken(t *testing.T) {
 	}
 }
 
-func TestAWithBudgetIsACopyBoundedAndTheOriginalStaysUnlimited(t *testing.T) {
+func TestABudgetBoundsACopyAndLeavesTheOriginalUnlimited(t *testing.T) {
 	original := New("https://gmail.example.test", http.DefaultClient, secretToken, time.Millisecond)
 	bounded := original.WithBudget(2)
 	if !bounded.Covers(2) || bounded.Covers(3) {

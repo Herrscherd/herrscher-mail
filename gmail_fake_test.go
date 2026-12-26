@@ -38,23 +38,6 @@ type idPage struct {
 	NextPageToken string       `json:"nextPageToken"`
 }
 
-type historyRecord struct {
-	MessagesAdded   []historyItem `json:"messagesAdded"`
-	MessagesDeleted []historyItem `json:"messagesDeleted"`
-	LabelsAdded     []historyItem `json:"labelsAdded"`
-	LabelsRemoved   []historyItem `json:"labelsRemoved"`
-}
-
-type historyItem struct {
-	Message messageRef `json:"message"`
-}
-
-type historyPage struct {
-	History       []historyRecord `json:"history"`
-	NextPageToken string          `json:"nextPageToken"`
-	HistoryID     string          `json:"historyId"`
-}
-
 type modifyRequest struct {
 	IDs            []string `json:"ids"`
 	AddLabelIDs    []string `json:"addLabelIds,omitempty"`

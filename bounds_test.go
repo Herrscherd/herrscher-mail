@@ -45,13 +45,13 @@ func recipientsEndingWith(count int, last string) string {
 
 func TestAnExclusionAddedLaterMatchesARecipientBeyondTheStoredHeader(t *testing.T) {
 	for _, name := range []string{"To", "Cc"} {
-		stored := readable(mailbox.Message{From: "shop@shop.example"})
+		message := mailbox.Message{From: "shop@shop.example"}
 		if name == "To" {
-			stored.To = recipientsEndingWith(100, "x@bank.example")
+			message.To = recipientsEndingWith(100, "x@bank.example")
 		} else {
-			stored.Cc = recipientsEndingWith(100, "x@bank.example")
+			message.Cc = recipientsEndingWith(100, "x@bank.example")
 		}
-		stored = stored.Bounded()
+		stored := readable(message)
 		if strings.Contains(stored.To+stored.Cc, "bank.example") {
 			t.Fatalf("%s: the header is not cut, the test proves nothing", name)
 		}

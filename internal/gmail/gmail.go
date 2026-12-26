@@ -24,12 +24,13 @@ const (
 	paramFormat      = "format"
 )
 
+// Client calls the Gmail API of one mailbox with one access token.
 type Client struct {
-	base    string
-	http    *http.Client
-	token   string
-	backoff time.Duration
-	budget  *budget
+	base          string
+	http          *http.Client
+	authorization func() string
+	backoff       time.Duration
+	budget        *budget
 }
 
 type budget struct {
@@ -47,74 +48,83 @@ func (b *budget) spend() error {
 	return nil
 }
 
+// New returns a client without a request budget.
 func New(base string, client *http.Client, token string, backoff time.Duration) *Client {
-	return &Client{base: base, http: client, token: token, backoff: backoff}
+	authorization := func() string { return "Bearer " + token }
+	return &Client{base: base, http: client, authorization: authorization, backoff: backoff}
 }
 
+// WithBudget returns a copy of the client that sends at most the given number of requests.
 func (c *Client) WithBudget(requests int) *Client {
 	bounded := *c
 	bounded.budget = &budget{left: requests}
 	return &bounded
 }
 
+// Covers reports whether the budget still allows the given number of requests.
 func (c *Client) Covers(requests int) bool {
 	return c.budget == nil || c.budget.left >= requests
 }
 
-func (c Client) String() string {
-	return "gmail.Client{token: redacted}"
-}
-
-func (c Client) GoString() string {
-	return c.String()
-}
-
+// Profile is the address of the mailbox and its current history identifier.
 type Profile struct {
 	HistoryID    string `json:"historyId"`
 	EmailAddress string `json:"emailAddress"`
 }
 
+// IDPage is one page of message identifiers, with the token of the next one.
 type IDPage struct {
 	IDs  []string
 	Next string
 }
 
+// ChangeKind tells what happened to a message in the history.
 type ChangeKind int
 
 const (
+	// ChangeAdded is a message that entered the mailbox.
 	ChangeAdded ChangeKind = iota
+	// ChangeDeleted is a message that left the mailbox for good.
 	ChangeDeleted
+	// ChangeRelabeled is a message whose labels changed.
 	ChangeRelabeled
 )
 
+// Change is one event of the history, with the labels a relabeled message now carries.
 type Change struct {
 	Kind     ChangeKind
 	ID       string
 	LabelIDs []string
 }
 
+// HistoryPage is one page of changes, with the token of the next one and the identifier the history has reached.
 type HistoryPage struct {
 	Changes   []Change
 	Next      string
 	HistoryID string
 }
 
+// Metadata is a message read without its body.
 type Metadata struct {
 	raw rawMessage
 }
 
+// ID returns the identifier of the message.
 func (m Metadata) ID() string {
 	return m.raw.ID
 }
 
+// Addresses returns the headers naming the senders and the recipients.
 func (m Metadata) Addresses() []string {
 	return m.raw.addresses()
 }
 
+// Message returns the message as far as its metadata tells it.
 func (m Metadata) Message() mailbox.Message {
 	return m.raw.message()
 }
 
+// Labels returns the labels of the mailbox.
 func (c *Client) Labels(ctx context.Context) ([]mailbox.Label, error) {
 	var answer struct {
 		Labels []mailbox.Label `json:"labels"`
@@ -125,12 +135,14 @@ func (c *Client) Labels(ctx context.Context) ([]mailbox.Label, error) {
 	return answer.Labels, nil
 }
 
+// Profile returns the profile of the mailbox.
 func (c *Client) Profile(ctx context.Context) (Profile, error) {
 	var answer Profile
 	err := c.get(ctx, "/profile", nil, &answer)
 	return answer, err
 }
 
+// MessagePage returns one page of the messages of the mailbox, spam and trash included.
 func (c *Client) MessagePage(ctx context.Context, token string) (IDPage, error) {
 	query := url.Values{paramMaxResults: {strconv.Itoa(pageSize)}, "includeSpamTrash": {"true"}}
 	if token != "" {
@@ -143,6 +155,7 @@ func (c *Client) MessagePage(ctx context.Context, token string) (IDPage, error) 
 	return IDPage{IDs: page.identifiers(), Next: page.NextPageToken}, nil
 }
 
+// History returns one page of the changes made since the given history identifier.
 func (c *Client) History(ctx context.Context, startHistoryID, token string) (HistoryPage, error) {
 	query := url.Values{"startHistoryId": {startHistoryID}, "historyTypes": historyKinds(), paramMaxResults: {strconv.Itoa(pageSize)}}
 	if token != "" {
@@ -155,6 +168,7 @@ func (c *Client) History(ctx context.Context, startHistoryID, token string) (His
 	return HistoryPage{Changes: page.changes(), Next: page.NextPageToken, HistoryID: page.HistoryID}, nil
 }
 
+// Metadata reads the headers of a message without its body.
 func (c *Client) Metadata(ctx context.Context, identifier string) (Metadata, error) {
 	query := url.Values{paramFormat: {"metadata"}}
 	for _, name := range metadataHeaders() {
@@ -165,12 +179,14 @@ func (c *Client) Metadata(ctx context.Context, identifier string) (Metadata, err
 	return Metadata{raw: message}, err
 }
 
+// MessageLabels returns the label identifiers of a message.
 func (c *Client) MessageLabels(ctx context.Context, identifier string) ([]string, error) {
 	var message rawMessage
 	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"minimal"}}, &message)
 	return message.LabelIDs, err
 }
 
+// Full reads a whole message, its attachments described but not downloaded.
 func (c *Client) Full(ctx context.Context, identifier string) (mailbox.Message, error) {
 	var message rawMessage
 	err := c.get(ctx, "/messages/"+identifier, url.Values{paramFormat: {"full"}}, &message)
@@ -204,7 +220,7 @@ func (c *Client) once(ctx context.Context, target string, into any) (time.Durati
 	if err != nil {
 		return 0, false, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	request.Header.Set("Authorization", c.authorization())
 	response, err := c.http.Do(request)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {

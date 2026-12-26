@@ -109,25 +109,27 @@ func remoteError(err error) error {
 	if status, found := errors.AsType[gmail.StatusError](err); found {
 		return &apiError{code: status.Code}
 	}
-	for _, pair := range sentinelPairs {
-		if errors.Is(err, pair.from) {
-			return pair.to
-		}
-	}
-	return err
+	return sentinelError(err)
 }
 
-var sentinelPairs = []struct {
-	from error
-	to   error
-}{
-	{gmail.ErrSignInExpired, ErrSignInExpired},
-	{gmail.ErrUnreachable, ErrUnreachable},
-	{gmail.ErrResponseTooLarge, ErrResponseTooLarge},
-	{gmail.ErrUnreadableAnswer, errUnreadableAnswer},
-	{gmail.ErrBudgetSpent, errBudgetSpent},
-	{gmail.ErrSendRefused, errSendRefused},
-	{gmail.ErrSendTooBig, errSendTooBig},
+func sentinelError(err error) error {
+	switch {
+	case errors.Is(err, gmail.ErrSignInExpired):
+		return ErrSignInExpired
+	case errors.Is(err, gmail.ErrUnreachable):
+		return ErrUnreachable
+	case errors.Is(err, gmail.ErrResponseTooLarge):
+		return ErrResponseTooLarge
+	case errors.Is(err, gmail.ErrUnreadableAnswer):
+		return errUnreadableAnswer
+	case errors.Is(err, gmail.ErrBudgetSpent):
+		return errBudgetSpent
+	case errors.Is(err, gmail.ErrSendRefused):
+		return errSendRefused
+	case errors.Is(err, gmail.ErrSendTooBig):
+		return errSendTooBig
+	}
+	return err
 }
 
 type unknownOutcomeError struct {

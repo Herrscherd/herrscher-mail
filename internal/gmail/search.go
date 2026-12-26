@@ -6,6 +6,7 @@ import (
 	"strconv"
 )
 
+// SearchIDs returns the identifiers of at most limit messages matching a Gmail query.
 func (c *Client) SearchIDs(ctx context.Context, criteria string, limit int) ([]string, error) {
 	var ids []string
 	pageToken := ""

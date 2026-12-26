@@ -82,3 +82,17 @@ func TestABccAddressIsInTheMetadataAddresses(t *testing.T) {
 		t.Fatalf("addresses = %q, want the Bcc address", got)
 	}
 }
+
+func TestEveryOccurrenceOfASenderHeaderIsRead(t *testing.T) {
+	raw := rawMessage{Payload: messagePart{Headers: []header{
+		{Name: "From", Value: "shop@shop.example"},
+		{Name: "from", Value: "x@bank.example"},
+	}}}
+	const both = "shop@shop.example, x@bank.example"
+	if got := raw.message().From; got != both {
+		t.Errorf("sender of the message = %q, want %q", got, both)
+	}
+	if got := (Metadata{raw: raw}).Addresses(); !slices.Contains(got, both) {
+		t.Errorf("addresses = %q, want both senders", got)
+	}
+}

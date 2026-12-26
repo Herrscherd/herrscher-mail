@@ -18,6 +18,7 @@ const (
 	maxSendBytes    = 35 << 20
 )
 
+// CheckSize returns a TooLargeError when a message of this size is heavier than Gmail accepts.
 func CheckSize(size int) error {
 	if size > maxSendBytes {
 		return TooLargeError{Size: size, Limit: maxSendBytes}
@@ -64,6 +65,7 @@ func sendBody(threadID string, raw []byte) (*bytes.Buffer, string, error) {
 	return &body, "multipart/related; boundary=" + writer.Boundary(), nil
 }
 
+// SendMessage sends a raw message once, in the given thread when there is one.
 func (c *Client) SendMessage(ctx context.Context, threadID string, raw []byte) error {
 	if err := CheckSize(len(raw)); err != nil {
 		return errors.Join(ErrSendRefused, ErrSendTooBig, err)
