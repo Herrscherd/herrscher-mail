@@ -555,7 +555,7 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	store := draftStore(t.TempDir())
 	held := mailbox.NewDraft("held", time.Now())
 	held.Subject = "Version de l'opérateur"
-	if err := store.saveDraft(held); err != nil {
+	if err := store.SaveDraft(held); err != nil {
 		t.Fatal(err)
 	}
 	older := held
@@ -563,7 +563,7 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	if err := restoreDraft(store, mailbox.Outgoing{ID: held.ID, State: mailbox.OutgoingReturning, Draft: older}); err != nil {
 		t.Fatal(err)
 	}
-	kept, err := store.loadDraft(held.ID)
+	kept, err := store.Draft(held.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

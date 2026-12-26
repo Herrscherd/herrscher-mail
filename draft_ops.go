@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -33,7 +34,7 @@ type draftListing struct {
 type draftPersist func(*library, mailbox.Draft) error
 
 func saveDraftFile(store *library, draft mailbox.Draft) error {
-	return store.saveDraft(draft)
+	return store.SaveDraft(draft)
 }
 
 func unsent(err error) error {
@@ -84,12 +85,12 @@ func (a *account) writeDraft(call contracts.OperationCall) (mailbox.Draft, error
 		if err != nil {
 			return err
 		}
-		store.sweepAttachments(identifier, draft)
+		store.SweepAttachments(identifier, draft)
 		draft, err = a.applyDraftFields(draft, call)
 		if err != nil {
 			return err
 		}
-		if err := store.saveDraft(draft); err != nil {
+		if err := store.SaveDraft(draft); err != nil {
 			return err
 		}
 		result = draft
@@ -114,7 +115,7 @@ func (a *account) editableDraft(store *library, identifier string) (mailbox.Draf
 }
 
 func (a *account) visibleDraft(store *library, identifier string) (mailbox.Draft, error) {
-	draft, err := store.loadDraft(identifier)
+	draft, err := store.Draft(identifier)
 	if err != nil {
 		return mailbox.Draft{}, err
 	}
@@ -338,14 +339,14 @@ func summaryOf(d mailbox.Draft) draftSummary {
 
 func (a *account) visibleDrafts() ([]mailbox.Draft, []string, error) {
 	store := a.draftStore()
-	ids, err := store.draftIDs()
+	ids, err := store.DraftIDs()
 	if err != nil {
 		return nil, nil, err
 	}
 	var kept []mailbox.Draft
 	var unreadable []string
 	for _, identifier := range ids {
-		draft, err := store.loadDraft(identifier)
+		draft, err := store.Draft(identifier)
 		if errors.Is(err, ErrUnreadableDraft) {
 			unreadable = append(unreadable, identifier)
 			continue
@@ -411,23 +412,23 @@ func (a *account) attachFileWith(identifier, rawName string, source io.Reader, p
 	if _, visibleErr := a.editableDraft(store, identifier); visibleErr != nil {
 		return mailbox.Draft{}, visibleErr
 	}
-	staged, err := store.stageAttachment(identifier, source)
+	staged, err := store.StageAttachment(identifier, source)
 	if err != nil {
 		return mailbox.Draft{}, err
 	}
 	var result mailbox.Draft
 	err = a.guards.of(a.root).mutate([]string{identifier}, func() error {
 		var placeErr error
-		result, placeErr = a.placeAttachment(store, identifier, name, staged.path, staged.size, persist)
+		result, placeErr = a.placeAttachment(store, identifier, name, staged, persist)
 		return placeErr
 	})
 	if err != nil {
-		return mailbox.Draft{}, errors.Join(err, removeIfPresent(staged.path), store.removeFilesDirIfEmpty(identifier))
+		return mailbox.Draft{}, errors.Join(err, store.AbandonStaged(identifier, staged))
 	}
 	return result, nil
 }
 
-func (a *account) placeAttachment(store *library, identifier, name, staged string, size int64, persist draftPersist) (mailbox.Draft, error) {
+func (a *account) placeAttachment(store *library, identifier, name string, staged disk.StagedAttachment, persist draftPersist) (mailbox.Draft, error) {
 	draft, err := a.editableDraft(store, identifier)
 	if err != nil {
 		return mailbox.Draft{}, err
@@ -436,18 +437,18 @@ func (a *account) placeAttachment(store *library, identifier, name, staged strin
 	if !replacing && len(draft.Attachments) >= mailbox.MaxDraftAttachments {
 		return mailbox.Draft{}, ErrTooManyAttachments
 	}
-	store.sweepAttachments(identifier, draft)
+	store.SweepAttachments(identifier, draft)
 	file, err := newDraftID()
 	if err != nil {
 		return mailbox.Draft{}, err
 	}
-	if err := store.placeStaged(identifier, staged, file); err != nil {
+	if err := store.PlaceStaged(identifier, staged, file); err != nil {
 		return mailbox.Draft{}, err
 	}
-	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: size})
+	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: staged.Size})
 	draft.Updated = time.Now().UTC()
 	if err := persist(store, draft); err != nil {
-		return mailbox.Draft{}, errors.Join(err, store.removeAttachment(identifier, file))
+		return mailbox.Draft{}, errors.Join(err, store.RemoveAttachment(identifier, file))
 	}
 	return draft, nil
 }
@@ -476,12 +477,12 @@ func (a *account) detachFile(identifier, name string) (mailbox.Draft, error) {
 		if err != nil {
 			return err
 		}
-		store.sweepAttachments(identifier, draft)
+		store.SweepAttachments(identifier, draft)
 		if !draft.DropAttachment(name) {
 			return ErrNoAttachment
 		}
 		draft.Updated = time.Now().UTC()
-		if err := store.saveDraft(draft); err != nil {
+		if err := store.SaveDraft(draft); err != nil {
 			return err
 		}
 		result = draft
@@ -514,10 +515,10 @@ func (a *account) discardDraft(store *library, identifier string) error {
 		if queued, err := store.HasOutgoing(identifier); err != nil || queued {
 			return errors.Join(err, inOutbox(queued))
 		}
-		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
+		if _, err := store.Draft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {
 			return unsent(err)
 		}
-		return store.discardDraft(identifier)
+		return store.DiscardDraft(identifier)
 	})
 }
 

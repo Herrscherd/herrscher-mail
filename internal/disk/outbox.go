@@ -45,12 +45,12 @@ func (s *Store) HasOutgoing(identifier string) (bool, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return false, nil
 	}
-	return s.FileExists(outgoingFile(identifier))
+	return s.fileExists(outgoingFile(identifier))
 }
 
 // SaveOutgoing replaces the file of a waiting message, and creates the outbox when it is missing.
 func (s *Store) SaveOutgoing(record mailbox.Outgoing) error {
-	if err := os.MkdirAll(filepath.Join(s.root, outboxDir), DirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.root, outboxDir), dirMode); err != nil {
 		return err
 	}
 	return s.WriteJSON(outgoingFile(record.ID), record)
@@ -72,7 +72,7 @@ func (s *Store) OutgoingIDs() (OutgoingIndex, error) {
 	}
 	var index OutgoingIndex
 	for _, entry := range entries {
-		identifier, isRecord := StripJSON(entry.Name())
+		identifier, isRecord := stripJSON(entry.Name())
 		if !isRecord {
 			continue
 		}

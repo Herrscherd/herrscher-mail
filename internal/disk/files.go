@@ -8,8 +8,7 @@ import (
 	"runtime"
 )
 
-// DirMode is the permission of the directories the store creates.
-const DirMode = 0o700
+const dirMode = 0o700
 
 // ErrCorrupt reports a stored file that is not readable JSON.
 var ErrCorrupt = errors.New("a stored file is not readable JSON")
@@ -36,13 +35,11 @@ func (s *Store) RemoveFile(name string) error {
 	return nil
 }
 
-// RemoveTree removes a directory tree through the injected operation.
-func (s *Store) RemoveTree(path string) error {
+func (s *Store) removeTree(path string) error {
 	return s.files.RemoveTree(path)
 }
 
-// FileExists reports whether a file of the store exists.
-func (s *Store) FileExists(name string) (bool, error) {
+func (s *Store) fileExists(name string) (bool, error) {
 	_, err := os.Stat(filepath.Join(s.root, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -62,10 +59,10 @@ func (s *Store) WriteJSON(name string, value any) error {
 		return err
 	}
 	if _, err := temporary.Write(raw); err != nil {
-		return errors.Join(err, CloseAndRemove(temporary))
+		return errors.Join(err, closeAndRemove(temporary))
 	}
 	if err := temporary.Sync(); err != nil {
-		return errors.Join(err, CloseAndRemove(temporary))
+		return errors.Join(err, closeAndRemove(temporary))
 	}
 	if err := temporary.Close(); err != nil {
 		return errors.Join(err, os.Remove(temporary.Name()))
@@ -111,8 +108,7 @@ func syncDir(dir string) error {
 	return errors.Join(handle.Sync(), handle.Close(), root.Close())
 }
 
-// CloseAndRemove closes a temporary file and removes it.
-func CloseAndRemove(file *os.File) error {
+func closeAndRemove(file *os.File) error {
 	closeErr := file.Close()
 	return errors.Join(closeErr, os.Remove(file.Name()))
 }

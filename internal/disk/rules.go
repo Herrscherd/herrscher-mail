@@ -20,7 +20,7 @@ func (s *Store) SaveRules(stored []mailbox.Rule) error {
 	if len(stored) == 0 {
 		return s.RemoveFile(rulesFile)
 	}
-	if err := os.MkdirAll(s.root, DirMode); err != nil {
+	if err := os.MkdirAll(s.root, dirMode); err != nil {
 		return err
 	}
 	return s.WriteJSON(rulesFile, stored)

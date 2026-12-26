@@ -371,7 +371,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 func makeMessageUnreadable(t *testing.T, root, identifier string) {
 	t.Helper()
 	path := filepath.Join(root, storedMessagesDir, identifier+".json")
-	if err := errors.Join(os.Remove(path), os.Mkdir(path, disk.DirMode)); err != nil {
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 }
