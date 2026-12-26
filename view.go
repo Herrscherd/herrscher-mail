@@ -176,3 +176,40 @@ func labelsText(view contracts.TextView) (string, error) {
 	}
 	return strings.Join(lines, "\n"), nil
 }
+
+func listingOperations() []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params: []contracts.OperationParam{
+				mailboxParam(),
+				{Name: paramFolder, Help: "mail.param.list_folder", Role: contracts.ParamValue},
+				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue},
+				{Name: paramGroup, Help: "mail.param.group", Role: contracts.ParamValue},
+			},
+			MaxDataBytes: listDataBytes,
+		}, list).WithText(listText),
+		searchOperation(),
+	}
+}
+
+func readingOperations() []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
+			MaxDataBytes: messageDataBytes,
+		}, read).WithText(readText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLabels, Help: "mail.op.labels", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, labels).WithText(labelsText),
+		aliasOperation(),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, folders).WithText(foldersText),
+	}
+}

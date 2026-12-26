@@ -387,3 +387,35 @@ func folders(_ context.Context, mailbox *account, _ contracts.OperationCall) (co
 	}
 	return contracts.OperationOutput{Data: folderCounts(messages, layout)}, nil
 }
+
+func writeOperations() []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationMark, Help: "mail.op.mark", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			MaxDataBytes: messageDataBytes,
+		}, mark),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationLabel, Help: "mail.op.label", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(), idsParam(),
+				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue, Required: true},
+				choiceParam(paramAction, "mail.param.action", true),
+			},
+			MaxDataBytes: messageDataBytes,
+		}, labelEditOp),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationMove, Help: "mail.op.move", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			MaxDataBytes: messageDataBytes,
+		}, move),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationSnooze, Help: "mail.op.snooze", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
+			Params: []contracts.OperationParam{
+				mailboxParam(), folderParam(), idsParam(),
+				{Name: paramUntil, Help: "mail.param.until", Role: contracts.ParamValue, Required: true},
+			},
+			MaxDataBytes: messageDataBytes,
+		}, snooze),
+	}
+}

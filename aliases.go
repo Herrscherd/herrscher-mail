@@ -292,3 +292,11 @@ func aliasesText(view contracts.TextView) (string, error) {
 	}
 	return strings.Join(lines, "\n"), nil
 }
+
+func aliasOperation() contracts.Operation[*account] {
+	return contracts.NewOperation(contracts.OperationSpec{
+		Name: operationAliases, Help: "mail.op.aliases", Resource: resourceMailbox, Effect: contracts.EffectRead,
+		Params:       []contracts.OperationParam{mailboxParam()},
+		MaxDataBytes: listDataBytes,
+	}, aliasList).WithText(aliasesText)
+}

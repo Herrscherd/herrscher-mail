@@ -455,3 +455,28 @@ func conditionsLine(conditions map[string]string) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+func ruleOperations() []contracts.Operation[*account] {
+	return []contracts.Operation[*account]{
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRules, Help: "mail.op.rules", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       []contracts.OperationParam{mailboxParam()},
+			MaxDataBytes: listDataBytes,
+		}, rulesList).WithText(rulesText),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleSet, Help: "mail.op.rule_set", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params:       ruleSetParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleSet),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleRemove, Help: "mail.op.rule_remove", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params:       ruleParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleRemove),
+		contracts.NewOperation(contracts.OperationSpec{
+			Name: operationRuleTest, Help: "mail.op.rule_test", Resource: resourceMailbox, Effect: contracts.EffectRead,
+			Params:       ruleParams(),
+			MaxDataBytes: listDataBytes,
+		}, ruleTest).WithText(searchText),
+	}
+}
