@@ -25,7 +25,7 @@ type checkResult struct {
 func check(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
 	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		identifier, _ := call.Value(paramID)
-		draft, err := box.visibleDraft(box.draftStore(), identifier)
+		draft, err := box.drafting().visibleDraft(box.draftStore(), identifier)
 		if err != nil {
 			return contracts.OperationOutput{}, err
 		}

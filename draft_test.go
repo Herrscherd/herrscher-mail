@@ -374,6 +374,20 @@ func TestAnExcludedDraftIsHiddenExceptFromDiscard(t *testing.T) {
 	}
 }
 
+func TestAWriteToAnExcludedDomainIsRefusedAndStoresNothing(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t, "partner.test")
+	if _, err := writeDraft(t, instance, config, map[string]string{paramRecipients: "alice@partner.test"}); !errors.Is(err, ErrExcludedAddress) {
+		t.Fatalf("a draft to an excluded domain = %v, want ErrExcludedAddress", err)
+	}
+	ids, err := draftStore(instanceRoot(config)).DraftIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Errorf("the refused draft is stored: %v", ids)
+	}
+}
+
 func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	const visible, excluded = "me@example.test", "alice@partner.test"
 	drafts := map[string]mailbox.Draft{
@@ -404,7 +418,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 		}
 	}
 	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles()}
-	listed, _, err := box.visibleDrafts()
+	listed, _, err := box.drafting().visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,10 +658,21 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
-	failing := func(*library, mailbox.Draft) error { return errors.New("disk full") }
-	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
+	files := disk.OSFiles()
+	var refused []string
+	files.Rename = func(oldpath, newpath string) error {
+		if filepath.Base(newpath) == id+".json" {
+			refused = append(refused, newpath)
+			return errors.New("disk full")
+		}
+		return os.Rename(oldpath, newpath)
+	}
+	box := &account{root: root, guards: newGuardTable(0), files: files}
+	if _, err := box.drafting().attachFile(id, "notes.txt", strings.NewReader("new")); err == nil {
 		t.Fatal("a failed save reported success")
+	}
+	if len(refused) != 1 || filepath.Base(refused[0]) != id+".json" {
+		t.Fatalf("the injected failure hit %v, want the draft file alone", refused)
 	}
 	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id})
 	if err != nil {

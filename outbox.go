@@ -48,7 +48,7 @@ func (a *account) queue(ctx context.Context, probe *forgeProbe, call contracts.O
 	if err := a.completeReturn(store, guard, identifier); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	draft, err := a.visibleDraft(store, identifier)
+	draft, err := a.drafting().visibleDraft(store, identifier)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -93,7 +93,7 @@ func (a *account) queueLocked(store *library, identifier string, draft mailbox.D
 	if queued, err := store.HasOutgoing(identifier); err != nil || queued {
 		return mailbox.Outgoing{}, unsent(errors.Join(err, ifQueued(queued)))
 	}
-	current, err := a.visibleDraft(store, identifier)
+	current, err := a.drafting().visibleDraft(store, identifier)
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
