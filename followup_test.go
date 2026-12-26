@@ -863,12 +863,12 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	refusals := 0
 	files := disk.OSFiles()
 	rename := files.Rename
-	files.Rename = func(oldpath, newpath string) error {
+	files.Rename = func(store *os.Root, oldpath, newpath string) error {
 		if filepath.Base(newpath) == "followups.json" && refusals > 0 {
 			refusals--
 			return errors.New("disk full")
 		}
-		return rename(oldpath, newpath)
+		return rename(store, oldpath, newpath)
 	}
 	connector, config, instance := followMailboxWithFiles(t, fake, files, followClock(&now))
 	syncOK(t, connector, config, fake)

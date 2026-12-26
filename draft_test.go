@@ -794,7 +794,7 @@ func TestAnOversizedCopyThatCannotBeRemovedReportsBothErrors(t *testing.T) {
 	_, _, config, _ := seededMailbox(t)
 	removeErr := errors.New("the copy is held open")
 	files := disk.OSFiles()
-	files.Remove = func(string) error { return removeErr }
+	files.Remove = func(*os.Root, string) error { return removeErr }
 	lib, err := openLibraryWith(instanceRoot(config), files)
 	if err != nil {
 		t.Fatal(err)
@@ -835,8 +835,8 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	root := instanceRoot(config)
 	stored := filepath.Join(root, draftFile(draft.ID))
 	stuck := func(target *account) *library {
-		target.files.RemoveTree = func(files string) error {
-			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), 0o700))
+		target.files.RemoveTree = func(store *os.Root, files string) error {
+			return errors.Join(os.RemoveAll(filepath.Join(store.Name(), files)), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), 0o700))
 		}
 		return target.draftStore()
 	}
@@ -861,7 +861,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	}
 	root := instanceRoot(config)
 	locked := func(target *account) *library {
-		target.files.RemoveTree = func(string) error { return errors.New("attachments are locked") }
+		target.files.RemoveTree = func(*os.Root, string) error { return errors.New("attachments are locked") }
 		return target.draftStore()
 	}
 	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}

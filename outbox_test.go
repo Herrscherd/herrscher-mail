@@ -612,7 +612,7 @@ var errDirectorySync = errors.New("directory sync refused")
 
 func failingDirectorySync() disk.Files {
 	files := disk.OSFiles()
-	files.SyncDirectory = func(string) error { return errDirectorySync }
+	files.SyncDirectory = func(*os.Root, string) error { return errDirectorySync }
 	return files
 }
 
