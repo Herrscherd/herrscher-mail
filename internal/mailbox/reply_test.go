@@ -28,13 +28,13 @@ func TestAReplyToTheOperatorsOwnMessageTargetsItsRecipients(t *testing.T) {
 }
 
 func TestACopyDropsTheOperatorAndTheAddressedRecipient(t *testing.T) {
-	message := Message{From: senderAddress, To: operatorAddress + ", " + copyAddress, Cc: "carol@example.test"}
+	message := Message{From: senderAddress, To: operatorAddress + ", " + senderAddress + ", " + copyAddress, Cc: "carol@example.test"}
 	got, err := ReplyCopies(message, senderAddress, []string{operatorAddress})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "<"+copyAddress+">, <carol@example.test>" {
-		t.Fatalf("copies = %q, want the other recipients without the operator", got)
+		t.Fatalf("copies = %q, want the other recipients without the operator and the addressed sender", got)
 	}
 }
 
