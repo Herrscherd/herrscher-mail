@@ -162,7 +162,7 @@ func (s *fakeIMAPSession) expunge(args string) {
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
 	s.chosen.messages = slices.DeleteFunc(s.chosen.messages, func(message *fakeIMAPMessage) bool {
-		return message.uid == uint32(parsed) && slices.Contains(message.flags, `\Deleted`)
+		return uint64(message.uid) == parsed && slices.Contains(message.flags, `\Deleted`)
 	})
 }
 

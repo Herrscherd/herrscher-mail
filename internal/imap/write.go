@@ -46,9 +46,9 @@ func (c *Client) Capabilities() (Capabilities, error) {
 }
 
 // SetFlag adds or removes one flag on messages of the selected folder, without answering with their state.
-func (c *Client) SetFlag(uids []uint32, flag string, on bool) error {
+func (c *Client) SetFlag(uids []uint32, flag string, enabled bool) error {
 	sign := "-"
-	if on {
+	if enabled {
 		sign = "+"
 	}
 	_, err := c.run(fmt.Sprintf("UID STORE %s %sFLAGS.SILENT (%s)", uidSet(uids), sign, flag))

@@ -29,14 +29,20 @@ type imapPlan struct {
 	moving bool
 }
 
-var imapWrittenLabels = []string{mailbox.UnreadLabel, mailbox.StarredLabel, mailbox.InboxLabel, mailbox.TrashLabel, mailbox.SpamLabel}
+func isIMAPWrittenLabel(label string) bool {
+	switch label {
+	case mailbox.UnreadLabel, mailbox.StarredLabel, mailbox.InboxLabel, mailbox.TrashLabel, mailbox.SpamLabel:
+		return true
+	}
+	return false
+}
 
 func planIMAP(change mailbox.Change) (imapPlan, error) {
 	if !change.Until.IsZero() {
 		return imapPlan{}, ErrIMAPNoSnooze
 	}
 	for _, label := range slices.Concat(change.Add, change.Remove) {
-		if !slices.Contains(imapWrittenLabels, label) {
+		if !isIMAPWrittenLabel(label) {
 			return imapPlan{}, ErrIMAPNoLabel
 		}
 	}
@@ -220,41 +226,41 @@ func (w *imapWriter) destination() (string, error) {
 
 func (w *imapWriter) checkAll(groups []imapGroup) error {
 	for _, group := range groups {
-		if _, err := w.open(group); err != nil {
+		if err := w.open(group); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (w *imapWriter) open(group imapGroup) (imap.Selection, error) {
+func (w *imapWriter) open(group imapGroup) error {
 	selection, err := w.link.selectWritable(group.folder)
 	if err != nil {
-		return imap.Selection{}, err
+		return err
 	}
 	if !selection.Writable {
-		return imap.Selection{}, unsent(ErrIMAPFolderReadOnly)
+		return unsent(ErrIMAPFolderReadOnly)
 	}
 	if selection.Validity != group.validity {
-		return imap.Selection{}, unsent(ErrIMAPValidity)
+		return unsent(ErrIMAPValidity)
 	}
 	for _, write := range w.plan.flags {
 		if !selection.Keeps(write.flag) {
-			return imap.Selection{}, unsent(ErrIMAPFlagNotKept)
+			return unsent(ErrIMAPFlagNotKept)
 		}
 	}
 	if w.plan.moving && !w.caps.Move && !w.caps.UIDPlus {
-		return imap.Selection{}, unsent(ErrIMAPNoMove)
+		return unsent(ErrIMAPNoMove)
 	}
 	if w.plan.moving && !w.caps.Move && !selection.Keeps(imapFlagDeleted) {
-		return imap.Selection{}, unsent(ErrIMAPFlagNotKept)
+		return unsent(ErrIMAPFlagNotKept)
 	}
-	return selection, nil
+	return nil
 }
 
 func (w *imapWriter) writeAll(groups []imapGroup, destination string) error {
 	for _, group := range groups {
-		if _, err := w.open(group); err != nil {
+		if err := w.open(group); err != nil {
 			return w.settle(err)
 		}
 		for _, write := range w.plan.flags {
