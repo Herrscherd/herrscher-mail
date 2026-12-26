@@ -633,10 +633,12 @@ fetched again and treated as handled, so no rule replays on it.
 
 The `followup` setting of a box (a delay such as `3d` or `72h`, empty for none)
 tracks the messages the box sends to someone else. A send is a message in the Sent
-folder, from one of the box's addresses: a draft is neither tracked nor an answer. A
-message sent before the setting was turned on is tracked only when its thread has its
-own rule, and a message sent only to the box's own addresses is not tracked. Only the
-latest send of each thread is tracked. The thread is Gmail's own. On IMAP it is the
+folder, from one of the box's addresses: a draft is neither tracked nor an answer. The
+setting counts from the end of the first sync pass that finds it turned on, or from the
+first follow-up change if that comes sooner. A message sent before that moment is
+tracked only when its thread has its own rule, even if it was sent after the setting was
+written. A message sent only to the box's own addresses is not tracked. Only the latest
+send of each thread is tracked. The thread is Gmail's own. On IMAP it is the
 first identifier of `References`, else of `In-Reply-To`, else the message's own: an
 answer without `References` is linked to its send only when it answers the first
 message of the thread.
@@ -681,12 +683,12 @@ and produce no notice. An exclusion added later withdraws the notices of the sto
 sends it covers at the next sync or follow-up change.
 
 On an IMAP box a pass examines at most 5000 messages, all folders together, the newest
-first in each folder. It is complete when it reached every folder without error and
-each message it examined was read or excluded. A folder that is not read, or not in
-full, because those 5000 messages are used up does not prevent the pass from being
-complete: a reply left there is not seen, and a notice can be raised for a send that was
-answered. An examined message the server lists without ever returning it keeps the due
-follow-ups in the stale state.
+first in each folder. It is complete when it went through the list of folders to its end
+without error and each message it examined was read or excluded. It can then have left a
+folder unread, or read in part, because those 5000 messages were used up: a reply left
+there is not seen, and a notice can be raised for a send that was answered. An examined
+message the server lists without ever returning it keeps the due follow-ups in the stale
+state.
 
 A Gmail pass can be complete without a reply too, with the same effect: when the reply
 is on the retry list because the server's answer for it is unreadable or too large, and
