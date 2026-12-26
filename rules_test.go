@@ -166,7 +166,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
-	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
+	if err = sync.rules.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	if got := modifyCount(fake); got != 0 {
@@ -199,7 +199,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}}
-	err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0)
+	err = sync.rules.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0)
 	if !errors.Is(err, gmail.ErrBudgetSpent) {
 		t.Fatalf("commit with a spent budget = %v, want ErrBudgetSpent", err)
 	}
@@ -213,8 +213,8 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("the rule was marked seen although nothing was applied: %v", message.RulesSeen)
 	}
-	sync.client = newRemote(server.URL, server.Client(), fake.token, 0)
-	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0); err != nil {
+	sync.rules.writer = newRemote(server.URL, server.Client(), fake.token, 0)
+	if err = sync.rules.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0); err != nil {
 		t.Fatal(err)
 	}
 	message, err = lib.Get("n1")
@@ -235,7 +235,7 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
-	sync := &gmailSync{library: lib, exclusions: mustExclude(t, "bank.example")}
+	sync := &rulesPass{library: lib, exclusions: mustExclude(t, "bank.example")}
 	verdicts, err := sync.planRules(stored, nil)
 	if err != nil {
 		t.Fatal(err)
