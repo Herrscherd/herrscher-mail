@@ -34,6 +34,8 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationRuleRemove: {Resource: resourceMailbox, Level: contracts.LevelAdmin},
 		operationRuleTest:   {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationAliases:    {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationFollowup:   {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationFollowups:  {Resource: resourceMailbox, Level: contracts.LevelRead},
 	}
 	operations := Connector().Operations()
 	if len(operations) != len(want) {

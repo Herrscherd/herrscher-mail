@@ -9,7 +9,7 @@ import (
 )
 
 func (s *gmailSync) release(ctx context.Context) error {
-	due, err := s.dueIdentifiers(time.Now())
+	due, err := s.dueIdentifiers(s.clock())
 	if err != nil {
 		return err
 	}
@@ -21,7 +21,7 @@ func (s *gmailSync) release(ctx context.Context) error {
 }
 
 func (s *gmailSync) confirmSnoozes(ctx context.Context) error {
-	doubtful, err := s.doubtfulSnoozes(time.Now())
+	doubtful, err := s.doubtfulSnoozes(s.clock())
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (s *gmailSync) decideRelease(identifier string) (releaseDecision, error) {
 	var decision releaseDecision
 	err := s.guard.hold(func() error {
 		var err error
-		decision, err = s.library.releaseDecisionFor(identifier, time.Now())
+		decision, err = s.library.releaseDecisionFor(identifier, s.clock())
 		if err != nil || decision != releaseDrop {
 			return err
 		}

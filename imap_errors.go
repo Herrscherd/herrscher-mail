@@ -20,6 +20,7 @@ const (
 	keyIMAPFolderName  = "mail.error.imap_folder_name"
 	keyIMAPNonASCII    = "mail.error.imap_non_ascii"
 	keyIMAPAddress     = "mail.error.imap_address"
+	keyIMAPAliases     = "mail.error.imap_aliases"
 	keyIMAPSearch      = "mail.error.imap_search"
 )
 
@@ -56,6 +57,8 @@ var (
 	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters", key: keyIMAPNonASCII}
 	// ErrIMAPAddress reports an address setting that is not a bare mail address, and the user is not one either.
 	ErrIMAPAddress = &messageError{text: "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one", key: keyIMAPAddress}
+	// ErrIMAPAliases reports an entry of the aliases setting that is not a bare mail address.
+	ErrIMAPAliases = &messageError{text: "the IMAP setting aliases must be a comma-separated list of bare mail addresses, such as contact@example.test", key: keyIMAPAliases}
 	// ErrIMAPSearch reports an address search, which the IMAP connector does not offer to peers.
 	ErrIMAPSearch = &messageError{text: "the address search is not available on an IMAP mailbox", key: keyIMAPSearch}
 )

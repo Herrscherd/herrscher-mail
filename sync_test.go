@@ -372,6 +372,7 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		f.fullFetch = append(f.fullFetch, id)
 	case "metadata":
 		f.metadataFetch = append(f.metadataFetch, id)
+		raw = onlyHeaders(raw, r.URL.Query()["metadataHeaders"])
 	}
 	if f.poisoned[id] == format {
 		if _, err := w.Write([]byte(`{"id":`)); err != nil {
@@ -380,6 +381,13 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	writeJSON(w, raw)
+}
+
+func onlyHeaders(raw rawMessage, names []string) rawMessage {
+	raw.Payload.Headers = slices.DeleteFunc(slices.Clone(raw.Payload.Headers), func(item header) bool {
+		return !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, item.Name) })
+	})
+	return raw
 }
 
 func (f *fakeGmail) remoteIDs() []string {
@@ -440,14 +448,14 @@ func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contra
 
 func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
-	return mailboxConfigWith(tb, fake, excluded, osFiles())
+	return mailboxConfigWith(tb, fake, excluded, osFiles(), time.Now)
 }
 
-func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files fileOps, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig) {
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnectorWith(files, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
+	connector := newConnectorWith(files, clock, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(tb), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},

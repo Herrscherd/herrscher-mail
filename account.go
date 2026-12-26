@@ -14,17 +14,19 @@ import (
 const httpTimeout = 60 * time.Second
 
 type account struct {
-	root       string
-	capacity   int
-	examinable int
-	exclusions exclusions
-	api        string
-	http       *http.Client
-	backoff    time.Duration
-	secrets    contracts.ConnectorSecrets
-	guards     *guardTable
-	files      fileOps
-	provider   provider
+	root        string
+	capacity    int
+	examinable  int
+	exclusions  exclusions
+	api         string
+	http        *http.Client
+	backoff     time.Duration
+	secrets     contracts.ConnectorSecrets
+	guards      *guardTable
+	files       fileOps
+	clock       func() time.Time
+	followDelay time.Duration
+	provider    provider
 }
 
 func (a *account) draftStore() *library {
@@ -35,11 +37,15 @@ func (a *account) openLibrary() (*library, error) {
 	return openLibraryWith(a.root, a.files)
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps, clock func() time.Time) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
 	excluded, err := parseExclusions(config.Settings.Get(settingExclude))
+	if err != nil {
+		return nil, err
+	}
+	followDelay, err := followupSetting(config.Settings.Get(settingFollowup))
 	if err != nil {
 		return nil, err
 	}
@@ -48,17 +54,19 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 		return nil, err
 	}
 	return &account{
-		root:       filepath.Join(config.Dir, config.Instance.String()),
-		capacity:   maxStoredMessages,
-		examinable: maxStoredMessages,
-		exclusions: excluded,
-		api:        api,
-		http:       client,
-		backoff:    backoff,
-		secrets:    secrets,
-		guards:     guards,
-		files:      files,
-		provider:   chosen,
+		root:        filepath.Join(config.Dir, config.Instance.String()),
+		capacity:    maxStoredMessages,
+		examinable:  maxStoredMessages,
+		exclusions:  excluded,
+		api:         api,
+		http:        client,
+		backoff:     backoff,
+		secrets:     secrets,
+		guards:      guards,
+		files:       files,
+		clock:       clock,
+		followDelay: followDelay,
+		provider:    chosen,
 	}, nil
 }
 
@@ -136,12 +144,18 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
+	if err := guard.hold(lib.forgetLastSync); err != nil {
+		return errors.Join(departErr, err)
+	}
 	started := guard.now()
-	passErr := a.pass(ctx, lib, depart)
-	return errors.Join(departErr, passErr, a.tidy(guard, lib, started))
+	passStarted := a.clock()
+	complete, passErr := a.pass(ctx, lib, depart)
+	report := &syncReport{started: passStarted, failed: passErr != nil || !complete}
+	followErr := a.followUp(guard, a.clock(), report)
+	return errors.Join(departErr, passErr, followErr, a.tidy(guard, lib, started))
 }
 
-func (a *account) pass(ctx context.Context, lib *library, between func()) error {
+func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
 	return a.provider.pass(ctx, a, lib, between)
 }
 
@@ -169,7 +183,14 @@ func (a *account) evict(lib *library) error {
 	if err != nil {
 		return err
 	}
-	return lib.evict(a.capacity, dates)
+	followed, err := a.followProtected(lib)
+	if errors.Is(err, ErrFollowupsUnreadable) || errors.Is(err, ErrIMAPState) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return lib.evict(a.capacity, mergeProtected(dates, followed))
 }
 
 func (a *account) closePass(lib *library, changedByOperator bool) error {

@@ -3,6 +3,7 @@ package mail
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/mail"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ const (
 	settingSecurity     = "security"
 	settingUser         = "user"
 	settingAddress      = "address"
+	settingAliases      = "aliases"
 	settingFingerprint  = "fingerprint"
 	settingPassword     = "password"
 	securityTLS         = "tls"
@@ -31,6 +33,7 @@ type imapSettings struct {
 	security string
 	user     string
 	address  string
+	aliases  []string
 	pinned   bool
 	pin      [sha256.Size]byte
 	exclude  string
@@ -64,6 +67,11 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	if !isMailAddress(settings.address) {
 		return imapSettings{}, ErrIMAPAddress
 	}
+	aliases, err := parseAliases(config.Get(settingAliases))
+	if err != nil {
+		return imapSettings{}, err
+	}
+	settings.aliases = aliases
 	port, err := imapPort(config.Get(settingPort), settings.security)
 	if err != nil {
 		return imapSettings{}, err
@@ -106,6 +114,21 @@ func parseFingerprint(raw string) ([sha256.Size]byte, error) {
 	return pin, nil
 }
 
+func parseAliases(raw string) ([]string, error) {
+	var aliases []string
+	for _, field := range strings.Split(raw, ",") {
+		address := strings.TrimSpace(field)
+		if address == "" {
+			continue
+		}
+		if !isMailAddress(address) {
+			return nil, fmt.Errorf("%q: %w", address, ErrIMAPAliases)
+		}
+		aliases = append(aliases, address)
+	}
+	return aliases, nil
+}
+
 func isMailAddress(text string) bool {
 	parsed, err := mail.ParseAddress(text)
 	return err == nil && parsed.Address == text
@@ -124,8 +147,10 @@ func imapKind() contracts.ConnectorKind {
 			{Key: settingSecurity, Help: "mail.setting.imap_security"},
 			{Key: settingUser, Help: "mail.setting.imap_user", Required: true},
 			{Key: settingAddress, Help: "mail.setting.imap_address"},
+			{Key: settingAliases, Help: "mail.setting.imap_aliases"},
 			{Key: settingFingerprint, Help: "mail.setting.imap_fingerprint"},
 			{Key: settingExclude, Help: "mail.setting.exclude"},
+			{Key: settingFollowup, Help: "mail.setting.followup"},
 			{Key: settingPassword, Help: "mail.setting.imap_password", Required: true, Secret: true},
 		},
 	}

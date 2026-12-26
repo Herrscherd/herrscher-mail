@@ -98,6 +98,35 @@ func TestIMAPFolderAbsentFromTheListingIsPurged(t *testing.T) {
 	}
 }
 
+func TestIMAPFolderAbsentFromTheListingIsKeptUntilAPassCompletes(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	archive := fake.addFolder("Archive", `\HasNoChildren`)
+	fake.addFolder("Suivi", `\HasNoChildren`)
+	fake.add(archive, fakeRawFrom("alice@example.test", "Archived", "old"))
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	syncIMAP(t, a)
+	fake.dropFolder("Archive")
+	fake.setFailSearch(true)
+	failed, err := passIMAP(t, a)
+	if err == nil {
+		t.Fatal("pass with a refused SEARCH = nil, want an error")
+	}
+	if _, found := bySubject(t, failed)["Archived"]; !found {
+		t.Fatal("a failed pass removed the message of an absent folder")
+	}
+	fake.setFailSearch(false)
+	for index := range imapPassMessages {
+		fake.add(inbox, fakeRawFrom("alice@example.test", fmt.Sprintf("Bulk%d", index), "hi"))
+	}
+	if _, found := bySubject(t, syncIMAP(t, a))["Archived"]; !found {
+		t.Fatal("a pass that stopped on its budget removed the message of an absent folder")
+	}
+	if _, found := bySubject(t, syncIMAP(t, a))["Archived"]; found {
+		t.Fatal("a complete pass kept the message of an absent folder")
+	}
+}
+
 func TestIMAPListingWithoutINBOXDeletesNothing(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)

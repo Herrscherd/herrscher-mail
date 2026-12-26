@@ -447,7 +447,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	guards := newGuardTable(time.Hour)
-	mailbox, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles())
+	mailbox, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

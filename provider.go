@@ -9,25 +9,28 @@ import (
 )
 
 type provider interface {
-	pass(ctx context.Context, a *account, lib *library, between func()) error
+	pass(ctx context.Context, a *account, lib *library, between func()) (complete bool, err error)
 	ownAddress(a *account) (string, error)
+	selfAddresses(a *account) ([]string, error)
 	writable() bool
+	liveCopies(lib *library) (func(Message) bool, error)
 }
 
 type gmailProvider struct{}
 
-func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, between func()) error {
+func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, between func()) (bool, error) {
 	token, err := acct.accessToken(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	client := gmailClient{base: acct.api, http: acct.http, token: token, backoff: acct.backoff}
-	gmailPass, err := newGmailSync(lib, acct.exclusions, client, acct.guards.of(acct.root))
+	gmailPass, err := newGmailSync(lib, acct.exclusions, client, acct.guards.of(acct.root), acct.clock)
 	if err != nil {
-		return err
+		return false, err
 	}
 	gmailPass.between = between
-	return gmailPass.run(ctx)
+	err = gmailPass.run(ctx)
+	return !gmailPass.partial, err
 }
 
 func (gmailProvider) ownAddress(acct *account) (string, error) {
@@ -49,11 +52,15 @@ func (gmailProvider) writable() bool {
 	return true
 }
 
+func (gmailProvider) liveCopies(*library) (func(Message) bool, error) {
+	return func(Message) bool { return true }, nil
+}
+
 type imapProvider struct {
 	settings imapSettings
 }
 
-func (p *imapProvider) pass(ctx context.Context, a *account, lib *library, _ func()) error {
+func (p *imapProvider) pass(ctx context.Context, a *account, lib *library, _ func()) (bool, error) {
 	return a.imapPass(ctx, lib, p.settings)
 }
 
@@ -61,8 +68,26 @@ func (p *imapProvider) ownAddress(*account) (string, error) {
 	return p.settings.address, nil
 }
 
+func (p *imapProvider) selfAddresses(*account) ([]string, error) {
+	return append([]string{p.settings.address}, p.settings.aliases...), nil
+}
+
 func (p *imapProvider) writable() bool {
 	return false
+}
+
+func (p *imapProvider) liveCopies(lib *library) (func(Message) bool, error) {
+	state, err := lib.imapState()
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]bool)
+	for _, folder := range state.Folders {
+		for _, identity := range folder.Known {
+			known[identity] = true
+		}
+	}
+	return func(message Message) bool { return known[message.ID] }, nil
 }
 
 func providerFor(config contracts.ConnectorConfig) (provider, error) {

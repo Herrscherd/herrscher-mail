@@ -76,6 +76,8 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationRuleSet:    contracts.EffectAdmin,
 		operationRuleRemove: contracts.EffectAdmin,
 		operationRuleTest:   contracts.EffectRead,
+		operationFollowup:   contracts.EffectWrite,
+		operationFollowups:  contracts.EffectRead,
 	}
 	for name, want := range wantEffects {
 		got, declared := effects[name]

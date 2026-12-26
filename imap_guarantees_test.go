@@ -220,7 +220,7 @@ func TestIMAPNonASCIIUserIsRefusedBeforeAnyConnection(t *testing.T) {
 		settingUser:        "lecteur-é",
 		settingAddress:     "lecteur@example.test",
 	})
-	_, err := newAccount(config, "", nil, 0, imapSecrets{password: fakeIMAPPassword}, newGuardTable(0), osFiles())
+	_, err := newAccount(config, "", nil, 0, imapSecrets{password: fakeIMAPPassword}, newGuardTable(0), osFiles(), time.Now)
 	if !errors.Is(err, ErrIMAPNonASCII) {
 		t.Fatalf("newAccount = %v, want ErrIMAPNonASCII", err)
 	}
@@ -230,7 +230,7 @@ func TestIMAPNonASCIIUserIsRefusedBeforeAnyConnection(t *testing.T) {
 }
 
 func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
-	allowed := []string{operationDraft, operationAttach, operationDetach, operationDiscard}
+	allowed := []string{operationDraft, operationAttach, operationDetach, operationDiscard, operationFollowup}
 	fake := newFakeIMAP(t, true, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})

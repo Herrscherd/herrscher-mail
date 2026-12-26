@@ -44,33 +44,35 @@ type imapSync struct {
 	messages  int
 	bytes     int
 	remaining int
+	partial   bool
 }
 
 func newIMAPSync(lib *library, excluded exclusions, exclude string, conn *imapConn, guard *mailboxGuard, examinable int) *imapSync {
 	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
 }
 
-func (a *account) imapPass(ctx context.Context, lib *library, settings imapSettings) error {
+func (a *account) imapPass(ctx context.Context, lib *library, settings imapSettings) (bool, error) {
 	if a.secrets == nil {
-		return ErrSignInExpired
+		return false, ErrSignInExpired
 	}
 	secret, err := a.secrets.Secret(ctx, settingPassword)
 	if err != nil {
-		return err
+		return false, err
 	}
 	conn, err := dialIMAP(ctx, settings)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.close()
 	if err := conn.login(settings.user, secret.Reveal()); err != nil {
-		return err
+		return false, err
 	}
-	if err := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable).run(ctx); err != nil {
-		return err
+	mailbox := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
+	if err := mailbox.run(ctx); err != nil {
+		return false, err
 	}
 	conn.logout()
-	return nil
+	return !mailbox.partial, nil
 }
 
 func (s *imapSync) run(ctx context.Context) error {
@@ -90,25 +92,30 @@ func (s *imapSync) run(ctx context.Context) error {
 	if err := s.writeLabels(folders); err != nil {
 		return err
 	}
-	if err := s.dropAbsent(listed); err != nil {
-		return err
-	}
-	var skipped error
+	failure := s.readFolders(ctx, folders)
 	if unsafe {
-		skipped = ErrIMAPFolderName
+		failure = errors.Join(failure, ErrIMAPFolderName)
 	}
+	if failure != nil || s.partial {
+		return failure
+	}
+	return s.dropAbsent(listed)
+}
+
+func (s *imapSync) readFolders(ctx context.Context, folders []imapFolderInfo) error {
 	for _, folder := range folders {
 		if err := ctx.Err(); err != nil {
-			return errors.Join(err, skipped)
+			return err
 		}
 		if s.spent() {
-			return skipped
+			s.partial = true
+			return nil
 		}
 		if err := s.folder(folder); err != nil {
-			return errors.Join(err, skipped)
+			return err
 		}
 	}
-	return skipped
+	return nil
 }
 
 func checkListing(folders []imapFolderInfo) error {
@@ -161,17 +168,19 @@ func (s *imapSync) removeFolder(state *imapFolder) (bool, error) {
 	return complete, result
 }
 
-func (s *imapSync) loadState() error {
+func (l *library) imapState() (imapState, error) {
 	var state imapState
-	found, err := s.lib.readJSON(imapStateFile, &state)
+	_, err := l.readJSON(imapStateFile, &state)
 	if errors.Is(err, errCorrupt) {
-		return ErrIMAPState
+		return imapState{}, ErrIMAPState
 	}
+	return state, err
+}
+
+func (s *imapSync) loadState() error {
+	state, err := s.lib.imapState()
 	if err != nil {
 		return err
-	}
-	if !found {
-		state = imapState{}
 	}
 	if state.Folders == nil {
 		state.Folders = make(map[string]*imapFolder)
@@ -252,7 +261,9 @@ func (s *imapSync) syncFolder(info imapFolderInfo, state *imapFolder) error {
 	if err := s.fetchUnknown(info, state, window); err != nil {
 		return err
 	}
-	if coversFolder(window, uids) && s.allHeld(state, window) {
+	if !s.allHeld(state, window) {
+		s.partial = true
+	} else if coversFolder(window, uids) {
 		if err := s.purgeRetired(state); err != nil {
 			return err
 		}

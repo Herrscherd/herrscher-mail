@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,14 +29,30 @@ const (
 )
 
 type noticeEntry struct {
-	ID     string         `json:"id"`
-	Key    string         `json:"key"`
-	Params map[string]any `json:"params,omitempty"`
+	ID       string         `json:"id"`
+	Key      string         `json:"key"`
+	Params   map[string]any `json:"params,omitempty"`
+	Withdraw bool           `json:"withdraw,omitempty"`
 }
 
 type noticeState struct {
-	Pending []noticeEntry `json:"pending"`
-	Seen    []string      `json:"seen"`
+	Pending   []noticeEntry     `json:"pending"`
+	Seen      []string          `json:"seen"`
+	Delivered map[string]bool   `json:"delivered,omitempty"`
+	Notified  map[string]string `json:"notified,omitempty"`
+}
+
+func (s *noticeState) replace(notice noticeEntry) {
+	s.Pending = append(removeNotice(s.Pending, notice.ID), notice)
+}
+
+func (s *noticeState) deliveredAs(item noticeEntry) bool {
+	withdraw, delivered := s.Delivered[item.ID]
+	return delivered && withdraw == item.Withdraw
+}
+
+func removeNotice(pending []noticeEntry, id string) []noticeEntry {
+	return slices.DeleteFunc(pending, func(item noticeEntry) bool { return item.ID == id })
 }
 
 func lateNotice(record outboxRecord) noticeEntry {
@@ -90,6 +107,12 @@ func (g *mailboxGuard) raise(store *library, notice noticeEntry) error {
 	return store.raiseNotice(notice)
 }
 
+func (g *mailboxGuard) pruneSeen(store *library, unreadableNames []string) error {
+	g.noticeMu.Lock()
+	defer g.noticeMu.Unlock()
+	return store.pruneSeen(unreadableNames)
+}
+
 func (l *library) noticeState() (noticeState, error) {
 	var state noticeState
 	_, err := l.readJSON(noticesFile, &state)
@@ -99,52 +122,67 @@ func (l *library) noticeState() (noticeState, error) {
 	return state, err
 }
 
-func (l *library) raiseNotice(notice noticeEntry) error {
+func (l *library) updateNotices(change func(*noticeState) bool) error {
 	state, err := l.noticeState()
-	if err != nil {
+	if err != nil || !change(&state) {
 		return err
 	}
-	if slices.Contains(state.Seen, notice.ID) || slices.ContainsFunc(state.Pending, func(item noticeEntry) bool { return item.ID == notice.ID }) {
-		return nil
-	}
-	state.Pending = append(state.Pending, notice)
 	return l.writeJSON(noticesFile, state)
+}
+
+func (l *library) raiseNotice(notice noticeEntry) error {
+	return l.updateNotices(func(state *noticeState) bool {
+		if slices.Contains(state.Seen, notice.ID) || slices.ContainsFunc(state.Pending, func(item noticeEntry) bool { return item.ID == notice.ID }) {
+			return false
+		}
+		state.Pending = append(state.Pending, notice)
+		return true
+	})
+}
+
+func (l *library) recordDelivered(pending []noticeEntry) error {
+	delivered := make(map[string]bool, len(pending))
+	for index := range pending {
+		delivered[pending[index].ID] = pending[index].Withdraw
+	}
+	return l.updateNotices(func(state *noticeState) bool {
+		if maps.Equal(delivered, state.Delivered) {
+			return false
+		}
+		state.Delivered = delivered
+		return true
+	})
 }
 
 func (l *library) acknowledgeNotices(ids []string) error {
-	state, err := l.noticeState()
-	if err != nil {
-		return err
-	}
-	var pending []noticeEntry
-	for _, item := range state.Pending {
-		if slices.Contains(ids, item.ID) {
-			if strings.HasPrefix(item.ID, unreadablePrefix) {
-				state.Seen = append(state.Seen, item.ID)
+	return l.updateNotices(func(state *noticeState) bool {
+		var pending []noticeEntry
+		for _, item := range state.Pending {
+			if slices.Contains(ids, item.ID) && state.deliveredAs(item) {
+				if strings.HasPrefix(item.ID, unreadablePrefix) {
+					state.Seen = append(state.Seen, item.ID)
+				}
+				continue
 			}
-			continue
+			pending = append(pending, item)
 		}
-		pending = append(pending, item)
-	}
-	state.Pending = pending
-	return l.writeJSON(noticesFile, state)
+		cleared := len(pending) != len(state.Pending)
+		state.Pending = pending
+		return cleared
+	})
 }
 
 func (l *library) pruneSeen(unreadableNames []string) error {
-	state, err := l.noticeState()
-	if err != nil {
-		return err
-	}
 	live := make([]string, 0, len(unreadableNames))
 	for _, name := range unreadableNames {
 		live = append(live, unreadablePrefix+name)
 	}
-	kept := slices.DeleteFunc(slices.Clone(state.Seen), func(id string) bool { return !slices.Contains(live, id) })
-	if len(kept) == len(state.Seen) {
-		return nil
-	}
-	state.Seen = kept
-	return l.writeJSON(noticesFile, state)
+	return l.updateNotices(func(state *noticeState) bool {
+		kept := slices.DeleteFunc(slices.Clone(state.Seen), func(id string) bool { return !slices.Contains(live, id) })
+		pruned := len(kept) != len(state.Seen)
+		state.Seen = kept
+		return pruned
+	})
 }
 
 func notifyOperator(guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
@@ -156,13 +194,17 @@ func notifyOperator(guards *guardTable) func(context.Context, contracts.Connecto
 		guard := guards.of(root)
 		guard.noticeMu.Lock()
 		defer guard.noticeMu.Unlock()
-		state, err := draftStore(root).noticeState()
+		store := draftStore(root)
+		state, err := store.noticeState()
 		if err != nil {
+			return nil, err
+		}
+		if err := store.recordDelivered(state.Pending); err != nil {
 			return nil, err
 		}
 		notices := make([]contracts.OperatorNotice, 0, len(state.Pending))
 		for _, item := range state.Pending {
-			notices = append(notices, contracts.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params})
+			notices = append(notices, contracts.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params, Withdraw: item.Withdraw})
 		}
 		return notices, nil
 	}

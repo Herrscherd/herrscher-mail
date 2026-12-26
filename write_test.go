@@ -19,6 +19,11 @@ import (
 
 func writeMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
 	t.Helper()
+	return writeMailboxAt(t, time.Now)
+}
+
+func writeMailboxAt(t *testing.T, clock func() time.Time) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
+	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []Label{
 		{ID: "INBOX", Name: "INBOX", Type: "system"},
@@ -27,7 +32,16 @@ func writeMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *cont
 	}
 	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, syncWhen()))
 	fake.add(gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, syncWhen().Add(-time.Hour)))
-	instance, connector, config := builtMailbox(t, fake)
+	connector, config := mailboxConfigWith(t, fake, "bank.example", osFiles(), clock)
+	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := instance.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,13 +218,14 @@ func TestANonIdempotentWriteIsNeverReplayedAfterAnAmbiguousAnswer(t *testing.T) 
 }
 
 func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
-	until := time.Now().Add(time.Second).UTC().Format(time.RFC3339)
+	now := syncWhen()
+	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
+	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	now = now.Add(2 * time.Hour)
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
@@ -222,14 +237,41 @@ func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
 	}
 }
 
-func TestAFailedReleaseKeepsTheDateForTheNextPass(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
-	until := time.Now().Add(time.Second).UTC().Format(time.RFC3339)
+func TestTheReleaseWaitsForTheAccountClock(t *testing.T) {
+	now := time.Date(2099, 1, 3, 9, 0, 0, 0, time.UTC)
+	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
+	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+		t.Errorf("remote labels of 0a1 = %v before the snooze is due, want no INBOX", fake.labelsOf("0a1"))
+	}
+	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 1 {
+		t.Errorf("snoozed lists %v before the snooze is due, want 0a1 still waiting", got)
+	}
+	now = now.Add(2 * time.Hour)
+	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+		t.Errorf("remote labels of 0a1 = %v once due, want INBOX back", fake.labelsOf("0a1"))
+	}
+}
+
+func TestAFailedReleaseKeepsTheDateForTheNextPass(t *testing.T) {
+	now := syncWhen()
+	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
+	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Hour)
 	fake.modifyRefused = true
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
 		t.Fatal("a refused release returned no error")
@@ -342,5 +384,36 @@ func TestAnUnreadableJSONFileNeverLeaksItsBytesInTheError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "tresor") || strings.Contains(err.Error(), "leaked") {
 		t.Errorf("the error carries the bytes of the file: %q", err)
+	}
+}
+
+func TestAnAmbiguousSnoozeGmailAppliedIsConfirmedAgainstTheAccountClock(t *testing.T) {
+	now := syncWhen()
+	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
+	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+		t.Fatal(err)
+	}
+	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
+	fake.modifyFailing = maxAttempts
+	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
+		t.Fatal("an ambiguous snooze returned no error")
+	}
+	if _, found := dateOf(t, config, "0a1"); !found {
+		t.Fatal("the date of the ambiguous snooze was not kept, the test proves nothing")
+	}
+	if got := storedMessage(t, config, "0a1").LabelIDs; !slices.Contains(got, gmailInbox) {
+		t.Fatalf("stored labels of 0a1 = %v before the confirmation, want INBOX: the test proves nothing", got)
+	}
+	fake.mu.Lock()
+	raw := fake.messages["0a1"]
+	raw.LabelIDs = []string{"UNREAD"}
+	fake.messages["0a1"] = raw
+	fake.mu.Unlock()
+	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedMessage(t, config, "0a1").LabelIDs; slices.Contains(got, gmailInbox) {
+		t.Errorf("stored labels of 0a1 = %v after Gmail applied the snooze, want no INBOX", got)
 	}
 }

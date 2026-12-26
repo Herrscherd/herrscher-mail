@@ -890,6 +890,71 @@
     "other": "l'expéditeur du message n'est plus vérifié"
   },
   {
+    "id": "mail.setting.followup",
+    "description": "Aide du réglage followup",
+    "other": "délai après lequel un message envoyé sans réponse vous est signalé, comme 3d ou 72h, vide pour aucun"
+  },
+  {
+    "id": "mail.op.followup",
+    "description": "Aide de l'opération mail followup",
+    "other": "suivre un message envoyé avec son propre délai, comme 3d, ou off pour arrêter le suivi"
+  },
+  {
+    "id": "mail.op.followups",
+    "description": "Aide de l'opération mail followups",
+    "other": "lister les messages envoyés suivis, avec leur échéance et leur état"
+  },
+  {
+    "id": "mail.param.delay",
+    "description": "Aide du paramètre delay",
+    "other": "le délai, comme 3d ou 72h, ou off pour arrêter le suivi du message"
+  },
+  {
+    "id": "mail.notice.followup",
+    "description": "Notice opérateur d'un message envoyé resté sans réponse après son délai",
+    "other": "pas de réponse à {{.to}} après {{.delay}} : {{.subject}}"
+  },
+  {
+    "id": "mail.followups.empty",
+    "description": "Texte d'une liste de suivis vide",
+    "other": "aucun suivi dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.followups.truncated",
+    "description": "Dernière ligne d'une liste de suivis coupée à sa borne",
+    "other": "{{.Shown}} suivis affichés sur {{.Total}}"
+  },
+  {
+    "id": "mail.followup.state.waiting",
+    "description": "État d'un suivi dont le délai n'est pas passé",
+    "other": "en attente"
+  },
+  {
+    "id": "mail.followup.state.unanswered",
+    "description": "État d'un suivi échu et vérifié sans réponse",
+    "other": "sans réponse"
+  },
+  {
+    "id": "mail.followup.state.stale",
+    "description": "État d'un suivi échu dont la synchro n'a pas été vérifiée après l'échéance",
+    "other": "échu, pas encore vérifié"
+  },
+  {
+    "id": "mail.error.bad_followup_delay",
+    "description": "Erreur d'un délai de suivi qui n'est pas supérieur à zéro et d'un an au plus",
+    "other": "le délai de suivi est supérieur à zéro et d'un an au plus, comme 3d ou 72h"
+  },
+  {
+    "id": "mail.error.not_sent_by_box",
+    "description": "Erreur d'un suivi sur un message que la boîte n'a pas envoyé à quelqu'un d'autre",
+    "other": "un suivi porte sur un message envoyé par la boîte à quelqu'un d'autre"
+  },
+  {
+    "id": "mail.error.followups_unreadable",
+    "description": "Erreur d'un fichier de suivis illisible",
+    "other": "le fichier des suivis ne se lit pas : il est conservé tel quel"
+  },
+  {
     "id": "mail.kind.imap",
     "description": "Aide du type imap",
     "other": "Boîte IMAP lue en TLS ou STARTTLS, par exemple Proton Mail Bridge"
@@ -918,6 +983,11 @@
     "id": "mail.setting.imap_address",
     "description": "Aide du réglage imap address",
     "other": "Adresse du compte, l'identifiant de connexion par défaut"
+  },
+  {
+    "id": "mail.setting.imap_aliases",
+    "description": "Aide du réglage imap aliases",
+    "other": "Vos autres adresses sur cette boîte, séparées par des virgules, pour que les relances les tiennent pour les vôtres ; elles ne sont pas proposées comme expéditeur"
   },
   {
     "id": "mail.setting.imap_fingerprint",
@@ -1013,6 +1083,11 @@
     "id": "mail.error.imap_address",
     "description": "Error imap_address",
     "other": "le réglage IMAP address doit être l'adresse de la boîte, nue, comme reader@example.test : l'identifiant sert si c'en est une"
+  },
+  {
+    "id": "mail.error.imap_aliases",
+    "description": "Error imap_aliases",
+    "other": "le réglage IMAP aliases doit être une liste d'adresses nues séparées par des virgules, comme contact@example.test"
   },
   {
     "id": "mail.error.imap_search",

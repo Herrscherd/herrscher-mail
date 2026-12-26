@@ -245,6 +245,12 @@ func (f *fakeIMAP) dropBody(uid uint32) {
 	f.noBody[uid] = true
 }
 
+func (f *fakeIMAP) restoreBodies() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.noBody = nil
+}
+
 func (f *fakeIMAP) setSilentGreeting(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -65,7 +65,7 @@ func gatedMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInstance,
 	server := httptest.NewServer(gate)
 	t.Cleanup(server.Close)
 	gate.local = &faults{}
-	connector := newConnectorWith(gate.local.files(), server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
+	connector := newConnectorWith(gate.local.files(), time.Now, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
 	config := contracts.ConnectorConfig{
 		Instance: mustName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
@@ -297,7 +297,7 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
-	syncer, err := newGmailSync(lib, nil, client, guard)
+	syncer, err := newGmailSync(lib, nil, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

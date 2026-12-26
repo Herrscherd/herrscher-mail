@@ -890,6 +890,71 @@
     "other": "the sender of the message is no longer verified"
   },
   {
+    "id": "mail.setting.followup",
+    "description": "Help of the setting followup",
+    "other": "delay after which a sent message without reply is reported to you, such as 3d or 72h, empty for none"
+  },
+  {
+    "id": "mail.op.followup",
+    "description": "Help of the operation followup",
+    "other": "follow a sent message with its own delay, such as 3d, or off to stop following it"
+  },
+  {
+    "id": "mail.op.followups",
+    "description": "Help of the operation followups",
+    "other": "list the sent messages followed, with their due date and state"
+  },
+  {
+    "id": "mail.param.delay",
+    "description": "Help of the parameter delay",
+    "other": "the delay, such as 3d or 72h, or off to stop following the message"
+  },
+  {
+    "id": "mail.notice.followup",
+    "description": "Operator notice of a sent message left without reply after its delay",
+    "other": "no reply to {{.to}} after {{.delay}}: {{.subject}}"
+  },
+  {
+    "id": "mail.followups.empty",
+    "description": "Text of an empty list of follow-ups",
+    "other": "no follow-up in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.followups.truncated",
+    "description": "Last line of a follow-up listing cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} follow-ups"
+  },
+  {
+    "id": "mail.followup.state.waiting",
+    "description": "State of a follow-up whose delay has not passed",
+    "other": "waiting"
+  },
+  {
+    "id": "mail.followup.state.unanswered",
+    "description": "State of a follow-up due and checked without reply",
+    "other": "no reply"
+  },
+  {
+    "id": "mail.followup.state.stale",
+    "description": "State of a follow-up due but not checked since its due date",
+    "other": "due, not checked yet"
+  },
+  {
+    "id": "mail.error.bad_followup_delay",
+    "description": "Error for a follow-up delay that is not above zero and at most a year",
+    "other": "the follow-up delay is above zero and at most a year, such as 3d or 72h"
+  },
+  {
+    "id": "mail.error.not_sent_by_box",
+    "description": "Error for a follow-up on a message the box did not send to someone else",
+    "other": "a follow-up tracks a message the box sent to someone else"
+  },
+  {
+    "id": "mail.error.followups_unreadable",
+    "description": "Error for a file of follow-ups that cannot be read",
+    "other": "the file of follow-ups cannot be read: it is kept as it is"
+  },
+  {
     "id": "mail.kind.imap",
     "description": "Help of the kind imap",
     "other": "IMAP mailbox read over TLS or STARTTLS, such as Proton Mail Bridge"
@@ -918,6 +983,11 @@
     "id": "mail.setting.imap_address",
     "description": "Help of the setting imap address",
     "other": "Address of the account, the login name by default"
+  },
+  {
+    "id": "mail.setting.imap_aliases",
+    "description": "Help of the setting imap aliases",
+    "other": "Your other addresses on this mailbox, comma-separated, so that follow-ups treat them as yours; they are not offered as senders"
   },
   {
     "id": "mail.setting.imap_fingerprint",
@@ -1013,6 +1083,11 @@
     "id": "mail.error.imap_address",
     "description": "Error imap_address",
     "other": "the IMAP setting address must be the mailbox address, bare, such as reader@example.test: the user is used when it is one"
+  },
+  {
+    "id": "mail.error.imap_aliases",
+    "description": "Error imap_aliases",
+    "other": "the IMAP setting aliases must be a comma-separated list of bare mail addresses, such as contact@example.test"
   },
   {
     "id": "mail.error.imap_search",

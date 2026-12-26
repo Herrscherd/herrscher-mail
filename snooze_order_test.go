@@ -115,7 +115,7 @@ func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	client := gmailClient{base: server.URL + "/users/me", http: server.Client(), token: fake.token, backoff: time.Millisecond}
-	sync, err := newGmailSync(lib, exclusions{}, client, newGuardTable(0).of(root))
+	sync, err := newGmailSync(lib, exclusions{}, client, newGuardTable(0).of(root), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestAnEditSkipsAMessageThatVanishedAndAppliesTheOthers(t *testing.T) {
 func TestATidyKeepsAMessageTheOperatorStarredDuringThePass(t *testing.T) {
 	_, _, _, config := writeMailbox(t)
 	root := instanceRoot(config)
-	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles()}
+	a := &account{root: root, capacity: 1, guards: newGuardTable(0), files: osFiles(), provider: gmailProvider{}}
 	guard := a.guards.of(root)
 	stale, err := openLibrary(root)
 	if err != nil {
