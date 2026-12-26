@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 )
 
+// Bounds of a stored message and of the fields it keeps.
 const (
 	MaxStoredBytes  = 64 << 10
 	MaxSnippetBytes = 512
