@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -54,7 +55,7 @@ func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 	uid := fake.add(inbox, fakeRawFrom("alice@example.test", "Flagged once", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	id := bySubject(t, syncIMAP(t, a))["Flagged once"].ID
-	path := filepath.Join(a.root, messagesDir, id+".json")
+	path := filepath.Join(a.root, storedMessagesDir, id+".json")
 	original, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +87,7 @@ func TestIMAPRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	syncIMAP(t, a)
 	fake.remove(inbox, gone)
 	failures := 1
-	a.files.remove = func(path string) error {
+	a.files.Remove = func(path string) error {
 		if failures > 0 {
 			failures--
 			return errors.New("disk busy")
@@ -117,7 +118,7 @@ func TestIMAPFolderRemovalFailureIsRetriedOnTheNextPass(t *testing.T) {
 	id := bySubject(t, syncIMAP(t, a))["Archived"].ID
 	fake.dropFolder("Archive")
 	failures := 1
-	a.files.remove = func(path string) error {
+	a.files.Remove = func(path string) error {
 		if failures > 0 && filepath.Base(path) == id+".json" {
 			failures--
 			return errors.New("disk busy")
@@ -159,8 +160,8 @@ func TestIMAPFlagsNotAppliedAreReadAgainOnTheNextPass(t *testing.T) {
 
 func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	root := t.TempDir()
-	lib := newLibrary(root, osFiles())
-	if err := lib.put(mailbox.Message{ID: "igone"}); err != nil {
+	lib := newLibrary(root, disk.OSFiles())
+	if err := lib.Put(mailbox.Message{ID: "igone"}); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
@@ -193,7 +194,7 @@ func TestIMAPEntryIsKeptWhenItsRemovalIsNotApplied(t *testing.T) {
 	if s.state.Folders["Archive"] == nil {
 		t.Fatal("dropAbsent forgot a folder whose removal was not applied")
 	}
-	if !lib.has("igone") {
+	if !lib.Has("igone") {
 		t.Fatal("the message was removed although the removal was not applied")
 	}
 }
@@ -222,7 +223,7 @@ func TestIMAPNonASCIIUserIsRefusedBeforeAnyConnection(t *testing.T) {
 		settingUser:        "lecteur-é",
 		settingAddress:     "lecteur@example.test",
 	})
-	_, err := newAccount(config, "", nil, 0, imapSecrets{password: fakeIMAPPassword}, newGuardTable(0), osFiles(), time.Now)
+	_, err := newAccount(config, "", nil, 0, imapSecrets{password: fakeIMAPPassword}, newGuardTable(0), disk.OSFiles(), time.Now)
 	if !errors.Is(err, ErrIMAPNonASCII) {
 		t.Fatalf("newAccount = %v, want ErrIMAPNonASCII", err)
 	}

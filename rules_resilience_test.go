@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -55,7 +56,7 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	corruptFile(t, config, horizonFile)
+	corruptFile(t, config, storedHorizonFile)
 	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{gmailInbox}, ruleFuture()))
 	err := syncOnce(connector, config, fake)
 	if err == nil {
@@ -74,7 +75,7 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 
 func TestCorruptHorizonWithoutRulesIsSilent(t *testing.T) {
 	fake, _, connector, config := ruleMailbox(t)
-	corruptFile(t, config, horizonFile)
+	corruptFile(t, config, storedHorizonFile)
 	fake.add(gmailMessage("m9", "Friend <friend@mail.example>", "Plan", "On se voit", []string{gmailInbox}, ruleFuture()))
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Errorf("sync of a box without rules reported %v", err)
@@ -90,17 +91,17 @@ func TestEvictionWritesTheHorizonBeforeRemoving(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"old1", "old2", "recent"} {
-		if err = lib.put(mailbox.Message{ID: id, Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
+		if err = lib.Put(mailbox.Message{ID: id, Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: time.Date(2010, 1, 1, 0, 0, len(id), 0, time.UTC)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = os.MkdirAll(filepath.Join(lib.root, horizonFile), 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Join(lib.Root(), storedHorizonFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err = lib.evict(1, nil); err == nil {
 		t.Fatal("eviction with an unwritable horizon reported no error")
 	}
-	if got := len(lib.list()); got != 3 {
+	if got := len(lib.List()); got != 3 {
 		t.Errorf("%d messages left after a failed horizon write, want all 3 kept", got)
 	}
 }
@@ -114,9 +115,9 @@ func TestWithoutBudgetSpentKeepsOtherErrors(t *testing.T) {
 		{name: "budget alone is silent", err: errBudgetSpent},
 		{name: "wrapped budget is silent", err: fmt.Errorf("list: %w", errBudgetSpent)},
 		{name: "budget joined with a rules failure keeps the failure", err: errors.Join(errBudgetSpent, ErrRulesUnreadable), want: ErrRulesUnreadable},
-		{name: "nested join keeps the failure", err: errors.Join(errors.Join(ErrRulesUnreadable, errBudgetSpent), errCorrupt), want: errCorrupt},
+		{name: "nested join keeps the failure", err: errors.Join(errors.Join(ErrRulesUnreadable, errBudgetSpent), disk.ErrCorrupt), want: disk.ErrCorrupt},
 		{name: "wrapped join keeps the failure", err: fmt.Errorf("pass: %w", errors.Join(errBudgetSpent, ErrRulesUnreadable)), want: ErrRulesUnreadable},
-		{name: "other error is kept", err: errCorrupt, want: errCorrupt},
+		{name: "other error is kept", err: disk.ErrCorrupt, want: disk.ErrCorrupt},
 	}
 	for _, tc := range cases {
 		got := withoutBudgetSpent(tc.err)

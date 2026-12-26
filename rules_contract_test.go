@@ -188,7 +188,7 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 	remote.LabelIDs = slices.DeleteFunc(slices.Clone(remote.LabelIDs), func(labelID string) bool { return labelID == mailbox.StarredLabel })
 	fake.messages["n1"] = remote
 	fake.mu.Unlock()
-	path := filepath.Join(config.Dir, config.Instance.String(), messagesDir, "n1.json")
+	path := filepath.Join(config.Dir, config.Instance.String(), storedMessagesDir, "n1.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = lib.get("n1"); err != nil {
+	if _, err = lib.Get("n1"); err != nil {
 		t.Fatalf("the illegible copy of n1 was not fetched again: %v", err)
 	}
 	if got := fake.labelsOf("n1"); slices.Contains(got, mailbox.StarredLabel) {
@@ -213,10 +213,10 @@ func TestRuleCarriedWhenTheStoredCopyIsIllegibleKeepsNoReplay(t *testing.T) {
 	if err = lib.saveRules([]mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(lib.root, messagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(lib.Root(), storedMessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	refetched, err := carryRules(mailbox.Message{ID: "n1", Subject: "Colis", Date: ruleFuture()}, lib)
@@ -237,16 +237,16 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldDate := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err = lib.put(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "recent", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = lib.evict(1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = lib.get("old"); !errors.Is(err, ErrNoMessage) {
+	if _, err = lib.Get("old"); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("old message after eviction = %v, want ErrNoMessage", err)
 	}
 	refetched, err := carryRules(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}, lib)
@@ -270,13 +270,13 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n2", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(lib.root, messagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(lib.Root(), storedMessagesDir, "n1.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
@@ -302,11 +302,11 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"n1", "n2"} {
-		if err = lib.put(mailbox.Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+		if err = lib.Put(mailbox.Message{ID: id, LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	guard := newGuardTable(0).of(lib.root)
+	guard := newGuardTable(0).of(lib.Root())
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
@@ -322,14 +322,14 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 	if got := fake.labelsOf("n2"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n2 = %v, the batch after a refused one must still apply", got)
 	}
-	message, err := lib.get("n2")
+	message, err := lib.Get("n2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("n2 seen %v, want the applied rule marked", message.RulesSeen)
 	}
-	refused, err := lib.get("n1")
+	refused, err := lib.Get("n1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,10 +413,10 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable(0).of(lib.root)
+	guard := newGuardTable(0).of(lib.Root())
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
@@ -430,7 +430,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
-	message, err := lib.get("n1")
+	message, err := lib.Get("n1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,20 +450,20 @@ func TestRuleCarriedAcrossEvictionNeedsOnlyTheHorizon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	horizon, err := lib.horizon()
+	horizon, err := lib.Horizon()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !horizon.IsZero() {
 		t.Fatalf("a new library has horizon %v, want none", horizon)
 	}
-	if err = lib.raiseHorizon(ruleFuture()); err != nil {
+	if err = lib.RaiseHorizon(ruleFuture()); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.raiseHorizon(time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+	if err = lib.RaiseHorizon(time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	horizon, err = lib.horizon()
+	horizon, err = lib.Horizon()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -61,8 +62,8 @@ type gmailSync struct {
 
 func newGmailSync(lib *library, excluded mailbox.Exclusions, client gmailClient, guard *mailboxGuard, clock func() time.Time) (*gmailSync, error) {
 	var state syncState
-	_, err := lib.readJSON(syncFile, &state)
-	if errors.Is(err, errCorrupt) {
+	_, err := lib.ReadJSON(syncFile, &state)
+	if errors.Is(err, disk.ErrCorrupt) {
 		state = syncState{}
 	} else if err != nil {
 		return nil, err
@@ -183,7 +184,7 @@ func (s *gmailSync) departBetween() {
 }
 
 func (s *gmailSync) save() error {
-	return s.library.writeJSON(syncFile, s.state)
+	return s.library.WriteJSON(syncFile, s.state)
 }
 
 func (s *gmailSync) refreshLabels(ctx context.Context) error {
@@ -191,7 +192,7 @@ func (s *gmailSync) refreshLabels(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.library.writeJSON(labelsFile, labels)
+	return s.library.WriteJSON(disk.LabelsFile, labels)
 }
 
 func (s *gmailSync) restart(ctx context.Context) error {
@@ -257,7 +258,7 @@ func eventsOf(page historyPage, observed uint64) []historyEvent {
 func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
 	switch event.kind {
 	case eventDeleted:
-		return s.settleRemote(event.id, event.observed, func() error { return s.library.remove(event.id) })
+		return s.settleRemote(event.id, event.observed, func() error { return s.library.Remove(event.id) })
 	case eventRelabeled:
 		return s.relabel(ctx, event)
 	case eventAdded:
@@ -267,14 +268,14 @@ func (s *gmailSync) applyEvent(ctx context.Context, event historyEvent) error {
 }
 
 func (s *gmailSync) fetchMissing(ctx context.Context, identifier string) error {
-	if s.library.has(identifier) {
+	if s.library.Has(identifier) {
 		return nil
 	}
 	return s.fetchNew(ctx, identifier)
 }
 
 func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
-	if !s.library.has(event.id) {
+	if !s.library.Has(event.id) {
 		return nil
 	}
 	if slices.Contains(event.labelIDs, gmailInbox) {
@@ -290,7 +291,7 @@ func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 }
 
 func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []string, observed uint64) error {
-	_, err := s.library.get(identifier)
+	_, err := s.library.Get(identifier)
 	switch {
 	case errors.Is(err, ErrNoMessage):
 		return nil
@@ -300,11 +301,11 @@ func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []st
 		return err
 	}
 	return s.settleRemote(identifier, observed, func() error {
-		message, err := s.library.get(identifier)
+		message, err := s.library.Get(identifier)
 		if err != nil {
 			return err
 		}
-		return s.library.put(mailbox.WithLabels(message, labelIDs))
+		return s.library.Put(mailbox.WithLabels(message, labelIDs))
 	})
 }
 
@@ -366,7 +367,7 @@ func (s *gmailSync) examine(ctx context.Context, identifiers []string) (bool, er
 }
 
 func (s *gmailSync) examineOne(ctx context.Context, identifier string) error {
-	if s.library.has(identifier) {
+	if s.library.Has(identifier) {
 		return nil
 	}
 	return s.fetchNew(ctx, identifier)
@@ -388,7 +389,7 @@ func (s *gmailSync) finishListing() {
 }
 
 func (s *gmailSync) verify(ctx context.Context) error {
-	for _, identifier := range s.library.identifiers() {
+	for _, identifier := range s.library.Identifiers() {
 		if identifier <= s.state.VerifyAfter {
 			continue
 		}
@@ -407,7 +408,7 @@ func (s *gmailSync) verifyOne(ctx context.Context, identifier string) error {
 	minimal, err := s.client.minimal(ctx, identifier)
 	switch {
 	case isNotFound(err):
-		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
 	case isUnreadableAnswer(err):
 		s.deferRetry(identifier)
 		return nil
@@ -439,10 +440,10 @@ func (s *gmailSync) fetchNew(ctx context.Context, identifier string) error {
 func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 	observed := s.guard.now()
 	remove := func() error {
-		return s.settleRemote(identifier, observed, func() error { return s.library.remove(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
 	}
 	discard := func() error {
-		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Discard(identifier) })
 	}
 	if !s.client.budget.covers(requestsPerNewMessage) {
 		return errBudgetSpent
@@ -472,7 +473,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		if carryErr != nil {
 			return carryErr
 		}
-		return s.library.put(carried)
+		return s.library.Put(carried)
 	})
 }
 
@@ -504,7 +505,7 @@ func (s *gmailSync) retry(ctx context.Context) error {
 
 func (s *gmailSync) pendingRetries() []string {
 	pending := slices.Clone(s.state.Retry)
-	for _, identifier := range s.library.brokenIDs() {
+	for _, identifier := range s.library.Unreadable() {
 		if !slices.Contains(pending, identifier) {
 			pending = append(pending, identifier)
 		}
@@ -513,7 +514,7 @@ func (s *gmailSync) pendingRetries() []string {
 }
 
 func (s *gmailSync) retryOne(ctx context.Context, identifier string) error {
-	if s.library.has(identifier) {
+	if s.library.Has(identifier) {
 		return s.verifyOne(ctx, identifier)
 	}
 	return s.fetchNew(ctx, identifier)

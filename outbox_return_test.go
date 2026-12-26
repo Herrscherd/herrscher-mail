@@ -14,6 +14,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
@@ -46,21 +47,21 @@ func (f *faults) hit(op, path string) error {
 	return nil
 }
 
-func (f *faults) files() fileOps {
-	return fileOps{
-		rename: func(oldpath, newpath string) error {
-			if err := f.hit("write", newpath); err != nil {
-				return err
-			}
-			return os.Rename(oldpath, newpath)
-		},
-		remove: func(path string) error {
-			if err := f.hit("remove", path); err != nil {
-				return err
-			}
-			return os.Remove(path)
-		},
+func (f *faults) files() disk.Files {
+	files := disk.OSFiles()
+	files.Rename = func(oldpath, newpath string) error {
+		if err := f.hit("write", newpath); err != nil {
+			return err
+		}
+		return os.Rename(oldpath, newpath)
 	}
+	files.Remove = func(path string) error {
+		if err := f.hit("remove", path); err != nil {
+			return err
+		}
+		return os.Remove(path)
+	}
+	return files
 }
 
 func faultyFixture(t *testing.T) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail, *faults) {
@@ -452,7 +453,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	guards := newGuardTable(time.Hour)
-	box, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles(), time.Now)
+	box, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, disk.OSFiles(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,9 +540,8 @@ func TestAnOperationStoppedByAPendingReturnNeverClaimsNothingChanged(t *testing.
 func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
-	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
-	store := box.draftStore()
-	failingDirectorySync(store)
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles()}
+	store := newLibrary(instanceRoot(config), failingDirectorySync())
 	var pending returnPendingError
 	if err := box.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
@@ -603,7 +603,7 @@ func TestTheOutboxListingIsBoundedAndSaysSo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	acct := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	acct := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
 	listing, err := acct.outboxEntries()
 	if err != nil {
 		t.Fatal(err)

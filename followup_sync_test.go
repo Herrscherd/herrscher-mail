@@ -10,6 +10,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -83,14 +84,14 @@ func standingNotices(t *testing.T, a *account) []string {
 }
 
 func refuseWritesOf(a *account, name string) func() {
-	rename := a.files.rename
-	a.files.rename = func(from, to string) error {
+	rename := a.files.Rename
+	a.files.Rename = func(from, to string) error {
 		if filepath.Base(to) == name {
 			return errRefusedWrite
 		}
 		return rename(from, to)
 	}
-	return func() { a.files.rename = rename }
+	return func() { a.files.Rename = rename }
 }
 
 func acknowledgeAll(t *testing.T, a *account) []contracts.OperatorNotice {
@@ -334,7 +335,7 @@ func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 	}
 	aged.now = aged.sent.Add(4 * mailbox.Day)
 	for range 2 {
-		if err := aged.account.sync(t.Context()); !errors.Is(err, errCorrupt) {
+		if err := aged.account.sync(t.Context()); !errors.Is(err, disk.ErrCorrupt) {
 			t.Fatalf("sync = %v, want the unreadable file reported", err)
 		}
 		if raw, err := os.ReadFile(path); err != nil || string(raw) != "{not json" {
@@ -349,13 +350,13 @@ func TestEveryWriteOfTheNoticesDuringAPassHoldsTheirLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.writeJSON(noticesFile, noticeState{Seen: []string{unreadablePrefix + "gone"}}); err != nil {
+	if err := lib.WriteJSON(noticesFile, noticeState{Seen: []string{unreadablePrefix + "gone"}}); err != nil {
 		t.Fatal(err)
 	}
 	guard := aged.account.guards.of(aged.account.root)
-	rename := aged.account.files.rename
+	rename := aged.account.files.Rename
 	writes := 0
-	aged.account.files.rename = func(from, to string) error {
+	aged.account.files.Rename = func(from, to string) error {
 		if filepath.Base(to) == noticesFile {
 			writes++
 			if guard.noticeMu.TryLock() {

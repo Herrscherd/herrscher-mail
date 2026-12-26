@@ -16,6 +16,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -34,7 +35,7 @@ func writeMailboxAt(t *testing.T, clock func() time.Time) (*fakeGmail, *contract
 	}
 	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, syncWhen()))
 	fake.add(gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, syncWhen().Add(-time.Hour)))
-	connector, config := mailboxConfigWith(t, fake, "bank.example", osFiles(), clock)
+	connector, config := mailboxConfigWith(t, fake, "bank.example", disk.OSFiles(), clock)
 	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +313,7 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
+	if err := lib.Put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
@@ -347,7 +348,7 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.put(message); err != nil {
+	if err := lib.Put(message); err != nil {
 		t.Fatal(err)
 	}
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
@@ -380,7 +381,7 @@ func TestAnUnreadableJSONFileNeverLeaksItsBytesInTheError(t *testing.T) {
 		t.Fatal(err)
 	}
 	var labels []mailbox.Label
-	_, err = lib.readJSON("labels.json", &labels)
+	_, err = lib.ReadJSON("labels.json", &labels)
 	if err == nil {
 		t.Fatal("a corrupt file reads without error")
 	}

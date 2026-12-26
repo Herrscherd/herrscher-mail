@@ -60,7 +60,7 @@ func (b *imapFollowBox) questions(t *testing.T) []mailbox.Message {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(lib.list(), func(message mailbox.Message) bool { return message.MessageID != imapSentRoot })
+	return slices.DeleteFunc(lib.List(), func(message mailbox.Message) bool { return message.MessageID != imapSentRoot })
 }
 
 func (b *imapFollowBox) leaveOnlyARetiredCopy(t *testing.T) {

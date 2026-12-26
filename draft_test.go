@@ -17,6 +17,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
@@ -121,10 +122,10 @@ func seededMailbox(t *testing.T, excluded ...string) (*contracts.ConnectorInstan
 
 func mailboxWith(t *testing.T, fake *fakeGmail, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
-	return mailboxWithFiles(t, fake, osFiles(), excluded...)
+	return mailboxWithFiles(t, fake, disk.OSFiles(), excluded...)
 }
 
-func mailboxWithFiles(t *testing.T, fake *fakeGmail, files fileOps, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func mailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
 	t.Helper()
 	setting := "bank.example"
 	if len(excluded) > 0 {
@@ -197,7 +198,7 @@ func TestAnExplicitIdNeedsAnExistingDraft(t *testing.T) {
 func TestAnUnreadableDraftIsKeptByReadsWritesAndSync(t *testing.T) {
 	instance, connector, config, fake := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	corrupt := []byte("{not json")
@@ -226,7 +227,7 @@ func TestTheDraftsListingNamesUnreadableDraftsInsteadOfFailing(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	createDraft(t, instance, config, map[string]string{paramSubject: "fine"})
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
@@ -247,7 +248,7 @@ func TestTheDraftsListingNamesUnreadableDraftsInsteadOfFailing(t *testing.T) {
 func TestDiscardRemovesAnUnreadableDraft(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
-	if err := os.MkdirAll(filepath.Dir(path), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
@@ -401,7 +402,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles()}
 	listed, _, err := box.visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
@@ -642,7 +643,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
 	failing := func(*library, mailbox.Draft) error { return errors.New("disk full") }
 	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
@@ -772,13 +773,12 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	root := instanceRoot(config)
 	stored := filepath.Join(root, draftFile(draft.ID))
 	stuck := func(target *account) *library {
-		store := target.draftStore()
-		store.removeTree = func(files string) error {
-			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), storeDirMode))
+		target.files.RemoveTree = func(files string) error {
+			return errors.Join(os.RemoveAll(files), os.Remove(stored), os.MkdirAll(filepath.Join(stored, "held"), disk.DirMode))
 		}
-		return store
+		return target.draftStore()
 	}
-	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
 	_, err := discard(stuck)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the draft file could not be removed")
@@ -799,11 +799,10 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	}
 	root := instanceRoot(config)
 	locked := func(target *account) *library {
-		store := target.draftStore()
-		store.removeTree = func(string) error { return errors.New("attachments are locked") }
-		return store
+		target.files.RemoveTree = func(string) error { return errors.New("attachments are locked") }
+		return target.draftStore()
 	}
-	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
 	_, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
@@ -868,7 +867,7 @@ func TestAStaleCopyIsSweptAndAFreshOneKept(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	id := createDraft(t, instance, config, nil).ID
 	dir := filepath.Join(instanceRoot(config), draftFilesDir(id))
-	if err := os.MkdirAll(dir, storeDirMode); err != nil {
+	if err := os.MkdirAll(dir, disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(dir, draftCopyPrefix+"stale")
@@ -897,7 +896,7 @@ func TestAnOrphanDirectoryDoesNotBlockWritesAndGoesOnceEmptied(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	id := createDraft(t, instance, config, nil).ID
 	orphan := filepath.Join(instanceRoot(config), draftFilesDir(id), "orphan")
-	if err := os.MkdirAll(orphan, storeDirMode); err != nil {
+	if err := os.MkdirAll(orphan, disk.DirMode); err != nil {
 		t.Fatal(err)
 	}
 	content := filepath.Join(orphan, "left.bin")

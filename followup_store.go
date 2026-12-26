@@ -5,6 +5,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -31,8 +32,8 @@ func followupNotice(track mailbox.FollowTrack) noticeEntry {
 
 func (l *library) followState() (mailbox.FollowState, error) {
 	state := mailbox.NewFollowState()
-	found, err := l.readJSON(followupsFile, &state)
-	if errors.Is(err, errCorrupt) {
+	found, err := l.ReadJSON(followupsFile, &state)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return mailbox.NewFollowState(), errors.Join(ErrFollowupsUnreadable, err)
 	}
 	if err != nil {
@@ -46,7 +47,7 @@ func (l *library) followState() (mailbox.FollowState, error) {
 }
 
 func (l *library) saveFollowState(state mailbox.FollowState) error {
-	return l.writeJSON(followupsFile, state)
+	return l.WriteJSON(followupsFile, state)
 }
 
 func (l *library) updateFollowState(change func(*mailbox.FollowState) bool) error {
@@ -97,7 +98,7 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 	var settlement mailbox.FollowSettlement
 	if err := lib.updateFollowState(func(state *mailbox.FollowState) bool {
 		change(state)
-		messages := lib.list()
+		messages := lib.List()
 		stored := mailbox.SendKeys(messages)
 		state.Activate(a.followDelay, now)
 		if report.complete() {
@@ -163,7 +164,7 @@ func (a *account) followProtected(lib *library) (map[string]time.Time, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := mailbox.PlanFollowups(lib.list(), state, scope)
+	plan := mailbox.PlanFollowups(lib.List(), state, scope)
 	protected := make(map[string]time.Time, len(plan.Open))
 	for position := range plan.Open {
 		protected[plan.Open[position].Message.ID] = time.Time{}

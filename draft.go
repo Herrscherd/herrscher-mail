@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
@@ -60,11 +61,11 @@ func draftFilesDir(identifier string) string {
 }
 
 func draftStore(root string) *library {
-	return newLibrary(root, osFiles())
+	return newLibrary(root, disk.OSFiles())
 }
 
 func (l *library) draftIDs() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(l.root, draftsDir))
+	entries, err := os.ReadDir(filepath.Join(l.Root(), draftsDir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -73,7 +74,7 @@ func (l *library) draftIDs() ([]string, error) {
 	}
 	var ids []string
 	for _, entry := range entries {
-		identifier, isDraft := stripJSON(entry.Name())
+		identifier, isDraft := disk.StripJSON(entry.Name())
 		if isDraft && mailbox.ValidMessageID(identifier) {
 			ids = append(ids, identifier)
 		}
@@ -86,8 +87,8 @@ func (l *library) loadDraft(identifier string) (mailbox.Draft, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return draft, ErrNoDraft
 	}
-	found, err := l.readJSON(draftFile(identifier), &draft)
-	if errors.Is(err, errCorrupt) {
+	found, err := l.ReadJSON(draftFile(identifier), &draft)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return draft, ErrUnreadableDraft
 	}
 	if errors.Is(err, os.ErrNotExist) || (err == nil && !found) {
@@ -97,17 +98,17 @@ func (l *library) loadDraft(identifier string) (mailbox.Draft, error) {
 }
 
 func (l *library) saveDraft(draft mailbox.Draft) error {
-	if err := os.MkdirAll(filepath.Join(l.root, draftsDir), storeDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Join(l.Root(), draftsDir), disk.DirMode); err != nil {
 		return err
 	}
-	return l.writeJSON(draftFile(draft.ID), draft)
+	return l.WriteJSON(draftFile(draft.ID), draft)
 }
 
 func (l *library) discardDraft(identifier string) error {
-	if err := l.removeTree(filepath.Join(l.root, draftFilesDir(identifier))); err != nil {
+	if err := l.RemoveTree(filepath.Join(l.Root(), draftFilesDir(identifier))); err != nil {
 		return err
 	}
-	return l.removeFile(draftFile(identifier))
+	return l.RemoveFile(draftFile(identifier))
 }
 
 type stagedAttachment struct {
@@ -116,8 +117,8 @@ type stagedAttachment struct {
 }
 
 func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAttachment, error) {
-	dir := filepath.Join(l.root, draftFilesDir(identifier))
-	if err := os.MkdirAll(dir, storeDirMode); err != nil {
+	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
+	if err := os.MkdirAll(dir, disk.DirMode); err != nil {
 		return stagedAttachment{}, err
 	}
 	temporary, err := os.CreateTemp(dir, draftCopyPrefix+"*")
@@ -129,10 +130,10 @@ func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAt
 		copyErr = contracts.ErrConnectorTooLarge
 	}
 	if copyErr != nil {
-		return stagedAttachment{}, errors.Join(copyErr, closeAndRemove(temporary))
+		return stagedAttachment{}, errors.Join(copyErr, disk.CloseAndRemove(temporary))
 	}
 	if syncErr := temporary.Sync(); syncErr != nil {
-		return stagedAttachment{}, errors.Join(syncErr, closeAndRemove(temporary))
+		return stagedAttachment{}, errors.Join(syncErr, disk.CloseAndRemove(temporary))
 	}
 	if closeErr := temporary.Close(); closeErr != nil {
 		return stagedAttachment{}, errors.Join(closeErr, os.Remove(temporary.Name()))
@@ -141,15 +142,15 @@ func (l *library) stageAttachment(identifier string, source io.Reader) (stagedAt
 }
 
 func (l *library) placeStaged(identifier, staged, file string) error {
-	return os.Rename(staged, filepath.Join(l.root, draftFilesDir(identifier), file))
+	return os.Rename(staged, filepath.Join(l.Root(), draftFilesDir(identifier), file))
 }
 
 func (l *library) removeAttachment(identifier, file string) error {
-	return l.removeFile(filepath.Join(draftFilesDir(identifier), file))
+	return l.RemoveFile(filepath.Join(draftFilesDir(identifier), file))
 }
 
 func (l *library) sweepAttachments(identifier string, draft mailbox.Draft) {
-	dir := filepath.Join(l.root, draftFilesDir(identifier))
+	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -173,7 +174,7 @@ func isLiveCopy(entry os.DirEntry) bool {
 }
 
 func (l *library) removeFilesDirIfEmpty(identifier string) error {
-	dir := filepath.Join(l.root, draftFilesDir(identifier))
+	dir := filepath.Join(l.Root(), draftFilesDir(identifier))
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

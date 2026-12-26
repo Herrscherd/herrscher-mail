@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -74,8 +75,8 @@ func ruleSetParams() []contracts.OperationParam {
 
 func (l *library) rules() ([]mailbox.Rule, error) {
 	var stored []mailbox.Rule
-	_, err := l.readJSON(rulesFile, &stored)
-	if errors.Is(err, errCorrupt) {
+	_, err := l.ReadJSON(rulesFile, &stored)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return nil, ErrRulesUnreadable
 	}
 	return stored, err
@@ -83,12 +84,12 @@ func (l *library) rules() ([]mailbox.Rule, error) {
 
 func (l *library) saveRules(stored []mailbox.Rule) error {
 	if len(stored) == 0 {
-		return l.removeFile(rulesFile)
+		return l.RemoveFile(rulesFile)
 	}
-	if err := os.MkdirAll(l.root, storeDirMode); err != nil {
+	if err := os.MkdirAll(l.Root(), disk.DirMode); err != nil {
 		return err
 	}
-	return l.writeJSON(rulesFile, stored)
+	return l.WriteJSON(rulesFile, stored)
 }
 
 func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
@@ -111,7 +112,7 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	labels, err := lib.labels()
+	labels, err := lib.Labels()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -216,7 +217,7 @@ func rulesList(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	labels, err := lib.labels()
+	labels, err := lib.Labels()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

@@ -11,6 +11,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -20,7 +21,7 @@ const (
 
 func imapAccount(t *testing.T, config contracts.ConnectorConfig, password string) *account {
 	t.Helper()
-	a, err := newAccount(config, "", nil, 0, imapSecrets{password: password}, newGuardTable(0), osFiles(), time.Now)
+	a, err := newAccount(config, "", nil, 0, imapSecrets{password: password}, newGuardTable(0), disk.OSFiles(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func syncIMAP(t *testing.T, a *account) *library {
 func bySubject(t *testing.T, lib *library) map[string]mailbox.Message {
 	t.Helper()
 	messages := make(map[string]mailbox.Message)
-	listed := lib.list()
+	listed := lib.List()
 	for index := range listed {
 		messages[listed[index].Subject] = listed[index]
 	}
@@ -93,7 +94,7 @@ func TestIMAPPassStoresLabelsUnreadStarredAndSpecialUse(t *testing.T) {
 		t.Fatalf("labels of a user folder message = %v, want its folder label", got)
 	}
 	var labels []mailbox.Label
-	if _, err := lib.readJSON(labelsFile, &labels); err != nil {
+	if _, err := lib.ReadJSON(disk.LabelsFile, &labels); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(labels, func(label mailbox.Label) bool {
@@ -218,23 +219,23 @@ func TestIMAPCopyKeepsOneEntryPerFolderAndMoveRemovesTheSource(t *testing.T) {
 	source := fake.add(inbox, raw)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
 	lib := syncIMAP(t, a)
-	if got := len(lib.identifiers()); got != 1 {
+	if got := len(lib.Identifiers()); got != 1 {
 		t.Fatalf("entries before the copy = %d, want 1", got)
 	}
 
 	fake.add(archive, raw)
 	lib = syncIMAP(t, a)
-	if got := len(lib.identifiers()); got != 2 {
+	if got := len(lib.Identifiers()); got != 2 {
 		t.Fatalf("entries after the copy = %d, want 2: a copy in another folder is a separate entry", got)
 	}
 
 	fake.add(archive, raw)
 	fake.remove(inbox, source)
 	lib = syncIMAP(t, a)
-	if got := len(lib.identifiers()); got != 2 {
+	if got := len(lib.Identifiers()); got != 2 {
 		t.Fatalf("entries after the move = %d, want the source removed and the copies kept", got)
 	}
-	for _, message := range lib.list() {
+	for _, message := range lib.List() {
 		if slices.Contains(message.LabelIDs, gmailInbox) {
 			t.Fatalf("message %s still in INBOX after its source was moved away", message.ID)
 		}
@@ -247,7 +248,7 @@ func TestIMAPPartialListingDeletesNothing(t *testing.T) {
 	first := fake.add(inbox, fakeRawFrom("alice@example.test", "First", "1"))
 	fake.add(inbox, fakeRawFrom("alice@example.test", "Second", "2"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	if got := len(syncIMAP(t, a).identifiers()); got != 2 {
+	if got := len(syncIMAP(t, a).Identifiers()); got != 2 {
 		t.Fatalf("entries after the first pass = %d, want 2", got)
 	}
 
@@ -257,12 +258,12 @@ func TestIMAPPartialListingDeletesNothing(t *testing.T) {
 	if err == nil {
 		t.Fatal("pass with a refused SEARCH = nil, want an error")
 	}
-	if got := len(lib.identifiers()); got != 2 {
+	if got := len(lib.Identifiers()); got != 2 {
 		t.Fatalf("entries after a partial listing = %d, want 2: nothing is deleted without a complete listing", got)
 	}
 
 	fake.setFailSearch(false)
-	if got := len(syncIMAP(t, a).identifiers()); got != 1 {
+	if got := len(syncIMAP(t, a).Identifiers()); got != 1 {
 		t.Fatalf("entries after a complete listing = %d, want the vanished message removed", got)
 	}
 }
@@ -273,7 +274,7 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesUntilTheRereadIsComplete(t *test
 	fake.add(inbox, fakeRawFrom("alice@example.test", "One", "1"))
 	fake.add(inbox, fakeRawFrom("alice@example.test", "Two", "2"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	before := syncIMAP(t, a).identifiers()
+	before := syncIMAP(t, a).Identifiers()
 
 	fake.setValidity(inbox, 2)
 	fake.setFailSearch(true)
@@ -281,12 +282,12 @@ func TestIMAPUIDValidityChangeKeepsTheOldEntriesUntilTheRereadIsComplete(t *test
 	if err == nil {
 		t.Fatal("pass with a refused SEARCH = nil, want an error")
 	}
-	if got := lib.identifiers(); len(got) != 2 || !slices.Equal(sorted(got), sorted(before)) {
+	if got := lib.Identifiers(); len(got) != 2 || !slices.Equal(sorted(got), sorted(before)) {
 		t.Fatalf("entries during a failed re-read = %v, want the old entries %v kept", got, before)
 	}
 
 	fake.setFailSearch(false)
-	after := syncIMAP(t, a).identifiers()
+	after := syncIMAP(t, a).Identifiers()
 	if len(after) != 2 {
 		t.Fatalf("entries after the re-read = %d, want 2", len(after))
 	}
@@ -314,7 +315,7 @@ func TestIMAPPassIsBoundedAndTheNextPassResumes(t *testing.T) {
 	if _, ok := first["Message 0"]; ok {
 		t.Fatal("the first bounded pass kept the oldest message before the newest ones")
 	}
-	if got := len(syncIMAP(t, a).identifiers()); got != imapPassMessages+50 {
+	if got := len(syncIMAP(t, a).Identifiers()); got != imapPassMessages+50 {
 		t.Fatalf("entries after the resumed pass = %d, want %d", got, imapPassMessages+50)
 	}
 }

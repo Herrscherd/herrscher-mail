@@ -12,6 +12,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -65,10 +66,10 @@ func Connector() *contracts.Connector {
 }
 
 func newConnector(client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
-	return newConnectorWith(osFiles(), time.Now, client, forge, api, backoff, remote)
+	return newConnectorWith(disk.OSFiles(), time.Now, client, forge, api, backoff, remote)
 }
 
-func newConnectorWith(files fileOps, clock func() time.Time, client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
 	guards := newGuardTable(remote)
 	probe := forgeProbe{client: forge}
 	operations := slices.Concat(
@@ -86,7 +87,7 @@ func newConnectorWith(files fileOps, clock func() time.Time, client, forge *http
 	).WithHooks(connectorHooks(client, api, backoff, guards, files, clock))
 }
 
-func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) contracts.ConnectorHooks {
+func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) contracts.ConnectorHooks {
 	return contracts.ConnectorHooks{
 		Holds:       holds,
 		Forget:      forget,
@@ -139,7 +140,7 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) contracts.ConnectorFactory[*account] {
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) contracts.ConnectorFactory[*account] {
 	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
 		return newAccount(config, api, client, backoff, secrets, guards, files, clock)
 	}
@@ -233,7 +234,7 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
 		box, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
 		if err != nil {

@@ -39,7 +39,7 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	err := s.guard.hold(func() error {
 		dates, err := s.library.snoozeDates()
 		for _, identifier := range slices.Sorted(maps.Keys(dates)) {
-			message, stored := s.library.entries[identifier]
+			message, stored := s.library.Indexed(identifier)
 			if stored && dates[identifier].After(now) && hasAnyLabel(message, gmailInbox) {
 				doubtful = append(doubtful, identifier)
 			}
@@ -107,7 +107,7 @@ func (s *gmailSync) decideRelease(identifier string) (releaseDecision, error) {
 }
 
 func (s *gmailSync) putReleased(identifier string) error {
-	message, err := s.library.get(identifier)
+	message, err := s.library.Get(identifier)
 	if errors.Is(err, ErrNoMessage) {
 		return s.library.forgetSnoozes(identifier)
 	}
@@ -118,5 +118,5 @@ func (s *gmailSync) putReleased(identifier string) error {
 		return s.library.forgetSnoozes(identifier)
 	}
 	released := mailbox.Change{Add: []string{gmailInbox, mailbox.UnreadLabel}}
-	return s.library.put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
+	return s.library.Put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
 }

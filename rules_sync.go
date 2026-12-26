@@ -5,24 +5,21 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-const horizonFile = "rules_horizon.json"
-
 func (s *gmailSync) applyRules(ctx context.Context) error {
 	stored, err := s.library.rules()
 	if err != nil || len(stored) == 0 {
 		return err
 	}
-	if _, err = s.library.horizon(); err != nil {
+	if _, err = s.library.Horizon(); err != nil {
 		return err
 	}
-	labels, err := s.library.labels()
+	labels, err := s.library.Labels()
 	if err != nil {
 		return err
 	}
@@ -38,14 +35,14 @@ func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 	var verdicts []mailbox.Verdict
 	var failures []error
 	var checks []mailbox.RuleCheck
-	entries := s.library.list()
+	entries := s.library.List()
 	for index := range entries {
 		entry := entries[index]
 		pending := mailbox.UnseenRules(stored, entry, rulesFolders())
 		if len(pending) == 0 {
 			continue
 		}
-		message, err := s.library.get(entry.ID)
+		message, err := s.library.Get(entry.ID)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -136,7 +133,7 @@ func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, er
 		var failures []error
 		for index := range verdicts {
 			verdict := verdicts[index]
-			message, err := s.library.get(verdict.Message.ID)
+			message, err := s.library.Get(verdict.Message.ID)
 			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
@@ -144,7 +141,7 @@ func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, er
 				failures = append(failures, err)
 				continue
 			}
-			if putErr := s.library.put(mailbox.MarkVerdict(message, verdict)); putErr != nil {
+			if putErr := s.library.Put(mailbox.MarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 				continue
 			}
@@ -160,7 +157,7 @@ func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 		var failures []error
 		for index := range verdicts {
 			verdict := verdicts[index]
-			message, err := s.library.get(verdict.Message.ID)
+			message, err := s.library.Get(verdict.Message.ID)
 			if errors.Is(err, ErrNoMessage) {
 				continue
 			}
@@ -168,7 +165,7 @@ func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 				failures = append(failures, err)
 				continue
 			}
-			if putErr := s.library.put(mailbox.UnmarkVerdict(message, verdict)); putErr != nil {
+			if putErr := s.library.Put(mailbox.UnmarkVerdict(message, verdict)); putErr != nil {
 				failures = append(failures, putErr)
 			}
 		}
@@ -184,7 +181,7 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 	var failures []error
 	var touched []string
 	for index := range verdicts {
-		message, err := s.library.get(verdicts[index].Message.ID)
+		message, err := s.library.Get(verdicts[index].Message.ID)
 		if errors.Is(err, ErrNoMessage) {
 			continue
 		}
@@ -193,7 +190,7 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 			continue
 		}
 		message = mailbox.WithLabels(message, edit.Apply(message.LabelIDs))
-		if putErr := s.library.put(message); putErr != nil {
+		if putErr := s.library.Put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue
 		}
@@ -204,18 +201,18 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 
 func (l *library) forgetRule(name string) error {
 	var failures []error
-	entries := l.list()
+	entries := l.List()
 	for index := range entries {
 		entry := entries[index]
 		if !slices.Contains(entry.RulesSeen, name) && !slices.Contains(entry.RulesMatched, name) {
 			continue
 		}
-		message, err := l.get(entry.ID)
+		message, err := l.Get(entry.ID)
 		if err != nil {
 			failures = append(failures, err)
 			continue
 		}
-		if putErr := l.put(mailbox.ForgetRule(message, name)); putErr != nil {
+		if putErr := l.Put(mailbox.ForgetRule(message, name)); putErr != nil {
 			failures = append(failures, putErr)
 		}
 	}
@@ -223,7 +220,7 @@ func (l *library) forgetRule(name string) error {
 }
 
 func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) {
-	previous, err := lib.get(message.ID)
+	previous, err := lib.Get(message.ID)
 	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
 		message.RulesClosed = true
 		return message, nil
@@ -242,26 +239,9 @@ func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) 
 }
 
 func behindHorizon(message mailbox.Message, lib *library) bool {
-	horizon, err := lib.horizon()
+	horizon, err := lib.Horizon()
 	if err != nil {
 		return true
 	}
 	return !horizon.IsZero() && !message.Date.After(horizon)
-}
-
-func (l *library) horizon() (time.Time, error) {
-	var stamp time.Time
-	_, err := l.readJSON(horizonFile, &stamp)
-	return stamp, err
-}
-
-func (l *library) raiseHorizon(date time.Time) error {
-	current, err := l.horizon()
-	if err != nil {
-		return err
-	}
-	if !date.After(current) {
-		return nil
-	}
-	return l.writeJSON(horizonFile, date)
 }

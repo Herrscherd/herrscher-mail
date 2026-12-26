@@ -108,7 +108,7 @@ func gatedRuleMailbox(t *testing.T, gate *gatedGmail) (*contracts.ConnectorInsta
 }
 
 func messageWrites(config contracts.ConnectorConfig) func(op, path string) bool {
-	dir := filepath.Join(config.Dir, config.Instance.String(), messagesDir)
+	dir := filepath.Join(config.Dir, config.Instance.String(), storedMessagesDir)
 	return func(op, path string) bool {
 		return op == "write" && filepath.Dir(path) == dir
 	}
@@ -291,13 +291,13 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 	if err = lib.saveRules(rules); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n1", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	if err = lib.put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
+	if err = lib.Put(mailbox.Message{ID: "n2", Subject: "Plan", LabelIDs: []string{gmailInbox}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	guard := newGuardTable(0).of(lib.root)
+	guard := newGuardTable(0).of(lib.Root())
 	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
 	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {

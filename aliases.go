@@ -9,6 +9,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -83,13 +84,13 @@ func refreshAliasesWith(ctx context.Context, client gmailClient, lib *library) e
 	if err != nil {
 		return err
 	}
-	return lib.writeJSON(aliasesFile, aliasesOf(entries))
+	return lib.WriteJSON(aliasesFile, aliasesOf(entries))
 }
 
 func (a *account) knownAliases() ([]Alias, error) {
 	var aliases []Alias
-	_, err := a.draftStore().readJSON(aliasesFile, &aliases)
-	if errors.Is(err, errCorrupt) {
+	_, err := a.draftStore().ReadJSON(aliasesFile, &aliases)
+	if errors.Is(err, disk.ErrCorrupt) {
 		return nil, ErrUnreadableAliases
 	}
 	return aliases, err

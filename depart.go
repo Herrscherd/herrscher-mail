@@ -150,7 +150,7 @@ func (a *account) claim(store *library, guard *mailboxGuard, identifier string, 
 		if current.State != outboxQueued || now.Before(current.Departs) {
 			return nil
 		}
-		if err := store.removeFile(draftFile(identifier)); err != nil {
+		if err := store.RemoveFile(draftFile(identifier)); err != nil {
 			return err
 		}
 		queued := current
@@ -244,10 +244,10 @@ func (a *account) tidySent(store *library, guard *mailboxGuard, record outboxRec
 }
 
 func removeSentFiles(store *library, identifier string) error {
-	if err := store.removeTree(filepath.Join(store.root, draftFilesDir(identifier))); err != nil {
+	if err := store.RemoveTree(filepath.Join(store.Root(), draftFilesDir(identifier))); err != nil {
 		return err
 	}
-	return store.removeFile(draftFile(identifier))
+	return store.RemoveFile(draftFile(identifier))
 }
 
 func (a *account) returnRecord(store *library, guard *mailboxGuard, record outboxRecord, notice *noticeEntry) error {
@@ -308,7 +308,7 @@ func (a *account) finishReturn(store *library, guard *mailboxGuard, record outbo
 }
 
 func restoreDraft(store *library, record outboxRecord) error {
-	present, err := store.fileExists(draftFile(record.ID))
+	present, err := store.FileExists(draftFile(record.ID))
 	if err != nil || present {
 		return err
 	}
@@ -332,7 +332,7 @@ func readAttachments(store *library, record outboxRecord) ([]mimetext.File, erro
 	if len(record.Draft.Attachments) == 0 {
 		return attachments, nil
 	}
-	root, err := os.OpenRoot(filepath.Join(store.root, draftFilesDir(record.ID)))
+	root, err := os.OpenRoot(filepath.Join(store.Root(), draftFilesDir(record.ID)))
 	if err != nil {
 		return nil, err
 	}

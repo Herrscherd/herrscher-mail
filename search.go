@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -237,7 +238,7 @@ type examined struct {
 
 func (a *account) search(ctx context.Context, lib *library, request searchRequest, places placement) ([]mailbox.Message, error) {
 	matched := make([]mailbox.Message, 0, request.limit+1)
-	candidates := slices.DeleteFunc(lib.list(), func(entry mailbox.Message) bool {
+	candidates := slices.DeleteFunc(lib.List(), func(entry mailbox.Message) bool {
 		return !places.in(entry, request.folder) || !request.query.Filters(entry)
 	})
 	readers := request.readers()
@@ -285,8 +286,8 @@ func (a *account) examineAll(lib *library, readers []searchRequest, window []mai
 }
 
 func (a *account) examine(lib *library, request *searchRequest, entry mailbox.Message) examined {
-	message, err := lib.load(entry.ID)
-	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.ExcludesMessage(entry)) {
+	message, err := lib.Load(entry.ID)
+	if errors.Is(err, disk.ErrCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.ExcludesMessage(entry)) {
 		return examined{}
 	}
 	if err != nil {

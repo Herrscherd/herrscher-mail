@@ -10,6 +10,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -25,7 +26,7 @@ type account struct {
 	backoff     time.Duration
 	secrets     contracts.ConnectorSecrets
 	guards      *guardTable
-	files       fileOps
+	files       disk.Files
 	clock       func() time.Time
 	followDelay time.Duration
 	provider    provider
@@ -39,7 +40,7 @@ func (a *account) openLibrary() (*library, error) {
 	return openLibraryWith(a.root, a.files)
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files fileOps, clock func() time.Time) (*account, error) {
+func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files disk.Files, clock func() time.Time) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -92,7 +93,7 @@ func (a *account) visible() ([]mailbox.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.exclusions.Keep(lib.list()), nil
+	return a.exclusions.Keep(lib.List()), nil
 }
 
 func (a *account) message(identifier string) (mailbox.Message, error) {
@@ -100,7 +101,7 @@ func (a *account) message(identifier string) (mailbox.Message, error) {
 	if err != nil {
 		return mailbox.Message{}, err
 	}
-	message, err := lib.get(identifier)
+	message, err := lib.Get(identifier)
 	if err != nil {
 		return mailbox.Message{}, err
 	}
@@ -115,7 +116,7 @@ func (a *account) labelList() ([]mailbox.Label, error) {
 	if err != nil {
 		return nil, err
 	}
-	return lib.labels()
+	return lib.Labels()
 }
 
 func (a *account) sync(ctx context.Context) error {
@@ -143,7 +144,7 @@ func (a *account) sync(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(departErr, err)
 	}
-	if err := lib.prepare(); err != nil {
+	if err := lib.Prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
 	if err := guard.hold(lib.forgetLastSync); err != nil {
@@ -172,7 +173,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 			}
 			current = fresh
 		}
-		localErr := errors.Join(current.dropWhere(a.exclusions.ExcludesMessage), a.evict(current))
+		localErr := errors.Join(current.DropWhere(a.exclusions.ExcludesMessage), a.evict(current))
 		return errors.Join(localErr, a.closePass(current, changedByOperator))
 	})
 }
@@ -199,5 +200,5 @@ func (a *account) closePass(lib *library, changedByOperator bool) error {
 	if changedByOperator {
 		return lib.dropIndex()
 	}
-	return lib.flush()
+	return lib.Flush()
 }
