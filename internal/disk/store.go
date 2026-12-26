@@ -116,8 +116,8 @@ func (s *Store) Put(message mailbox.Message) error {
 	return nil
 }
 
-// Remove deletes the file and the index entry of a message.
-func (s *Store) Remove(identifier string) error {
+// Discard deletes the file and the index entry of a message, and nothing else.
+func (s *Store) Discard(identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
@@ -166,7 +166,7 @@ func (s *Store) DropWhere(drop func(mailbox.Message) bool) error {
 	messages := s.List()
 	for index := range messages {
 		if drop(messages[index]) {
-			if err := s.Remove(messages[index].ID); err != nil {
+			if err := s.Discard(messages[index].ID); err != nil {
 				return err
 			}
 		}

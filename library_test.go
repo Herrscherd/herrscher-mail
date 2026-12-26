@@ -117,7 +117,7 @@ func TestRemovingAMessageForgetsItsSnooze(t *testing.T) {
 
 func TestDiscardingAMessageKeepsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.discard("m1"); err != nil {
+	if err := lib.Discard("m1"); err != nil {
 		t.Fatal(err)
 	}
 	if !snoozedAt(t, lib) {
