@@ -74,6 +74,7 @@ const (
 	ReasonFieldTooLarge     Reason = "a header is too long"
 	ReasonBodyTooLarge      Reason = "the body is too long"
 	ReasonBadAttachmentName Reason = "an attachment name is not a plain file name"
+	ReasonCopyUnparsable    Reason = "a list of recipients to copy does not parse"
 )
 
 // RefusalError is the error a draft or an attachment name is refused with, naming the field when one is at fault.

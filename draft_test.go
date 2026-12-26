@@ -374,6 +374,20 @@ func TestAnExcludedDraftIsHiddenExceptFromDiscard(t *testing.T) {
 	}
 }
 
+func TestAWriteToAnExcludedDomainIsRefusedAndStoresNothing(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t, "partner.test")
+	if _, err := writeDraft(t, instance, config, map[string]string{paramRecipients: "alice@partner.test"}); !errors.Is(err, ErrExcludedAddress) {
+		t.Fatalf("a draft to an excluded domain = %v, want ErrExcludedAddress", err)
+	}
+	ids, err := draftStore(instanceRoot(config)).DraftIDs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 0 {
+		t.Errorf("the refused draft is stored: %v", ids)
+	}
+}
+
 func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	const visible, excluded = "me@example.test", "alice@partner.test"
 	drafts := map[string]mailbox.Draft{
@@ -404,7 +418,7 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 		}
 	}
 	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles()}
-	listed, _, err := box.visibleDrafts()
+	listed, _, err := box.drafting().visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,10 +658,21 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	box := &account{root: root, guards: newGuardTable(0), files: disk.OSFiles()}
-	failing := func(*library, mailbox.Draft) error { return errors.New("disk full") }
-	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
+	files := disk.OSFiles()
+	var refused []string
+	files.Rename = func(store *os.Root, oldname, newname string) error {
+		if filepath.Base(newname) == id+".json" {
+			refused = append(refused, newname)
+			return errors.New("disk full")
+		}
+		return store.Rename(oldname, newname)
+	}
+	box := &account{root: root, guards: newGuardTable(0), files: files}
+	if _, err := box.drafting().attachFile(id, "notes.txt", strings.NewReader("new")); err == nil {
 		t.Fatal("a failed save reported success")
+	}
+	if len(refused) != 1 || filepath.Base(refused[0]) != id+".json" {
+		t.Fatalf("the injected failure hit %v, want the draft file alone", refused)
 	}
 	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id})
 	if err != nil {
@@ -968,5 +993,84 @@ func TestAnEncodedDisplayNameReplyKeepsOneValidRecipient(t *testing.T) {
 	}
 	if err := validateDraft(reply); err != nil {
 		t.Errorf("validate = %v", err)
+	}
+}
+
+func TestAnUnparsableCopyListIsRefusedAsCopyRecipients(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	broken := gmailMessage("m9", "Alice <alice@partner.test>", "Broken", "body", []string{"INBOX"}, syncWhen())
+	broken.Payload.Headers[1].Value = "not an address <<<"
+	fake.add(broken)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeDraft(t, instance, config, map[string]string{paramReply: "m9", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})
+	if !errors.Is(err, ErrCopyRecipients) {
+		t.Fatalf("copies of an unparsable recipient list = %v, want ErrCopyRecipients", err)
+	}
+}
+
+func TestAGivenEmptyFieldClearsAndAnAbsentOneKeeps(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	created := createDraft(t, instance, config, map[string]string{paramSubject: "hello", paramBody: "text"})
+	kept, err := writeDraft(t, instance, config, map[string]string{paramID: created.ID, paramBody: "edited"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Subject != "hello" {
+		t.Errorf("subject after an edit without it = %q, want it kept", kept.Subject)
+	}
+	cleared, err := writeDraft(t, instance, config, map[string]string{paramID: created.ID, paramSubject: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Subject != "" {
+		t.Errorf("subject after an empty value = %q, want it cleared", cleared.Subject)
+	}
+	if cleared.Body != "edited" {
+		t.Errorf("body after an edit of another field = %q, want it kept", cleared.Body)
+	}
+}
+
+func TestReplyToAllNeverCopiesTheOperatorOrTheSender(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	crowd := gmailMessage("m8", "Alice <alice@partner.test>", "Crowd", "body", []string{"INBOX"}, syncWhen())
+	crowd.Payload.Headers[1].Value = "me@example.test, bob@partner.test"
+	crowd.Payload.Headers = append(crowd.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test"})
+	fake.add(crowd)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m8", paramAll: allRecipientsValue})
+	if reply.Cc != "<bob@partner.test>, <carol@partner.test>" {
+		t.Errorf("copies of a reply to all = %q, want the other recipients only", reply.Cc)
+	}
+}
+
+func TestAReplyToAMessageWeSentTargetsItsRecipients(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	sent := gmailMessage("m6", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
+	sent.Payload.Headers[1].Value = "bob@partner.test"
+	fake.add(sent)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m6"})
+	if reply.To != "<bob@partner.test>" {
+		t.Errorf("reply to a message we sent = %q, want its recipient and not ourselves", reply.To)
+	}
+}
+
+func TestReplyToAllToTheRecipientOfAMessageWeSentDoesNotCopyIt(t *testing.T) {
+	instance, connector, config, fake := seededMailbox(t)
+	sent := gmailMessage("m5", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
+	sent.Payload.Headers[1].Value = "bob@partner.test, carol@partner.test"
+	fake.add(sent)
+	if err := syncOnce(connector, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	reply := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})
+	if reply.Cc != "<carol@partner.test>" {
+		t.Errorf("copies = %q, want the other recipient without the addressed one", reply.Cc)
 	}
 }
