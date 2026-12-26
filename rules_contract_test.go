@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -307,7 +308,7 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		}
 	}
 	guard := newGuardTable(0).of(lib.Root())
-	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
+	client := newRemote(server.URL, server.Client(), fake.token, 0)
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +363,7 @@ func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
 		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, want: true},
 		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, want: true},
 		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, want: true},
-		{name: "spent budget stops", err: errBudgetSpent, want: true},
+		{name: "spent budget stops", err: gmail.ErrBudgetSpent, want: true},
 		{name: "expired sign-in stops", err: ErrSignInExpired, want: true},
 		{name: "cancelled context stops", cancelled: true, err: &apiError{code: http.StatusBadRequest}, want: true},
 	}
@@ -417,7 +418,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())
-	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
+	client := newRemote(server.URL, server.Client(), fake.token, 0)
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)

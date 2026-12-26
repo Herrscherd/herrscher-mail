@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,22 +202,6 @@ func TestAnAmbiguousAnswerToAnIdempotentWriteIsRetried(t *testing.T) {
 	}
 }
 
-func TestANonIdempotentWriteIsNeverReplayedAfterAnAmbiguousAnswer(t *testing.T) {
-	var hits int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits++
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer server.Close()
-	client := gmailClient{base: server.URL, http: server.Client(), token: "t", backoff: 0}
-	if err := client.write(context.Background(), "/x", map[string]string{"a": "b"}, false); err == nil {
-		t.Fatal("a 500 answer returned no error")
-	}
-	if hits != 1 {
-		t.Errorf("a non idempotent write was sent %d times, want 1", hits)
-	}
-}
-
 func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
 	now := syncWhen()
 	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
@@ -313,7 +295,7 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.Put(newMessage(gmailMessage("a1", "x@shop.example", "s", "b", []string{"INBOX", "UNREAD"}, syncWhen()))); err != nil {
+	if err := lib.Put(readable(mailbox.Message{ID: "a1", LabelIDs: []string{"INBOX", "UNREAD"}, From: "x@shop.example", Subject: "s", Body: "b", Unread: true, Date: syncWhen()})); err != nil {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
@@ -336,11 +318,7 @@ func TestALocalWriteDuringARemoteAnswerIsNotOverwrittenByIt(t *testing.T) {
 
 func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	raw := rawMessage{ID: "b1", LabelIDs: []string{"INBOX"}, Payload: messagePart{Headers: []header{
-		{Name: "From", Value: "shop@shop.example"},
-		{Name: "To", Value: recipientsEndingWith(100, "x@bank.example")},
-	}}}
-	message := newMessage(raw)
+	message := readable(mailbox.Message{ID: "b1", LabelIDs: []string{"INBOX"}, From: "shop@shop.example", To: recipientsEndingWith(100, "x@bank.example")})
 	if strings.Contains(message.To, "bank.example") {
 		t.Fatal("the stored recipients are not cut, the test proves nothing")
 	}

@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -63,21 +61,21 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 	if err != nil {
 		return nil, err
 	}
-	client := gmailClient{base: b.search.api, http: b.search.http, token: secret.Reveal(), backoff: b.search.backoff}
-	identifiers, err := client.searchIDs(ctx, criteria, query.Limit)
+	client := newRemote(b.search.api, b.search.http, secret.Reveal(), b.search.backoff)
+	identifiers, err := client.SearchIDs(ctx, criteria, query.Limit)
 	if err != nil {
 		return nil, err
 	}
 	found := make([]mailapi.MailMetadata, 0, len(identifiers))
 	for _, identifier := range identifiers {
-		raw, err := client.metadata(ctx, identifier)
+		metadata, err := client.Metadata(ctx, identifier)
 		if err != nil {
 			return nil, err
 		}
-		if excluded.Excludes(raw.addresses()...) {
+		if excluded.Excludes(metadata.Addresses()...) {
 			continue
 		}
-		found = append(found, raw.metadataResult())
+		found = append(found, metadataResult(metadata.Message()))
 	}
 	return found, nil
 }
@@ -99,39 +97,13 @@ func gmailCriteria(query mailapi.MailSearchQuery) (string, error) {
 	}, " "), nil
 }
 
-func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) ([]string, error) {
-	var ids []string
-	pageToken := ""
-	for len(ids) < limit {
-		query := url.Values{"q": {criteria}, paramMaxResults: {strconv.Itoa(min(limit-len(ids), pageSize))}}
-		if pageToken != "" {
-			query.Set("pageToken", pageToken)
-		}
-		var page idPage
-		if err := c.get(ctx, "/messages", query, &page); err != nil {
-			return nil, err
-		}
-		for _, entry := range page.Messages {
-			ids = append(ids, entry.ID)
-		}
-		if page.NextPageToken == "" {
-			break
-		}
-		pageToken = page.NextPageToken
-	}
-	if len(ids) > limit {
-		ids = ids[:limit]
-	}
-	return ids, nil
-}
-
-func (m rawMessage) metadataResult() mailapi.MailMetadata {
+func metadataResult(message mailbox.Message) mailapi.MailMetadata {
 	return mailapi.MailMetadata{
-		ID:         m.ID,
-		Subject:    mimetext.DecodeText(m.headerValue(mimetext.HeaderSubject)),
-		From:       firstAddress(m.headerValue(mimetext.HeaderFrom)),
-		Recipients: slices.Concat(mailbox.AddressesIn(m.headerValue(mimetext.HeaderTo)), mailbox.AddressesIn(m.headerValue(mimetext.HeaderCc))),
-		Date:       m.date(),
+		ID:         message.ID,
+		Subject:    mimetext.DecodeText(message.Subject),
+		From:       firstAddress(message.From),
+		Recipients: slices.Concat(mailbox.AddressesIn(message.To), mailbox.AddressesIn(message.Cc)),
+		Date:       message.Date,
 	}
 }
 

@@ -11,15 +11,12 @@ import (
 
 func TestAHugeSubjectAndHeadersAreBoundedBeforeStorage(t *testing.T) {
 	huge := strings.Repeat("s", 2<<20)
-	raw := rawMessage{
+	message := readable(mailbox.Message{
 		ID:      "a1",
 		Snippet: huge,
-		Payload: messagePart{Headers: []header{
-			{Name: "Subject", Value: huge},
-			{Name: "From", Value: strings.Repeat("f", 2<<20) + "@shop.example"},
-		}},
-	}
-	message := newMessage(raw)
+		Subject: huge,
+		From:    strings.Repeat("f", 2<<20) + "@shop.example",
+	})
 	if len(message.Subject) > mailbox.MaxFieldBytes || len(message.From) > mailbox.MaxFieldBytes {
 		t.Fatalf("subject %d and from %d bytes, want at most %d", len(message.Subject), len(message.From), mailbox.MaxFieldBytes)
 	}
@@ -32,7 +29,7 @@ func TestAHugeSubjectAndHeadersAreBoundedBeforeStorage(t *testing.T) {
 }
 
 func TestAHeaderInsideItsBoundIsKeptWhole(t *testing.T) {
-	message := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "Subject", Value: "Colis prêt"}}}})
+	message := readable(mailbox.Message{Subject: "Colis prêt"})
 	if message.Subject != "Colis prêt" || message.Truncated {
 		t.Fatalf("subject = %q truncated = %v", message.Subject, message.Truncated)
 	}
@@ -48,10 +45,13 @@ func recipientsEndingWith(count int, last string) string {
 
 func TestAnExclusionAddedLaterMatchesARecipientBeyondTheStoredHeader(t *testing.T) {
 	for _, name := range []string{"To", "Cc"} {
-		stored := newMessage(rawMessage{Payload: messagePart{Headers: []header{
-			{Name: "From", Value: "shop@shop.example"},
-			{Name: name, Value: recipientsEndingWith(100, "x@bank.example")},
-		}}})
+		message := mailbox.Message{From: "shop@shop.example"}
+		if name == "To" {
+			message.To = recipientsEndingWith(100, "x@bank.example")
+		} else {
+			message.Cc = recipientsEndingWith(100, "x@bank.example")
+		}
+		stored := readable(message)
 		if strings.Contains(stored.To+stored.Cc, "bank.example") {
 			t.Fatalf("%s: the header is not cut, the test proves nothing", name)
 		}
@@ -69,7 +69,7 @@ func TestCutReferencesKeepTheFirstAndTheLastWholeIdentifiers(t *testing.T) {
 	for index := range 100 {
 		identifiers = append(identifiers, fmt.Sprintf("<message-%03d@shop.example>", index))
 	}
-	message := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "References", Value: strings.Join(identifiers, " ")}}}})
+	message := readable(mailbox.Message{References: strings.Join(identifiers, " ")})
 	kept := strings.Fields(message.References)
 	if len(message.References) > mailbox.MaxFieldBytes || len(kept) < 3 {
 		t.Fatalf("references = %d bytes and %d identifiers, want several within %d bytes", len(message.References), len(kept), mailbox.MaxFieldBytes)

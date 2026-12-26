@@ -22,7 +22,7 @@ type refusedSends struct {
 }
 
 func (r refusedSends) RoundTrip(req *http.Request) (*http.Response, error) {
-	if strings.HasSuffix(req.URL.Path, pathMessageSend) {
+	if strings.HasSuffix(req.URL.Path, "/messages/send") {
 		r.attempts.Add(1)
 		return nil, errors.New("connection refused")
 	}

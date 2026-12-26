@@ -8,6 +8,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -102,8 +103,8 @@ func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 	if len(verdicts) == 0 {
 		return nil
 	}
-	request := modifyRequest{IDs: mailbox.VerdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
-	if err := s.client.batchModify(ctx, request); err != nil {
+	request := gmail.ModifyRequest{IDs: mailbox.VerdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
+	if err := s.client.BatchModify(ctx, request); err != nil {
 		if definitelyNotApplied(err) {
 			return errors.Join(err, s.unmarkRules(verdicts))
 		}
@@ -113,7 +114,7 @@ func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 }
 
 func stopsRules(ctx context.Context, err error) bool {
-	if ctx.Err() != nil || errors.Is(err, errBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
+	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
 		return true
 	}
 	status, found := errors.AsType[*apiError](err)

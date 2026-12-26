@@ -13,6 +13,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -155,7 +156,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())
-	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
+	client := newRemote(server.URL, server.Client(), fake.token, 0)
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
@@ -192,15 +193,15 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err = lib.Put(mailbox.Message{ID: "n1", LabelIDs: []string{"INBOX"}, Date: ruleFuture()}); err != nil {
 		t.Fatal(err)
 	}
-	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
+	client := newRemote(server.URL, server.Client(), fake.token, 0).WithBudget(0)
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.Root()), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}}
 	err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0)
-	if !errors.Is(err, errBudgetSpent) {
-		t.Fatalf("commit with a spent budget = %v, want errBudgetSpent", err)
+	if !errors.Is(err, gmail.ErrBudgetSpent) {
+		t.Fatalf("commit with a spent budget = %v, want ErrBudgetSpent", err)
 	}
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes with a spent budget, want none", got)
@@ -212,7 +213,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if slices.Contains(message.RulesSeen, "shop") {
 		t.Errorf("the rule was marked seen although nothing was applied: %v", message.RulesSeen)
 	}
-	sync.client.budget = nil
+	sync.client = newRemote(server.URL, server.Client(), fake.token, 0)
 	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, 0); err != nil {
 		t.Fatal(err)
 	}

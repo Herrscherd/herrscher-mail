@@ -298,7 +298,7 @@ func directRuleSync(t *testing.T, gate *gatedGmail) error {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(lib.Root())
-	client := gmailClient{base: server.URL, http: server.Client(), token: gate.fake.token}
+	client := newRemote(server.URL, server.Client(), gate.fake.token, 0)
 	syncer, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)

@@ -117,7 +117,7 @@ func TestAReleaseWhoseDateTheOperatorTookOffSendsNothing(t *testing.T) {
 	}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	client := gmailClient{base: server.URL + "/users/me", http: server.Client(), token: fake.token, backoff: time.Millisecond}
+	client := newRemote(server.URL+"/users/me", server.Client(), fake.token, time.Millisecond)
 	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(root), time.Now)
 	if err != nil {
 		t.Fatal(err)

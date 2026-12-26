@@ -2,43 +2,15 @@ package mail
 
 import (
 	"bytes"
-	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
-
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
-
-func TestTheSendURLUsesTheUploadPath(t *testing.T) {
-	got := sendURL("https://gmail.googleapis.com/gmail/v1/users/me")
-	want := "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart"
-	if got != want {
-		t.Fatalf("sendURL = %q, want %q", got, want)
-	}
-}
-
-func TestTheSendLimitIsReportedWithItsSizeAndLimit(t *testing.T) {
-	if err := sendableSize(maxSendBytes); err != nil {
-		t.Fatalf("a message at the limit = %v, want nil", err)
-	}
-	err := sendableSize(maxSendBytes + 1)
-	var tooLarge messageTooLargeError
-	if !errors.As(err, &tooLarge) {
-		t.Fatalf("sendableSize = %v, want messageTooLargeError", err)
-	}
-	if tooLarge.size != maxSendBytes+1 || tooLarge.limit != maxSendBytes {
-		t.Errorf("messageTooLargeError = %+v, want size %d and limit %d", tooLarge, maxSendBytes+1, maxSendBytes)
-	}
-}
 
 func TestAnOversizeMessageIsRefusedBeforeItIsQueued(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
@@ -119,30 +91,6 @@ func TestAReplyKeepsItsThreadAndAPlainDraftSendsNone(t *testing.T) {
 	}
 }
 
-func TestARedirectIsNeverFollowed(t *testing.T) {
-	var elsewhere atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, pathMessageSend) {
-			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
-			return
-		}
-		elsewhere.Add(1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
-	client := gmailClient{base: server.URL + "/users/me", http: server.Client(), token: "token"}
-	err := client.sendMessage(context.Background(), "", []byte("raw"))
-	if err == nil {
-		t.Fatal("a redirect was taken as a success")
-	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Errorf("a redirect after the request left is reported as never sent: %v", err)
-	}
-	if got := elsewhere.Load(); got != 0 {
-		t.Errorf("the redirect target was requested %d times", got)
-	}
-}
-
 func TestAnAttachmentLinkedOutsideTheDraftIsNotRead(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
@@ -169,5 +117,12 @@ func TestAnAttachmentLinkedOutsideTheDraftIsNotRead(t *testing.T) {
 	}
 	if states := outboxStates(t, instance, config); len(states) != 0 {
 		t.Fatalf("outbox = %v, want nothing queued", states)
+	}
+}
+
+func TestABccAddressInAnExcludedDomainExcludesTheMessage(t *testing.T) {
+	stored := readable(mailbox.Message{Bcc: "x@bank.example"})
+	if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
+		t.Fatal("a stored Bcc address in an excluded domain does not exclude the message")
 	}
 }

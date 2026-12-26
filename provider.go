@@ -26,7 +26,7 @@ func (gmailProvider) pass(ctx context.Context, acct *account, lib *library, betw
 	if err != nil {
 		return false, err
 	}
-	client := gmailClient{base: acct.api, http: acct.http, token: token, backoff: acct.backoff}
+	client := newRemote(acct.api, acct.http, token, acct.backoff)
 	gmailPass, err := newGmailSync(lib, acct.exclusions, client, acct.guards.of(acct.root), acct.clock)
 	if err != nil {
 		return false, err

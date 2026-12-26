@@ -8,6 +8,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
+	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -105,7 +106,7 @@ func (a *account) queueLocked(store *library, identifier string, draft mailbox.D
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
-	if err := sendableSize(len(outgoing)); err != nil {
+	if err := remoteError(gmail.CheckSize(len(outgoing))); err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
 	if err := store.SaveOutgoing(record); err != nil {

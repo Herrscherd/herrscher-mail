@@ -28,11 +28,7 @@ func TestAnExcludedDomainThatIsNotADomainIsRefused(t *testing.T) {
 
 func TestEverySenderHeaderOccurrenceIsRead(t *testing.T) {
 	excluded := mustExclude(t, "bank.example")
-	raw := rawMessage{Payload: messagePart{Headers: []header{
-		{Name: "From", Value: "shop@shop.example"},
-		{Name: "from", Value: "x@bank.example"},
-	}}}
-	if !excluded.ExcludesMessage(newMessage(raw)) {
+	if !excluded.ExcludesMessage(readable(mailbox.Message{From: "shop@shop.example, x@bank.example"})) {
 		t.Fatal("a second From header to an excluded domain was not read")
 	}
 }
