@@ -8,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
 func assertSnoozed(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, id string) {
 	t.Helper()
-	if slices.Contains(fake.labelsOf(id), gmailInbox) {
+	if slices.Contains(fake.labelsOf(id), mailbox.InboxLabel) {
 		t.Errorf("labels of %s = %v, want no INBOX", id, fake.labelsOf(id))
 	}
 	if _, found := dateOf(t, config, id); !found {
@@ -28,7 +30,7 @@ func TestASnoozeAskedWhileAReleaseIsInFlightWins(t *testing.T) {
 	released := make(chan error, 1)
 	go func() { released <- syncOnce(connector, config, fake) }()
 	<-held.reached
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	snoozed := make(chan error, 1)
 	go func() {
 		_, err := instance.Run(context.Background(), operationSnooze, call)
@@ -53,7 +55,7 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 	go func() { released <- syncOnce(connector, config, fake) }()
 	<-held.reached
 	before := modifyCount(fake)
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	_, err := instance.Run(ctx, operationSnooze, call)
@@ -99,7 +101,7 @@ func TestAFailedWriteLetsTheNextOneThrough(t *testing.T) {
 
 func TestAConfirmedSnoozeCostsNoRequest(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
-	call := editCall(t, config, folderAll, map[string]string{paramIDs: "0d4", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0d4", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +134,8 @@ func messageReads(f *fakeGmail, id string) int {
 
 func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
-	fake.relabel("0a1", []string{gmailInbox})
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	fake.relabel("0a1", []string{mailbox.InboxLabel})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -145,11 +147,11 @@ func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
 
 func TestAMessagePutBackInTheInboxElsewhereLosesItsDate(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	fake.relabel("0a1", []string{gmailInbox})
+	fake.relabel("0a1", []string{mailbox.InboxLabel})
 	if err := syncOnce(connector, config, fake); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +161,7 @@ func TestAMessagePutBackInTheInboxElsewhereLosesItsDate(t *testing.T) {
 func TestASnoozeGmailNeverAppliedIsUndoneByTheNextPass(t *testing.T) {
 	fake, instance, connector, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
 	}
@@ -167,7 +169,7 @@ func TestASnoozeGmailNeverAppliedIsUndoneByTheNextPass(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertReleased(t, fake, config, "0a1")
-	if got := listedIDs(t, instance, config, folderInbox); !slices.Contains(got, "0a1") {
+	if got := listedIDs(t, instance, config, mailbox.FolderInbox); !slices.Contains(got, "0a1") {
 		t.Errorf("inbox lists %v, want 0a1 back", got)
 	}
 }

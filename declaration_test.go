@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
 	contracts "github.com/Herrscherd/herrscher-contracts"
 )
 
@@ -112,10 +114,10 @@ func writeHooks(t *testing.T, out *strings.Builder, connector *contracts.Connect
 		t.Fatal(err)
 	}
 	store := draftStore(ackRoot)
-	if err = store.raiseNotice(noticeEntry{ID: "probe", Key: "probe"}); err != nil {
+	if err = store.raiseNotice(mailbox.Notice{ID: "probe", Key: "probe"}); err != nil {
 		t.Fatal(err)
 	}
-	state, err := store.noticeState()
+	state, err := store.Notices()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +128,7 @@ func writeHooks(t *testing.T, out *strings.Builder, connector *contracts.Connect
 	if err = connector.Acknowledge(ctx, config, nil, []string{"probe"}); err != nil {
 		t.Fatal(err)
 	}
-	state, err = store.noticeState()
+	state, err = store.Notices()
 	if err != nil {
 		t.Fatal(err)
 	}

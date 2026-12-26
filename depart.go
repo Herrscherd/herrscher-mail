@@ -250,7 +250,7 @@ func removeSentFiles(store *library, identifier string) error {
 	return store.RemoveFile(draftFile(identifier))
 }
 
-func (a *account) returnRecord(store *library, guard *mailboxGuard, record outboxRecord, notice *noticeEntry) error {
+func (a *account) returnRecord(store *library, guard *mailboxGuard, record outboxRecord, notice *mailbox.Notice) error {
 	returning, err := a.beginReturn(store, record, notice)
 	if err != nil {
 		return err
@@ -258,7 +258,7 @@ func (a *account) returnRecord(store *library, guard *mailboxGuard, record outbo
 	return a.finishPending(store, guard, returning)
 }
 
-func (a *account) beginReturn(store *library, record outboxRecord, notice *noticeEntry) (outboxRecord, error) {
+func (a *account) beginReturn(store *library, record outboxRecord, notice *mailbox.Notice) (outboxRecord, error) {
 	record.State = outboxReturning
 	record.Notice = notice
 	record.Updated = time.Now().UTC()

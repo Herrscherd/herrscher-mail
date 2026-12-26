@@ -11,15 +11,15 @@ import (
 func systemLabelID(info imapFolderInfo) (string, bool) {
 	switch {
 	case strings.EqualFold(info.name, "INBOX"):
-		return gmailInbox, true
+		return mailbox.InboxLabel, true
 	case slices.Contains(info.attrs, imapAttrSent):
 		return mailbox.SentLabel, true
 	case slices.Contains(info.attrs, imapAttrDrafts):
 		return mailbox.DraftLabel, true
 	case slices.Contains(info.attrs, imapAttrTrash):
-		return gmailTrash, true
+		return mailbox.TrashLabel, true
 	case slices.Contains(info.attrs, imapAttrJunk):
-		return gmailSpam, true
+		return mailbox.SpamLabel, true
 	}
 	return "", false
 }

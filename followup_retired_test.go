@@ -182,7 +182,7 @@ func TestIMAPDelayChangedOnARetiredCopyRaisesItsNoticeOnceTheSendIsReadAgain(t *
 	syncIMAP(t, box.account)
 	before := standingNotices(t, box.account)
 	box.leaveOnlyARetiredCopy(t)
-	change := editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: box.questions(t)[0].ID, paramDelay: "2d"})
+	change := editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: box.questions(t)[0].ID, paramDelay: "2d"})
 	if _, err := followupSet(t.Context(), box.account, change); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 	if _, err := followups(t.Context(), box.account, contracts.OperationCall{}); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followups = %v, want ErrIMAPState", err)
 	}
-	if _, err := followupSet(t.Context(), box.account, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: copies[0].ID, paramDelay: mailbox.OffValue})); !errors.Is(err, ErrIMAPState) {
+	if _, err := followupSet(t.Context(), box.account, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: copies[0].ID, paramDelay: mailbox.OffValue})); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followup = %v, want ErrIMAPState", err)
 	}
 	if rules := followStateOf(t, box.account).Rules; len(rules) != 0 {

@@ -44,7 +44,7 @@ func followupSet(_ context.Context, box *account, call contracts.OperationCall) 
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if !layout.known(folder) {
+	if !layout.Known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
 	guard := box.guards.of(box.root)
@@ -100,7 +100,7 @@ func followups(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

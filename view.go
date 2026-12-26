@@ -54,16 +54,16 @@ func summarize(message mailbox.Message, layout placement) summary {
 		From:         message.From,
 		Subject:      message.Subject,
 		Date:         message.Date,
-		Labels:       namesOf(message, layout.names),
+		Labels:       namesOf(message, layout.Names),
 		Unread:       message.Unread,
-		States:       layout.states(message),
+		States:       layout.States(message),
 		Snippet:      message.Snippet,
 		SnoozedUntil: snoozedUntil(message, layout),
 	}
 }
 
 func snoozedUntil(message mailbox.Message, layout placement) *time.Time {
-	until, waiting := layout.snoozed[message.ID]
+	until, waiting := layout.Snoozed[message.ID]
 	if !waiting {
 		return nil
 	}
@@ -130,7 +130,7 @@ func summaryLine(item *summary) string {
 }
 
 func foldersText(view contracts.TextView) (string, error) {
-	var counts []folderCount
+	var counts []mailbox.FolderCount
 	if err := json.Unmarshal(view.Data, &counts); err != nil {
 		return "", err
 	}

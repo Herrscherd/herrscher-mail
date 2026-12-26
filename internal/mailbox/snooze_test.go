@@ -63,7 +63,7 @@ func TestDoubtfulSnoozesAreThoseBackInTheInboxBeforeTheirDate(t *testing.T) {
 		message, indexed := stored[identifier]
 		return message, indexed
 	}
-	got := snoozes.Doubtful(noon(), "INBOX", lookup)
+	got := snoozes.Doubtful(noon(), lookup)
 	if !slices.Equal(got, []string{"ahead"}) {
 		t.Fatalf("doubtful %v, want only the snooze ahead of its date that is back in the inbox", got)
 	}
@@ -72,7 +72,7 @@ func TestDoubtfulSnoozesAreThoseBackInTheInboxBeforeTheirDate(t *testing.T) {
 func TestDoubtfulSnoozesLeaveOutMessagesOutsideTheInbox(t *testing.T) {
 	snoozes := Snoozes{"m1": noon().Add(time.Hour)}
 	lookup := func(string) (Message, bool) { return Message{ID: "m1", LabelIDs: []string{"SENT"}}, true }
-	if got := snoozes.Doubtful(noon(), "INBOX", lookup); len(got) != 0 {
+	if got := snoozes.Doubtful(noon(), lookup); len(got) != 0 {
 		t.Fatalf("doubtful %v for a message outside the inbox, want none", got)
 	}
 }
@@ -100,21 +100,21 @@ func TestProtectedKeepsEveryWaitingMessage(t *testing.T) {
 
 func TestAMessageInTheTrashLosesItsSnooze(t *testing.T) {
 	trashed := Message{ID: "m1", LabelIDs: []string{"TRASH"}}
-	if got := DueAction(trashed, "TRASH", "SPAM"); got != SnoozeDrop {
+	if got := DueAction(trashed); got != SnoozeDrop {
 		t.Fatalf("a due message in the trash gives action %v, want SnoozeDrop", got)
 	}
 }
 
 func TestAMessageInSpamLosesItsSnooze(t *testing.T) {
 	spam := Message{ID: "m1", LabelIDs: []string{"SPAM"}}
-	if got := DueAction(spam, "TRASH", "SPAM"); got != SnoozeDrop {
+	if got := DueAction(spam); got != SnoozeDrop {
 		t.Fatalf("a due message in spam gives action %v, want SnoozeDrop", got)
 	}
 }
 
 func TestAnyOtherDueMessageReturnsToTheInbox(t *testing.T) {
 	kept := Message{ID: "m1", LabelIDs: []string{"SENT"}}
-	if got := DueAction(kept, "TRASH", "SPAM"); got != SnoozeRelease {
+	if got := DueAction(kept); got != SnoozeRelease {
 		t.Fatalf("a due message elsewhere gives action %v, want SnoozeRelease", got)
 	}
 }

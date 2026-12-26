@@ -89,7 +89,7 @@ func snoozedLibrary(t *testing.T, labels ...string) *library {
 
 func TestPuttingAMessageBackInTheInboxForgetsItsSnooze(t *testing.T) {
 	lib := snoozedLibrary(t, "SENT")
-	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: []string{gmailInbox}}); err != nil {
+	if err := lib.Put(mailbox.Message{ID: "m1", LabelIDs: []string{mailbox.InboxLabel}}); err != nil {
 		t.Fatal(err)
 	}
 	if snoozedAt(t, lib) {

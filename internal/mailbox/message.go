@@ -16,6 +16,9 @@ const (
 	StarredLabel = "STARRED"
 	SentLabel    = "SENT"
 	DraftLabel   = "DRAFT"
+	InboxLabel   = "INBOX"
+	TrashLabel   = "TRASH"
+	SpamLabel    = "SPAM"
 )
 
 // Label is a tag a message can carry, such as an inbox or a user folder.
@@ -90,9 +93,9 @@ func (m Message) HasID(labelID string) bool {
 	return slices.Contains(m.LabelIDs, labelID)
 }
 
-// HasAnyID reports whether the message carries one of the labels.
-func (m Message) HasAnyID(labelIDs ...string) bool {
-	return slices.ContainsFunc(labelIDs, m.HasID)
+// InTrashOrSpam reports whether the message sits in the trash or in the spam.
+func (m Message) InTrashOrSpam() bool {
+	return m.HasID(TrashLabel) || m.HasID(SpamLabel)
 }
 
 // Indexed returns the message without its body, as the index keeps it.

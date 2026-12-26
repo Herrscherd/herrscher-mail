@@ -36,7 +36,7 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	var doubtful []string
 	err := s.guard.hold(func() error {
 		snoozes, err := s.library.Snoozes()
-		doubtful = snoozes.Doubtful(now, gmailInbox, s.library.Indexed)
+		doubtful = snoozes.Doubtful(now, s.library.Indexed)
 		return err
 	})
 	return doubtful, err
@@ -76,7 +76,7 @@ func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	if err != nil || decision != mailbox.SnoozeRelease {
 		return err
 	}
-	err = s.client.batchModify(ctx, modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{gmailInbox, mailbox.UnreadLabel}})
+	err = s.client.batchModify(ctx, modifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
 	switch {
 	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
@@ -107,9 +107,9 @@ func (s *gmailSync) putReleased(identifier string) error {
 	if err != nil {
 		return err
 	}
-	if message.HasAnyID(gmailTrash, gmailSpam) {
+	if message.InTrashOrSpam() {
 		return s.library.forgetSnoozes(identifier)
 	}
-	released := mailbox.Change{Add: []string{gmailInbox, mailbox.UnreadLabel}}
+	released := mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}}
 	return s.library.Put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
 }

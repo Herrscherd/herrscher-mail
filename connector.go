@@ -157,13 +157,13 @@ func checkGroup(box *account, group string, grouped bool) error {
 func list(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	folder, given := call.Value(paramFolder)
 	if !given {
-		folder = defaultFolder
+		folder = mailbox.DefaultFolder
 	}
 	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	if !layout.known(folder) {
+	if !layout.Known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
 	messages, err := box.visible()
@@ -177,10 +177,10 @@ func list(_ context.Context, box *account, call contracts.OperationCall) (contra
 	}
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
-		if !layout.in(messages[index], folder) {
+		if !layout.In(messages[index], folder) {
 			continue
 		}
-		if filtered && !messages[index].HasLabel(layout.names, wanted) {
+		if filtered && !messages[index].HasLabel(layout.Names, wanted) {
 			continue
 		}
 		if grouped && !slices.Contains(messages[index].RulesMatched, group) {

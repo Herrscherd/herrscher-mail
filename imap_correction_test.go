@@ -396,7 +396,7 @@ func TestIMAPRulesAreRefusedWithoutAnyLocalWrite(t *testing.T) {
 	if _, err := ruleSet(t.Context(), a, contracts.OperationCall{}); !errors.Is(err, ErrIMAPReadOnly) {
 		t.Fatalf("ruleSet = %v, want ErrIMAPReadOnly", err)
 	}
-	if _, err := os.Stat(filepath.Join(a.root, rulesFile)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(a.root, "rules.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("rules file stat = %v, want none", err)
 	}
 }

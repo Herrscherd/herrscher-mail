@@ -210,7 +210,7 @@ func TestALateReturnWhoseNoticeFailsIsFinishedByTheNextPass(t *testing.T) {
 	instance, connector, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-2*lateAfter))
-	fault.fail(onFile("write", noticesFile))
+	fault.fail(onFile("write", "notices.json"))
 	if err := syncOnce(connector, config, fake); err == nil {
 		t.Fatal("sync with a failing notice write must report it")
 	}
@@ -447,7 +447,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	instance, _, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
 	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), noticesFile), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), "notices.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(fake)
@@ -487,7 +487,7 @@ func TestAnUnreadableNoticesFileDoesNotStopTheRemotePass(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
 	backdate(t, config, late.ID, time.Now().Add(-2*lateAfter))
-	if err := os.WriteFile(filepath.Join(instanceRoot(config), noticesFile), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceRoot(config), "notices.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(gmailMessage("arrived", "Alice <alice@partner.test>", "Sujet", "corps", []string{"INBOX"}, syncWhen()))

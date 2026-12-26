@@ -263,7 +263,7 @@ func TestRuleCarriedAcrossARefetch(t *testing.T) {
 
 func TestRuleSetRefusesAnUnreadableFileAndKeepsItAsItIs(t *testing.T) {
 	_, instance, _, config := ruleMailbox(t)
-	path := filepath.Join(config.Dir, config.Instance.String(), rulesFile)
+	path := filepath.Join(config.Dir, config.Instance.String(), "rules.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}

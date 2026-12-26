@@ -12,7 +12,7 @@ import (
 )
 
 func (s *gmailSync) applyRules(ctx context.Context) error {
-	stored, err := s.library.rules()
+	stored, err := s.library.Rules()
 	if err != nil || len(stored) == 0 {
 		return err
 	}
@@ -38,7 +38,7 @@ func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 	entries := s.library.List()
 	for index := range entries {
 		entry := entries[index]
-		pending := mailbox.UnseenRules(stored, entry, rulesFolders())
+		pending := mailbox.UnseenRules(stored, entry)
 		if len(pending) == 0 {
 			continue
 		}
@@ -55,7 +55,7 @@ func (s *gmailSync) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 			failures = append(failures, err)
 			continue
 		}
-		verdicts = append(verdicts, mailbox.EvaluateRules(message, checks, labels, rulesFolders()))
+		verdicts = append(verdicts, mailbox.EvaluateRules(message, checks, labels))
 	}
 	return verdicts, errors.Join(failures...)
 }
@@ -70,10 +70,6 @@ func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mai
 		checks = append(checks, mailbox.RuleCheck{Rule: rule, Query: request.query})
 	}
 	return checks, nil
-}
-
-func rulesFolders() mailbox.Folders {
-	return mailbox.Folders{Inbox: gmailInbox, Trash: gmailTrash, Spam: gmailSpam}
 }
 
 func (s *gmailSync) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {

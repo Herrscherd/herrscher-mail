@@ -68,7 +68,7 @@ func sentMail(id, to, thread string, when time.Time) rawMessage {
 }
 
 func replyMail(id, thread, from string, when time.Time) rawMessage {
-	raw := gmailMessage(id, from, "Re: relance", "Merci", []string{gmailInbox}, when)
+	raw := gmailMessage(id, from, "Re: relance", "Merci", []string{mailbox.InboxLabel}, when)
 	raw.ThreadID = thread
 	return raw
 }
@@ -278,13 +278,13 @@ func TestAReraisedNoticeIsNotClearedByAckOfItsWithdrawal(t *testing.T) {
 	if len(notices) != 1 {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	if withdrawn := pendingNotices(t, connector, config); len(withdrawn) != 1 || !withdrawn[0].Withdraw {
 		t.Fatalf("notices after off = %+v, want the withdrawal", withdrawn)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "3d"})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "3d"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
@@ -391,7 +391,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 			t.Error(err)
 		}
 	})
-	if _, err := excludingInstance.Run(context.Background(), operationFollowup, editCall(t, excluding, folderAll, map[string]string{paramID: "m2", paramDelay: "3d"})); err != nil {
+	if _, err := excludingInstance.Run(context.Background(), operationFollowup, editCall(t, excluding, mailbox.FolderAll, map[string]string{paramID: "m2", paramDelay: "3d"})); err != nil {
 		t.Fatal(err)
 	}
 	after := pendingNotices(t, connector, excluding)
@@ -454,7 +454,7 @@ func TestAnUnansweredSendIsNotEvicted(t *testing.T) {
 	now := base
 	fake := newFakeGmail()
 	fake.add(sentMail("s1", friendAddress, "thread-1", base))
-	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{gmailInbox}, base.Add(time.Hour)))
+	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{mailbox.InboxLabel}, base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 1)
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
@@ -491,7 +491,7 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	if hasMessage(lib.List(), "r1") {
 		t.Fatal("the reply was not evicted, the scenario does not hold")
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,10 +504,10 @@ func TestAnUnreadableFollowupsFileEvictsNothing(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	fake.add(gmailMessage("a", "other@mail.example", "Un", "Bonjour", []string{gmailInbox}, base))
-	fake.add(gmailMessage("b", "other@mail.example", "Deux", "Bonjour", []string{gmailInbox}, base.Add(time.Hour)))
+	fake.add(gmailMessage("a", "other@mail.example", "Un", "Bonjour", []string{mailbox.InboxLabel}, base))
+	fake.add(gmailMessage("b", "other@mail.example", "Deux", "Bonjour", []string{mailbox.InboxLabel}, base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 1)
-	if err := os.WriteFile(filepath.Join(a.root, followupsFile), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(a.root, "followups.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.sync(t.Context()); !errors.Is(err, ErrFollowupsUnreadable) {
@@ -543,10 +543,10 @@ func TestTheFollowupOperationSetsAnOwnDelayAndOffWithdrawsTheNotice(t *testing.T
 	if notices := pendingNotices(t, connector, config); len(notices) != 1 {
 		t.Fatalf("notices = %+v, want one", notices)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "0d"})); !errors.Is(err, ErrBadFollowupDelay) {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "0d"})); !errors.Is(err, ErrBadFollowupDelay) {
 		t.Fatalf("a zero delay error = %v, want ErrBadFollowupDelay", err)
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	withdrawn := pendingNotices(t, connector, config)
@@ -565,7 +565,7 @@ func TestTheFollowupOperationRefusesAMessageTheBoxDidNotSend(t *testing.T) {
 	connector, config, instance := followMailbox(t, fake, followClock(&now))
 	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour)))
 	syncOK(t, connector, config, fake)
-	_, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "r1", paramDelay: "1d"}))
+	_, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "r1", paramDelay: "1d"}))
 	if !errors.Is(err, ErrNotSentByBox) {
 		t.Fatalf("error = %v, want ErrNotSentByBox", err)
 	}
@@ -575,7 +575,7 @@ func TestAnUnreadableFollowupsFileIsReportedAndKept(t *testing.T) {
 	now := syncWhen()
 	fake := newFakeGmail()
 	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	path := filepath.Join(instanceRoot(config), followupsFile)
+	path := filepath.Join(instanceRoot(config), "followups.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +650,7 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 
 func setFollowDelay(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, delay string) {
 	t.Helper()
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -679,11 +679,11 @@ func assertRuleSurvivesEviction(t *testing.T, rule string, delay time.Duration, 
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 10)
 	syncAt(t, a, &now, base)
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: rule})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: rule})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(2*time.Hour)))
-	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{gmailInbox}, base.Add(3*time.Hour)))
+	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{mailbox.InboxLabel}, base.Add(3*time.Hour)))
 	a.capacity = 2
 	syncAt(t, a, &now, base.Add(3*time.Hour))
 	assertOnlyLaterSendStored(t, a)
@@ -718,11 +718,11 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(time.Hour)))
-	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{gmailInbox}, base.Add(2*time.Hour)))
+	fake.add(gmailMessage("z", "other@mail.example", "Autre", "Bonjour", []string{mailbox.InboxLabel}, base.Add(2*time.Hour)))
 	now = base.Add(2 * time.Hour)
 	a.capacity = 1
 	if err := a.sync(t.Context()); err != nil {
@@ -755,7 +755,7 @@ func followStateOf(t *testing.T, a *account) mailbox.FollowState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +864,7 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	files := disk.OSFiles()
 	rename := files.Rename
 	files.Rename = func(oldpath, newpath string) error {
-		if filepath.Base(newpath) == followupsFile && refusals > 0 {
+		if filepath.Base(newpath) == "followups.json" && refusals > 0 {
 			refusals--
 			return errors.New("disk full")
 		}
@@ -872,11 +872,11 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	}
 	connector, config, instance := followMailboxWithFiles(t, fake, files, followClock(&now))
 	syncOK(t, connector, config, fake)
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: "5d"})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "5d"})); err != nil {
 		t.Fatal(err)
 	}
 	refusals = 1
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err == nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err == nil {
 		t.Fatal("a follow-up whose only write was refused once returned no error")
 	}
 	now = base.Add(time.Hour + 4*mailbox.Day)
@@ -889,7 +889,7 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	if _, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); !raised {
 		t.Fatal("no notice at 6d after a refused off, want one: the 5d rule of the thread was lost")
 	}
-	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, folderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
+	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatalf("retried follow-up returned %v, want success", err)
 	}
 	syncOK(t, connector, config, fake)

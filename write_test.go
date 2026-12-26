@@ -90,7 +90,7 @@ func listedIDs(t *testing.T, instance *contracts.ConnectorInstance, config contr
 
 func TestMarkingReadRemovesUnreadRemotelyAndLocally(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	if _, err := instance.Run(context.Background(), operationMark, call); err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +108,14 @@ func TestMarkingReadRemovesUnreadRemotelyAndLocally(t *testing.T) {
 
 func TestMovingToTheArchiveLeavesTheInbox(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: folderArchive})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: mailbox.FolderArchive})
 	if _, err := instance.Run(context.Background(), operationMove, call); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+	if slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) {
 		t.Errorf("remote labels of 0a1 still hold INBOX: %v", fake.labelsOf("0a1"))
 	}
-	if got := listedIDs(t, instance, config, folderArchive); len(got) != 2 {
+	if got := listedIDs(t, instance, config, mailbox.FolderArchive); len(got) != 2 {
 		t.Errorf("archive lists %v, want 0a1 and the label message 0d4", got)
 	}
 }
@@ -123,21 +123,21 @@ func TestMovingToTheArchiveLeavesTheInbox(t *testing.T) {
 func TestSnoozeRemovesFromInboxAndListsAsSnoozed(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+	if slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) {
 		t.Errorf("remote labels of 0a1 still hold INBOX after snooze")
 	}
-	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 1 || got[0] != "0a1" {
+	if got := listedIDs(t, instance, config, mailbox.FolderSnoozed); len(got) != 1 || got[0] != "0a1" {
 		t.Errorf("snoozed lists %v, want 0a1", got)
 	}
 }
 
 func TestAWriteToAFolderTheMessageIsNotInIsRefusedBeforeAnyRemoteWrite(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderArchive, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderArchive, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	_, err := instance.Run(context.Background(), operationMark, call)
 	if !errors.Is(err, ErrNotInFolder) {
 		t.Fatalf("mark from archive = %v, want ErrNotInFolder", err)
@@ -149,7 +149,7 @@ func TestAWriteToAFolderTheMessageIsNotInIsRefusedBeforeAnyRemoteWrite(t *testin
 
 func TestAnUnknownOrExcludedIDRefusesTheWholeCallBeforeAnyRemoteWrite(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1,zz9", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1,zz9", paramTo: choiceRead})
 	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("mark with an unknown id = %v, want ErrNoMessage", err)
 	}
@@ -167,7 +167,7 @@ func TestOneCallChangesAtMostOneHundredMessages(t *testing.T) {
 	for index := range maxBatchIDs + 1 {
 		ids = append(ids, fmt.Sprintf("%x", 0x1000+index))
 	}
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: strings.Join(ids, ","), paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: strings.Join(ids, ","), paramTo: choiceRead})
 	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, ErrTooManyIDs) {
 		t.Fatalf("mark of 101 ids = %v, want ErrTooManyIDs", err)
 	}
@@ -179,7 +179,7 @@ func TestOneCallChangesAtMostOneHundredMessages(t *testing.T) {
 func TestARemoteRefusalChangesNothingLocally(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	fake.modifyRefused = true
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	if _, err := instance.Run(context.Background(), operationMark, call); err == nil {
 		t.Fatal("mark refused by Gmail returned no error")
 	}
@@ -195,7 +195,7 @@ func TestARemoteRefusalChangesNothingLocally(t *testing.T) {
 func TestAnAmbiguousAnswerToAnIdempotentWriteIsRetried(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	fake.modifyFailing = 1
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	if _, err := instance.Run(context.Background(), operationMark, call); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
 	now := syncWhen()
 	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
 	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -232,10 +232,10 @@ func TestASnoozeReleasesWhenDueAndTheSyncPutsTheMessageBack(t *testing.T) {
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) || !slices.Contains(fake.labelsOf("0a1"), mailbox.UnreadLabel) {
+	if !slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) || !slices.Contains(fake.labelsOf("0a1"), mailbox.UnreadLabel) {
 		t.Errorf("remote labels of 0a1 = %v, want INBOX and UNREAD back", fake.labelsOf("0a1"))
 	}
-	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 0 {
+	if got := listedIDs(t, instance, config, mailbox.FolderSnoozed); len(got) != 0 {
 		t.Errorf("snoozed still lists %v after release", got)
 	}
 }
@@ -244,24 +244,24 @@ func TestTheReleaseWaitsForTheAccountClock(t *testing.T) {
 	now := time.Date(2099, 1, 3, 9, 0, 0, 0, time.UTC)
 	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
 	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+	if slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) {
 		t.Errorf("remote labels of 0a1 = %v before the snooze is due, want no INBOX", fake.labelsOf("0a1"))
 	}
-	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 1 {
+	if got := listedIDs(t, instance, config, mailbox.FolderSnoozed); len(got) != 1 {
 		t.Errorf("snoozed lists %v before the snooze is due, want 0a1 still waiting", got)
 	}
 	now = now.Add(2 * time.Hour)
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(fake.labelsOf("0a1"), gmailInbox) {
+	if !slices.Contains(fake.labelsOf("0a1"), mailbox.InboxLabel) {
 		t.Errorf("remote labels of 0a1 = %v once due, want INBOX back", fake.labelsOf("0a1"))
 	}
 }
@@ -270,7 +270,7 @@ func TestAFailedReleaseKeepsTheDateForTheNextPass(t *testing.T) {
 	now := syncWhen()
 	fake, instance, connector, config := writeMailboxAt(t, followClock(&now))
 	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestAFailedReleaseKeepsTheDateForTheNextPass(t *testing.T) {
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
 		t.Fatal("a refused release returned no error")
 	}
-	if got := listedIDs(t, instance, config, folderSnoozed); len(got) != 1 {
+	if got := listedIDs(t, instance, config, mailbox.FolderSnoozed); len(got) != 1 {
 		t.Errorf("snoozed lists %v after a failed release, want 0a1 still waiting", got)
 	}
 }
@@ -353,8 +353,8 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 	}
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	calls := map[string]contracts.OperationCall{
-		operationMark:   editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramTo: choiceStarred}),
-		operationSnooze: editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramUntil: until}),
+		operationMark:   editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "b1", paramTo: choiceStarred}),
+		operationSnooze: editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "b1", paramUntil: until}),
 	}
 	for name, call := range calls {
 		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, ErrNoMessage) {
@@ -398,14 +398,14 @@ func TestAnAmbiguousSnoozeGmailAppliedIsConfirmedAgainstTheAccountClock(t *testi
 	}
 	until := now.Add(time.Hour).UTC().Format(time.RFC3339)
 	fake.modifyFailing = maxAttempts
-	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: until})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
 	}
 	if _, found := dateOf(t, config, "0a1"); !found {
 		t.Fatal("the date of the ambiguous snooze was not kept, the test proves nothing")
 	}
-	if got := storedMessage(t, config, "0a1").LabelIDs; !slices.Contains(got, gmailInbox) {
+	if got := storedMessage(t, config, "0a1").LabelIDs; !slices.Contains(got, mailbox.InboxLabel) {
 		t.Fatalf("stored labels of 0a1 = %v before the confirmation, want INBOX: the test proves nothing", got)
 	}
 	fake.mu.Lock()
@@ -416,7 +416,7 @@ func TestAnAmbiguousSnoozeGmailAppliedIsConfirmedAgainstTheAccountClock(t *testi
 	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	if got := storedMessage(t, config, "0a1").LabelIDs; slices.Contains(got, gmailInbox) {
+	if got := storedMessage(t, config, "0a1").LabelIDs; slices.Contains(got, mailbox.InboxLabel) {
 		t.Errorf("stored labels of 0a1 = %v after Gmail applied the snooze, want no INBOX", got)
 	}
 }

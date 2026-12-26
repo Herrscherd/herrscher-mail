@@ -54,18 +54,18 @@ func (s *agedSend) during(step func(run func() (bool, error)) (bool, error)) {
 
 func setAccountDelay(t *testing.T, a *account, delay string) {
 	t.Helper()
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func noticeStateOf(t *testing.T, a *account) noticeState {
+func noticeStateOf(t *testing.T, a *account) mailbox.NoticeState {
 	t.Helper()
 	lib, err := a.openLibrary()
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := lib.noticeState()
+	state, err := lib.Notices()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +109,17 @@ func acknowledgeAll(t *testing.T, a *account) []contracts.OperatorNotice {
 		t.Fatal(err)
 	}
 	return notices
+}
+
+func TestABoxThatWasNeverSyncedHasNoNotice(t *testing.T) {
+	config := contracts.ConnectorConfig{Instance: mustName(t), Dir: t.TempDir()}
+	notices, err := notifyOperator(newGuardTable(0))(t.Context(), config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notices) != 0 {
+		t.Fatalf("notices = %+v for a box without a directory, want none", notices)
+	}
 }
 
 func assertStaleWithoutNotice(t *testing.T, a *account) {
@@ -183,7 +194,7 @@ func TestARestartAfterAnInterruptedPassHasNoLastSync(t *testing.T) {
 
 func TestAPassDoesNotStartWhenTheLastSyncCannotBeForgotten(t *testing.T) {
 	aged := newAgedSend(t)
-	refuseWritesOf(aged.account, followupsFile)
+	refuseWritesOf(aged.account, "followups.json")
 	aged.during(func(func() (bool, error)) (bool, error) {
 		t.Error("the pass started while the last sync was still recorded")
 		return true, nil
@@ -267,7 +278,7 @@ func TestARefusedWriteOfTheFollowupsRaisesNothing(t *testing.T) {
 	healthy := aged.account.provider
 	var accept func()
 	aged.during(func(run func() (bool, error)) (bool, error) {
-		accept = refuseWritesOf(aged.account, followupsFile)
+		accept = refuseWritesOf(aged.account, "followups.json")
 		return run()
 	})
 	aged.now = aged.sent.Add(4 * mailbox.Day)
@@ -288,7 +299,7 @@ func TestARefusedWriteOfTheFollowupsRaisesNothing(t *testing.T) {
 
 func TestARefusedWriteOfTheNoticesIsMadeUpByTheNextPass(t *testing.T) {
 	aged := newAgedSend(t)
-	accept := refuseWritesOf(aged.account, noticesFile)
+	accept := refuseWritesOf(aged.account, "notices.json")
 	aged.now = aged.sent.Add(4 * mailbox.Day)
 	if err := aged.account.sync(t.Context()); !errors.Is(err, errRefusedWrite) {
 		t.Fatalf("sync = %v, want the refused write", err)
@@ -314,7 +325,7 @@ func TestAnAcknowledgedNoticeStaysClearedAndIsWithdrawnAfterARefusedWrite(t *tes
 		t.Fatalf("notices = %+v after the acknowledgement, want none", pending)
 	}
 	aged.fake.add(replyMail("r1", "thread-1", friendAddress, aged.now))
-	accept := refuseWritesOf(aged.account, noticesFile)
+	accept := refuseWritesOf(aged.account, "notices.json")
 	aged.now = aged.now.Add(time.Hour)
 	if err := aged.account.sync(t.Context()); !errors.Is(err, errRefusedWrite) {
 		t.Fatalf("sync = %v, want the refused write", err)
@@ -329,7 +340,7 @@ func TestAnAcknowledgedNoticeStaysClearedAndIsWithdrawnAfterARefusedWrite(t *tes
 
 func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 	aged := newAgedSend(t)
-	path := filepath.Join(aged.account.root, noticesFile)
+	path := filepath.Join(aged.account.root, "notices.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -350,14 +361,14 @@ func TestEveryWriteOfTheNoticesDuringAPassHoldsTheirLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.WriteJSON(noticesFile, noticeState{Seen: []string{unreadablePrefix + "gone"}}); err != nil {
+	if err := lib.WriteJSON("notices.json", mailbox.NoticeState{Seen: []string{mailbox.UnreadableNoticeID("gone")}}); err != nil {
 		t.Fatal(err)
 	}
 	guard := aged.account.guards.of(aged.account.root)
 	rename := aged.account.files.Rename
 	writes := 0
 	aged.account.files.Rename = func(from, to string) error {
-		if filepath.Base(to) == noticesFile {
+		if filepath.Base(to) == "notices.json" {
 			writes++
 			if guard.noticeMu.TryLock() {
 				guard.noticeMu.Unlock()

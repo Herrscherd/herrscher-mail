@@ -33,13 +33,13 @@ const (
 )
 
 type outboxRecord struct {
-	ID        string        `json:"id"`
-	State     string        `json:"state"`
-	Departs   time.Time     `json:"departs"`
-	MessageID string        `json:"message_id"`
-	Draft     mailbox.Draft `json:"draft"`
-	Updated   time.Time     `json:"updated"`
-	Notice    *noticeEntry  `json:"notice,omitempty"`
+	ID        string          `json:"id"`
+	State     string          `json:"state"`
+	Departs   time.Time       `json:"departs"`
+	MessageID string          `json:"message_id"`
+	Draft     mailbox.Draft   `json:"draft"`
+	Updated   time.Time       `json:"updated"`
+	Notice    *mailbox.Notice `json:"notice,omitempty"`
 }
 
 type outboxEntry struct {

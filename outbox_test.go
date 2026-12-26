@@ -477,7 +477,7 @@ func TestEachAttemptRaisesItsOwnNotice(t *testing.T) {
 	store := draftStore(instanceRoot(config))
 	first := refusedNotice(outboxRecord{ID: "probe", MessageID: "<first@example.invalid>"})
 	second := refusedNotice(outboxRecord{ID: "probe", MessageID: "<second@example.invalid>"})
-	for _, notice := range []noticeEntry{first, second} {
+	for _, notice := range []mailbox.Notice{first, second} {
 		if err := store.raiseNotice(notice); err != nil {
 			t.Fatal(err)
 		}
