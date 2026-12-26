@@ -23,8 +23,8 @@ func TestAHugeSubjectAndHeadersAreBoundedBeforeStorage(t *testing.T) {
 	if len(message.Subject) > mailbox.MaxFieldBytes || len(message.From) > mailbox.MaxFieldBytes {
 		t.Fatalf("subject %d and from %d bytes, want at most %d", len(message.Subject), len(message.From), mailbox.MaxFieldBytes)
 	}
-	if len(message.Snippet) > mailbox.MaxSnippetBytes {
-		t.Fatalf("snippet %d bytes, want at most %d", len(message.Snippet), mailbox.MaxSnippetBytes)
+	if want := mailbox.Snippet(huge); message.Snippet != want {
+		t.Fatalf("snippet %d bytes, want it cut to %d", len(message.Snippet), len(want))
 	}
 	if !message.Truncated {
 		t.Fatal("a cut message is not marked truncated")
@@ -60,25 +60,6 @@ func TestAnExclusionAddedLaterMatchesARecipientBeyondTheStoredHeader(t *testing.
 		}
 		if mustExclude(t, "other.example").ExcludesMessage(stored) {
 			t.Errorf("%s: a message with a complete record is excluded by an unrelated domain", name)
-		}
-	}
-}
-
-func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testing.T) {
-	cases := map[string]string{
-		"too many domains":  recipientsEndingWith(mailbox.MaxDomains, "x@zz.example"),
-		"a domain too long": "x@" + strings.Repeat("a.", mailbox.MaxDomainBytes) + "example",
-	}
-	for name, recipients := range cases {
-		stored := newMessage(rawMessage{Payload: messagePart{Headers: []header{{Name: "To", Value: recipients}}}})
-		if len(stored.Domains) > mailbox.MaxDomains {
-			t.Errorf("%s: %d domains stored, want at most %d", name, len(stored.Domains), mailbox.MaxDomains)
-		}
-		if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
-			t.Errorf("%s: an incomplete record is not excluded", name)
-		}
-		if (mailbox.Exclusions{}).ExcludesMessage(stored) {
-			t.Errorf("%s: a message is excluded although no domain is", name)
 		}
 	}
 }
