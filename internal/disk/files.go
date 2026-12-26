@@ -86,10 +86,14 @@ func (s *Store) withRoot(operate func(*os.Root) error) error {
 }
 
 func (s *Store) withRootIfPresent(operate func(*os.Root) error) error {
-	if _, err := os.Stat(s.root); errors.Is(err, os.ErrNotExist) {
+	root, err := os.OpenRoot(s.root)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return s.withRoot(operate)
+	if err != nil {
+		return err
+	}
+	return errors.Join(operate(root), root.Close())
 }
 
 func (s *Store) withDir(relative string, operate func(*os.Root) error) error {
@@ -186,8 +190,7 @@ func (s *Store) replaceFile(root *os.Root, name string, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	failure := writeAndSync(file, raw)
-	failure = errors.Join(failure, file.Close())
+	failure := errors.Join(writeAndSync(file, raw), file.Close())
 	if failure == nil {
 		failure = s.files.Rename(root, temporary, name)
 	}
