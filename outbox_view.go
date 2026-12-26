@@ -6,12 +6,14 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const keyOutboxTruncated = "mail.outbox.truncated"
 
 func outboxText(view contracts.TextView) (string, error) {
-	var listing outboxListing
+	var listing mailbox.OutgoingListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
 		return "", err
 	}
@@ -28,7 +30,7 @@ func outboxText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func outboxLine(view contracts.TextView, entry outboxEntry) string {
+func outboxLine(view contracts.TextView, entry mailbox.OutgoingEntry) string {
 	line := entry.ID + "  " + view.Text(outboxStateKey(entry.State), nil)
 	if !entry.Departs.IsZero() {
 		line += "  " + entry.Departs.UTC().Format(time.RFC3339)
@@ -42,6 +44,6 @@ func outboxLine(view contracts.TextView, entry outboxEntry) string {
 	return line
 }
 
-func outboxStateKey(state string) string {
-	return "mail.outbox.state." + state
+func outboxStateKey(state mailbox.OutgoingState) string {
+	return "mail.outbox.state." + string(state)
 }

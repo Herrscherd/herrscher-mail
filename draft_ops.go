@@ -106,7 +106,7 @@ func (a *account) draftToWrite(store *library, identifier string, existing bool)
 }
 
 func (a *account) editableDraft(store *library, identifier string) (mailbox.Draft, error) {
-	queued, err := store.hasRecord(identifier)
+	queued, err := store.HasOutgoing(identifier)
 	if err != nil || queued {
 		return mailbox.Draft{}, errors.Join(err, inOutbox(queued))
 	}
@@ -511,7 +511,7 @@ func (a *account) discardDraft(store *library, identifier string) error {
 		return unsent(err)
 	}
 	return a.guards.of(a.root).mutate([]string{identifier}, func() error {
-		if queued, err := store.hasRecord(identifier); err != nil || queued {
+		if queued, err := store.HasOutgoing(identifier); err != nil || queued {
 			return errors.Join(err, inOutbox(queued))
 		}
 		if _, err := store.loadDraft(identifier); err != nil && !errors.Is(err, ErrUnreadableDraft) {

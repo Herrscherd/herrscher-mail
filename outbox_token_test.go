@@ -7,6 +7,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type failingSecrets struct{}
@@ -22,7 +24,7 @@ func (failingSecrets) Replace(context.Context, string, contracts.ConnectorSecret
 func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
-	backdate(t, config, late.ID, time.Now().Add(-(lateAfter + time.Minute)))
+	backdate(t, config, late.ID, time.Now().Add(-(time.Hour + time.Minute)))
 	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
 		t.Fatal("the token failure was not reported")
 	}
@@ -40,7 +42,7 @@ func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T)
 	if err := connector.Sync(context.Background(), excluding, failingSecrets{}); err == nil {
 		t.Fatal("the token failure was not reported")
 	}
-	if got := recordOf(t, config, excluded.ID).State; got != outboxBlocked {
+	if got := recordOf(t, config, excluded.ID).State; got != mailbox.OutgoingBlocked {
 		t.Fatalf("excluded message state = %s, want blocked", got)
 	}
 
@@ -49,7 +51,7 @@ func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T)
 	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
 		t.Fatal("a due message departed without a token")
 	}
-	if got := recordOf(t, config, due.ID).State; got != outboxQueued {
+	if got := recordOf(t, config, due.ID).State; got != mailbox.OutgoingQueued {
 		t.Fatalf("due message state = %s, want queued", got)
 	}
 	if got := fake.sendAttempts(); got != 0 {
