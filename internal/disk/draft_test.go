@@ -18,6 +18,13 @@ func TestAnInvalidIdentifierOpensAndRemovesNothing(t *testing.T) {
 	if err := os.WriteFile(victim, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	victimFiles := filepath.Join(root, "victim.files")
+	if err := os.MkdirAll(victimFiles, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(victimFiles, "keep.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	store := New(root, OSFiles())
 	const identifier = "../victim"
 	if _, err := store.Draft(identifier); !errors.Is(err, mailbox.ErrAbsent) {
@@ -34,6 +41,9 @@ func TestAnInvalidIdentifierOpensAndRemovesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(victim); err != nil {
 		t.Errorf("the file outside the drafts was touched: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(victimFiles, "keep.txt")); err != nil {
+		t.Errorf("the attachments folder outside the drafts was removed: %v", err)
 	}
 }
 

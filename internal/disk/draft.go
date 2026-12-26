@@ -179,7 +179,9 @@ func (s *Store) SweepAttachments(identifier string, draft mailbox.Draft) {
 		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
 			continue
 		}
-		_ = removeIfPresent(filepath.Join(dir, entry.Name()))
+		if err := removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
+			continue
+		}
 	}
 }
 
