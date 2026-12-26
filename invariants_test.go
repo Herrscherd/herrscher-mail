@@ -14,6 +14,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 func instanceRoot(config contracts.ConnectorConfig) string {
@@ -263,8 +265,8 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, getErr := lib.get(ids[0])
-	var unreadable *unreadableStoredMessageError
-	if !errors.As(getErr, &unreadable) || unreadable.id != ids[0] {
+	var unreadable *mailbox.UnreadableError
+	if !errors.As(getErr, &unreadable) || unreadable.ID != ids[0] {
 		t.Fatalf("reading the damaged message = %v, want an unreadable message error naming %s", getErr, ids[0])
 	}
 	if got := storedIDs(t, config); slices.Contains(got, ids[0]) {

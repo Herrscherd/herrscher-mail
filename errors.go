@@ -43,7 +43,6 @@ func (e *messageError) MessageParams() map[string]any {
 
 const (
 	keySignInExpired     = "mail.error.sign_in_expired"
-	keyNoMessage         = "mail.error.no_message"
 	keyBadExclusion      = "mail.error.bad_exclusion"
 	keyTooLarge          = "mail.error.response_too_large"
 	keyRemoteStatus      = "mail.error.remote_status"
@@ -51,7 +50,6 @@ const (
 	keySearchParticipant = "mail.error.search_participant"
 	keyUnreachable       = "mail.error.unreachable"
 	keyUnreadableAnswer  = "mail.error.unreadable_answer"
-	keyUnreadableMessage = "mail.error.unreadable_message"
 	keyUnknownFolder     = "mail.error.unknown_folder"
 	keyNotInFolder       = "mail.error.not_in_folder"
 	keyNoIDs             = "mail.error.no_ids"
@@ -104,8 +102,6 @@ var (
 	ErrSignInExpired = &messageError{text: "the Gmail sign in of this mailbox expired: sign in again", key: keySignInExpired}
 	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
 	ErrResponseTooLarge = &messageError{text: "the answer of Gmail is larger than the connector reads", key: keyTooLarge}
-	// ErrNoMessage reports a message the mailbox does not hold, or holds behind an excluded domain.
-	ErrNoMessage = &messageError{text: "no such message in this mailbox", key: keyNoMessage}
 	// ErrBadExclusion reports an excluded domain that is not a dotted domain name.
 	ErrBadExclusion = &messageError{text: "an excluded domain is a dotted domain name, such as bank.example", key: keyBadExclusion}
 	// ErrNoStateDir reports a connector given no directory to keep its mail in.
@@ -200,22 +196,6 @@ var (
 	// ErrSenderUnverified reports a scheduled message whose sender is no longer verified at departure.
 	ErrSenderUnverified = &messageError{text: "the sender of the message is no longer verified", key: keySenderUnverified}
 )
-
-type unreadableStoredMessageError struct {
-	id string
-}
-
-func (e *unreadableStoredMessageError) Error() string {
-	return "the stored copy of message " + e.id + " is unreadable: the next sync fetches it again"
-}
-
-func (e *unreadableStoredMessageError) MessageKey() string {
-	return keyUnreadableMessage
-}
-
-func (e *unreadableStoredMessageError) MessageParams() map[string]any {
-	return map[string]any{"ID": e.id}
-}
 
 type fieldError struct {
 	field string

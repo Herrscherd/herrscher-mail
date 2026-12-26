@@ -137,7 +137,7 @@ func (l *library) rebuild(names []string) error {
 	for _, identifier := range names {
 		message, err := l.load(identifier)
 		switch {
-		case errors.Is(err, ErrNoMessage):
+		case errors.Is(err, mailbox.ErrAbsent):
 			continue
 		case errors.Is(err, errCorrupt):
 			l.broken[identifier] = true
@@ -204,7 +204,7 @@ func (l *library) brokenIDs() []string {
 func (l *library) get(identifier string) (mailbox.Message, error) {
 	message, err := l.load(identifier)
 	if errors.Is(err, errCorrupt) {
-		return mailbox.Message{}, &unreadableStoredMessageError{id: identifier}
+		return mailbox.Message{}, &mailbox.UnreadableError{ID: identifier}
 	}
 	return message, err
 }
@@ -212,21 +212,21 @@ func (l *library) get(identifier string) (mailbox.Message, error) {
 func (l *library) load(identifier string) (mailbox.Message, error) {
 	var message mailbox.Message
 	if !mailbox.ValidMessageID(identifier) {
-		return message, ErrNoMessage
+		return message, mailbox.ErrAbsent
 	}
 	found, err := l.readJSON(filepath.Join(messagesDir, identifier+".json"), &message)
 	if err != nil {
 		return message, err
 	}
 	if !found {
-		return message, ErrNoMessage
+		return message, mailbox.ErrAbsent
 	}
 	return message, nil
 }
 
 func (l *library) put(message mailbox.Message) error {
 	if !mailbox.ValidMessageID(message.ID) {
-		return ErrNoMessage
+		return mailbox.ErrAbsent
 	}
 	if err := os.MkdirAll(filepath.Join(l.root, messagesDir), storeDirMode); err != nil {
 		return err

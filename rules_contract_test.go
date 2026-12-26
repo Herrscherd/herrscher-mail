@@ -246,7 +246,7 @@ func TestRuleIsNotReplayedAfterEviction(t *testing.T) {
 	if err = lib.evict(1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = lib.get("old"); !errors.Is(err, ErrNoMessage) {
+	if _, err = lib.get("old"); !errors.Is(err, mailbox.ErrAbsent) {
 		t.Fatalf("old message after eviction = %v, want ErrNoMessage", err)
 	}
 	refetched, err := carryRules(mailbox.Message{ID: "old", Subject: "Colis", LabelIDs: []string{gmailInbox}, Date: oldDate}, lib)

@@ -137,7 +137,7 @@ func (s *gmailSync) markRules(verdicts []mailbox.Verdict) ([]mailbox.Verdict, er
 		for index := range verdicts {
 			verdict := verdicts[index]
 			message, err := s.library.get(verdict.Message.ID)
-			if errors.Is(err, ErrNoMessage) {
+			if errors.Is(err, mailbox.ErrAbsent) {
 				continue
 			}
 			if err != nil {
@@ -161,7 +161,7 @@ func (s *gmailSync) unmarkRules(verdicts []mailbox.Verdict) error {
 		for index := range verdicts {
 			verdict := verdicts[index]
 			message, err := s.library.get(verdict.Message.ID)
-			if errors.Is(err, ErrNoMessage) {
+			if errors.Is(err, mailbox.ErrAbsent) {
 				continue
 			}
 			if err != nil {
@@ -185,7 +185,7 @@ func (s *gmailSync) writeLabels(verdicts []mailbox.Verdict, edit mailbox.Change)
 	var touched []string
 	for index := range verdicts {
 		message, err := s.library.get(verdicts[index].Message.ID)
-		if errors.Is(err, ErrNoMessage) {
+		if errors.Is(err, mailbox.ErrAbsent) {
 			continue
 		}
 		if err != nil {
@@ -224,11 +224,11 @@ func (l *library) forgetRule(name string) error {
 
 func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) {
 	previous, err := lib.get(message.ID)
-	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable {
+	if _, unreadable := errors.AsType[*mailbox.UnreadableError](err); unreadable {
 		message.RulesClosed = true
 		return message, nil
 	}
-	if errors.Is(err, ErrNoMessage) {
+	if errors.Is(err, mailbox.ErrAbsent) {
 		message.RulesClosed = behindHorizon(message, lib)
 		return message, nil
 	}

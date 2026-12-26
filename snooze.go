@@ -112,7 +112,7 @@ func (l *library) releaseDecisionFor(identifier string, now time.Time) (releaseD
 	}
 	message, err := l.get(identifier)
 	switch {
-	case errors.Is(err, ErrNoMessage):
+	case errors.Is(err, mailbox.ErrAbsent):
 		return releaseNow, nil
 	case isUnreadableStored(err):
 		return releaseWait, nil

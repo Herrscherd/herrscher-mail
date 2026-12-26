@@ -108,7 +108,7 @@ func (s *gmailSync) decideRelease(identifier string) (releaseDecision, error) {
 
 func (s *gmailSync) putReleased(identifier string) error {
 	message, err := s.library.get(identifier)
-	if errors.Is(err, ErrNoMessage) {
+	if errors.Is(err, mailbox.ErrAbsent) {
 		return s.library.forgetSnoozes(identifier)
 	}
 	if err != nil {

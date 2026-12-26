@@ -490,7 +490,7 @@ func (s *imapSync) applyFlags(info imapFolderInfo, state *imapFolder, record ima
 		return true, nil
 	}
 	message, err := s.lib.get(identity)
-	if errors.Is(err, ErrNoMessage) {
+	if errors.Is(err, mailbox.ErrAbsent) {
 		return true, nil
 	}
 	if err != nil {

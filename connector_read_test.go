@@ -44,7 +44,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 	_, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramID: "0e5"},
 	})
-	if !errors.Is(err, ErrNoMessage) {
+	if !errors.Is(err, mailbox.ErrAbsent) {
 		t.Fatalf("read of an excluded stored message = %v, want ErrNoMessage", err)
 	}
 }

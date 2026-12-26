@@ -16,10 +16,10 @@ func TestTheLibraryRefusesIdentifiersThatAreNotMessageIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"../labels", "a/b", "", "a.b", "..", "x y"} {
-		if err := lib.put(mailbox.Message{ID: id}); !errors.Is(err, ErrNoMessage) {
+		if err := lib.put(mailbox.Message{ID: id}); !errors.Is(err, mailbox.ErrAbsent) {
 			t.Errorf("put(%q) = %v, want ErrNoMessage", id, err)
 		}
-		if _, err := lib.get(id); !errors.Is(err, ErrNoMessage) {
+		if _, err := lib.get(id); !errors.Is(err, mailbox.ErrAbsent) {
 			t.Errorf("get(%q) = %v, want ErrNoMessage", id, err)
 		}
 	}

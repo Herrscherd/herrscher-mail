@@ -69,7 +69,8 @@ func (e badParamError) MessageParams() map[string]any {
 
 func searchOperation() contracts.Operation[*account] {
 	params := append([]contracts.OperationParam{mailboxParam()}, conditionParams()...)
-	params = append(params,
+	params = append(
+		params,
 		contracts.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
 		contracts.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
 	)
@@ -286,7 +287,7 @@ func (a *account) examineAll(lib *library, readers []searchRequest, window []mai
 
 func (a *account) examine(lib *library, request *searchRequest, entry mailbox.Message) examined {
 	message, err := lib.load(entry.ID)
-	if errors.Is(err, errCorrupt) || errors.Is(err, ErrNoMessage) || (err != nil && a.exclusions.ExcludesMessage(entry)) {
+	if errors.Is(err, errCorrupt) || errors.Is(err, mailbox.ErrAbsent) || (err != nil && a.exclusions.ExcludesMessage(entry)) {
 		return examined{}
 	}
 	if err != nil {

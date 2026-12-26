@@ -105,7 +105,7 @@ func (a *account) message(identifier string) (mailbox.Message, error) {
 		return mailbox.Message{}, err
 	}
 	if a.exclusions.ExcludesMessage(message) {
-		return mailbox.Message{}, ErrNoMessage
+		return mailbox.Message{}, mailbox.ErrAbsent
 	}
 	return message, nil
 }

@@ -66,7 +66,7 @@ func TestIMAPFlagReadFailureIsReturnedAndTheFlagArrivesNextPass(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	var unreadable *unreadableStoredMessageError
+	var unreadable *mailbox.UnreadableError
 	if _, err := passIMAP(t, a); !errors.As(err, &unreadable) {
 		t.Fatalf("pass with an unreadable message = %v, want unreadableStoredMessageError", err)
 	}

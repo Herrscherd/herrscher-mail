@@ -34,7 +34,7 @@ func followupSet(_ context.Context, box *account, call contracts.OperationCall) 
 	raw, _ := call.Value(paramDelay)
 	folder := call.Path(paramFolder).String()
 	if !mailbox.ValidMessageID(identifier) {
-		return contracts.OperationOutput{}, ErrNoMessage
+		return contracts.OperationOutput{}, mailbox.ErrAbsent
 	}
 	rule, err := followupRuleOf(raw)
 	if err != nil {

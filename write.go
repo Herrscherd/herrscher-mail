@@ -136,7 +136,7 @@ func requestedIDs(call contracts.OperationCall) ([]string, error) {
 			continue
 		}
 		if !mailbox.ValidMessageID(identifier) {
-			return nil, ErrNoMessage
+			return nil, mailbox.ErrAbsent
 		}
 		if !slices.Contains(ids, identifier) {
 			ids = append(ids, identifier)
@@ -158,7 +158,7 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 			return err
 		}
 		if a.exclusions.ExcludesMessage(message) {
-			return ErrNoMessage
+			return mailbox.ErrAbsent
 		}
 		if !layout.in(message, folder) {
 			return ErrNotInFolder
@@ -284,7 +284,7 @@ func applyLabels(lib *library, ids []string, edit mailbox.Change) ([]string, err
 	var failures []error
 	for _, identifier := range ids {
 		message, err := lib.get(identifier)
-		if errors.Is(err, ErrNoMessage) {
+		if errors.Is(err, mailbox.ErrAbsent) {
 			continue
 		}
 		if err != nil {

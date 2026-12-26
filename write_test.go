@@ -149,7 +149,7 @@ func TestAWriteToAFolderTheMessageIsNotInIsRefusedBeforeAnyRemoteWrite(t *testin
 func TestAnUnknownOrExcludedIDRefusesTheWholeCallBeforeAnyRemoteWrite(t *testing.T) {
 	fake, instance, _, config := writeMailbox(t)
 	call := editCall(t, config, folderInbox, map[string]string{paramIDs: "0a1,zz9", paramTo: choiceRead})
-	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, ErrNoMessage) {
+	if _, err := instance.Run(context.Background(), operationMark, call); !errors.Is(err, mailbox.ErrAbsent) {
 		t.Fatalf("mark with an unknown id = %v, want ErrNoMessage", err)
 	}
 	if got := modifyCount(fake); got != 0 {
@@ -356,7 +356,7 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 		operationSnooze: editCall(t, config, folderInbox, map[string]string{paramIDs: "b1", paramUntil: until}),
 	}
 	for name, call := range calls {
-		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, ErrNoMessage) {
+		if _, err := instance.Run(context.Background(), name, call); !errors.Is(err, mailbox.ErrAbsent) {
 			t.Errorf("%s of a message excluded beyond the cut = %v, want ErrNoMessage", name, err)
 		}
 	}

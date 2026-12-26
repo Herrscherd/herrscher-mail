@@ -292,7 +292,7 @@ func (s *gmailSync) relabel(ctx context.Context, event historyEvent) error {
 func (s *gmailSync) update(ctx context.Context, identifier string, labelIDs []string, observed uint64) error {
 	_, err := s.library.get(identifier)
 	switch {
-	case errors.Is(err, ErrNoMessage):
+	case errors.Is(err, mailbox.ErrAbsent):
 		return nil
 	case isUnreadableStored(err):
 		return s.fetchNew(ctx, identifier)
@@ -543,7 +543,7 @@ func settled(err error, advance func()) error {
 }
 
 func isUnreadableStored(err error) bool {
-	_, found := errors.AsType[*unreadableStoredMessageError](err)
+	_, found := errors.AsType[*mailbox.UnreadableError](err)
 	return found
 }
 
