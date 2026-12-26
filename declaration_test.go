@@ -30,8 +30,9 @@ func renderDeclaration(t *testing.T, connector *contracts.Connector) string {
 	t.Helper()
 	var out strings.Builder
 	fmt.Fprintf(&out, "family %s\n", connector.Family())
-	for _, kind := range connector.Kinds() {
-		writeKind(&out, kind)
+	kinds := connector.Kinds()
+	for index := range kinds {
+		writeKind(&out, &kinds[index])
 	}
 	for _, spec := range connector.Operations() {
 		writeOperation(&out, spec)
@@ -40,7 +41,7 @@ func renderDeclaration(t *testing.T, connector *contracts.Connector) string {
 	return out.String()
 }
 
-func writeKind(out *strings.Builder, kind contracts.ConnectorKind) {
+func writeKind(out *strings.Builder, kind *contracts.ConnectorKind) {
 	fmt.Fprintf(out, "kind %s help=%s sign_in=%s linked=%t host_setting=%s default_host=%s interactive=%t pages_install=%s pages_revoke=%s\n",
 		kind.Name, kind.Help, kind.SignIn, kind.Linked, kind.HostSetting, kind.DefaultHost, kind.Interactive != nil, kind.Pages.Install, kind.Pages.Revoke)
 	writeEndpoint(out, "oauth", kind.OAuth)
@@ -86,11 +87,11 @@ func writeHooks(t *testing.T, out *strings.Builder, connector *contracts.Connect
 
 	forgetDir := t.TempDir()
 	forgetPath := filepath.Join(forgetDir, name.String())
-	if err := os.Mkdir(forgetPath, 0o700); err != nil {
+	if err = os.Mkdir(forgetPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	config.Dir = forgetDir
-	if err := connector.Forget(ctx, config); err != nil {
+	if err = connector.Forget(ctx, config); err != nil {
 		t.Fatal(err)
 	}
 	_, statErr := os.Stat(forgetPath)
@@ -107,22 +108,22 @@ func writeHooks(t *testing.T, out *strings.Builder, connector *contracts.Connect
 
 	ackDir := t.TempDir()
 	ackRoot := filepath.Join(ackDir, name.String())
-	if err := os.Mkdir(ackRoot, 0o700); err != nil {
+	if err = os.Mkdir(ackRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	store := draftStore(ackRoot)
-	if err := store.raiseNotice(noticeEntry{ID: "probe", Key: "probe"}); err != nil {
+	if err = store.raiseNotice(noticeEntry{ID: "probe", Key: "probe"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := store.noticeState()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.recordDelivered(state.Pending); err != nil {
+	if err = store.recordDelivered(state.Pending); err != nil {
 		t.Fatal(err)
 	}
 	config.Dir = ackDir
-	if err := connector.Acknowledge(ctx, config, nil, []string{"probe"}); err != nil {
+	if err = connector.Acknowledge(ctx, config, nil, []string{"probe"}); err != nil {
 		t.Fatal(err)
 	}
 	state, err = store.noticeState()
