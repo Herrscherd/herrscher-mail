@@ -451,20 +451,20 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	guards := newGuardTable(time.Hour)
-	acc, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles(), time.Now)
+	box, err := newAccount(config, server.URL+"/users/me", server.Client(), time.Millisecond, tokenSecrets{token: fake.token}, guards, osFiles(), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard := guards.of(acc.root)
+	guard := guards.of(box.root)
 	if !guard.remoteDue(time.Now()) {
 		t.Fatal("the first remote pass must be due")
 	}
-	if syncErr := acc.sync(t.Context()); syncErr == nil {
+	if syncErr := box.sync(t.Context()); syncErr == nil {
 		t.Fatal("first pass = nil, want the unreadable notices reported")
 	}
 	due := queuedDraft(t, instance, config)
 	backdate(t, config, due.ID, time.Now().Add(-time.Second))
-	if syncErr := acc.sync(t.Context()); syncErr != nil {
+	if syncErr := box.sync(t.Context()); syncErr != nil {
 		t.Fatalf("second pass = %v, want the repeated failure held back", syncErr)
 	}
 	if state := recordOf(t, config, due.ID).State; state != outboxSent {
@@ -473,7 +473,7 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 	for message, reported := range guard.departFailures {
 		guard.departFailures[message] = reported.Add(-time.Hour)
 	}
-	if syncErr := acc.sync(t.Context()); syncErr == nil {
+	if syncErr := box.sync(t.Context()); syncErr == nil {
 		t.Fatal("pass after the window = nil, want the failure reported again")
 	}
 	if got := fake.sendAttempts(); got != 1 {
@@ -538,11 +538,11 @@ func TestAnOperationStoppedByAPendingReturnNeverClaimsNothingChanged(t *testing.
 func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) {
 	instance, _, config, _ := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
-	acc := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
-	store := acc.draftStore()
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
+	store := box.draftStore()
 	failingDirectorySync(store)
 	var pending returnPendingError
-	if err := acc.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := box.cancelWith(store, draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != outboxReturning {

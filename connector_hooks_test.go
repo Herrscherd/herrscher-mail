@@ -23,7 +23,7 @@ func TestHoldsReportsOnlyAMailboxThatExists(t *testing.T) {
 	ctx := context.Background()
 	held, err := testConnector("", nil).Holds(ctx, dir, name)
 	if err != nil || held {
-		t.Fatalf("Holds before the acc exists = %v, %v, want false and no error", held, err)
+		t.Fatalf("Holds before the mailbox exists = %v, %v, want false and no error", held, err)
 	}
 	err = os.Mkdir(filepath.Join(dir, name.String()), 0o700)
 	if err != nil {
@@ -31,6 +31,6 @@ func TestHoldsReportsOnlyAMailboxThatExists(t *testing.T) {
 	}
 	held, err = testConnector("", nil).Holds(ctx, dir, name)
 	if err != nil || !held {
-		t.Fatalf("Holds once the acc exists = %v, %v, want true and no error", held, err)
+		t.Fatalf("Holds once the mailbox exists = %v, %v, want true and no error", held, err)
 	}
 }

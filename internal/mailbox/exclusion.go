@@ -22,22 +22,24 @@ func (e BadDomainError) Error() string {
 }
 
 // Exclusions is the set of domains the operator excludes from the mailbox.
-type Exclusions []string
+type Exclusions struct {
+	domains []string
+}
 
 // ParseExclusions reads the comma separated domains of the exclusion setting.
 func ParseExclusions(raw string) (Exclusions, error) {
-	var domains Exclusions
+	var excluded Exclusions
 	for _, field := range strings.Split(raw, ",") {
 		domain := asciiDomain(strings.ToLower(strings.TrimSpace(field)))
 		if domain == "" {
 			continue
 		}
 		if !validDomain(domain) {
-			return nil, BadDomainError{Domain: domain}
+			return Exclusions{}, BadDomainError{Domain: domain}
 		}
-		domains = append(domains, domain)
+		excluded.domains = append(excluded.domains, domain)
 	}
-	return domains, nil
+	return excluded, nil
 }
 
 func validDomain(domain string) bool {
@@ -47,6 +49,11 @@ func validDomain(domain string) bool {
 		}
 	}
 	return strings.Contains(domain, ".")
+}
+
+// Empty reports whether no domain is excluded.
+func (e Exclusions) Empty() bool {
+	return len(e.domains) == 0
 }
 
 // Excludes reports whether an address in one of the headers belongs to an excluded domain.
@@ -63,7 +70,7 @@ func (e Exclusions) Excludes(headers ...string) bool {
 
 // ExcludesMessage reports whether a stored message is excluded, including when its domain list was cut.
 func (e Exclusions) ExcludesMessage(message Message) bool {
-	if len(e) == 0 {
+	if e.Empty() {
 		return false
 	}
 	return message.DomainsCut || slices.ContainsFunc(message.Domains, e.matches)
@@ -81,7 +88,7 @@ func (e Exclusions) Keep(messages []Message) []Message {
 }
 
 func (e Exclusions) matches(domain string) bool {
-	for _, excluded := range e {
+	for _, excluded := range e.domains {
 		if domain == excluded || strings.HasSuffix(domain, "."+excluded) {
 			return true
 		}

@@ -477,7 +477,7 @@ func TestIMAPPurgeKeepsAnIdentityStillKnown(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := newGuardTable(0).of(root)
-	s := newIMAPSync(lib, nil, "", nil, guard, maxStoredMessages)
+	s := newIMAPSync(lib, mailbox.Exclusions{}, "", nil, guard, maxStoredMessages)
 	s.observed = guard.now()
 	state := &imapFolder{Known: map[uint32]string{7: identity}, Retired: []string{identity}}
 	if err := s.purgeRetired(state); err != nil {

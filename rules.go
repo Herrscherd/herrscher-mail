@@ -106,8 +106,8 @@ func (l *library) saveRules(stored []storedRule) error {
 	return l.writeJSON(rulesFile, stored)
 }
 
-func ruleSet(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := acc.refuseWrites(); err != nil {
+func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := box.refuseWrites(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
@@ -122,7 +122,7 @@ func ruleSet(_ context.Context, acc *account, call contracts.OperationCall) (con
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := acc.openLibrary()
+	lib, err := box.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -136,7 +136,7 @@ func ruleSet(_ context.Context, acc *account, call contracts.OperationCall) (con
 		}
 	}
 	rule := storedRule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
-	err = acc.guards.of(acc.root).hold(func() error {
+	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
 			return readErr
@@ -166,19 +166,19 @@ func upsertRule(stored []storedRule, rule storedRule) ([]storedRule, error) {
 	return append(stored, rule), nil
 }
 
-func ruleRemove(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	if err := acc.refuseWrites(); err != nil {
+func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	if err := box.refuseWrites(); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	lib, err := acc.openLibrary()
+	lib, err := box.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	err = acc.guards.of(acc.root).hold(func() error {
+	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.rules()
 		if readErr != nil {
 			return readErr
@@ -195,8 +195,8 @@ func ruleRemove(_ context.Context, acc *account, call contracts.OperationCall) (
 	return contracts.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
 }
 
-func ruleTest(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	rule, err := namedRule(acc, call)
+func ruleTest(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	rule, err := namedRule(box, call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -204,23 +204,23 @@ func ruleTest(ctx context.Context, acc *account, call contracts.OperationCall) (
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	found, err := acc.lookup(ctx, request)
+	found, err := box.lookup(ctx, request)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return found.output(request), nil
 }
 
-func namedRule(acc *account, call contracts.OperationCall) (storedRule, error) {
+func namedRule(box *account, call contracts.OperationCall) (storedRule, error) {
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return storedRule{}, err
 	}
-	return ruleNamed(acc, name)
+	return ruleNamed(box, name)
 }
 
-func ruleNamed(acc *account, name string) (storedRule, error) {
-	lib, err := acc.openLibrary()
+func ruleNamed(box *account, name string) (storedRule, error) {
+	lib, err := box.openLibrary()
 	if err != nil {
 		return storedRule{}, err
 	}
@@ -235,8 +235,8 @@ func ruleNamed(acc *account, name string) (storedRule, error) {
 	return stored[index], nil
 }
 
-func rulesList(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	lib, err := acc.openLibrary()
+func rulesList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	lib, err := box.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

@@ -183,7 +183,7 @@ func TestAnUnsetSenderIsTheMailboxAddress(t *testing.T) {
 	instance, _, config, _ := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramRecipients: "alice@partner.test"})
 	if created.From != fakeAddress {
-		t.Errorf("from = %q, want the acc address %s", created.From, fakeAddress)
+		t.Errorf("from = %q, want the mailbox address %s", created.From, fakeAddress)
 	}
 }
 
@@ -382,10 +382,10 @@ func TestAnExcludedRecipientHidesADraftWhicheverFieldHoldsIt(t *testing.T) {
 	}
 	for field, draft := range drafts {
 		t.Run(field, func(t *testing.T) {
-			if !draft.excludedBy(mailbox.Exclusions{"partner.test"}) {
+			if !draft.excludedBy(mustExclude(t, "partner.test")) {
 				t.Errorf("a draft with an excluded domain in %s only is not excluded", field)
 			}
-			if draft.excludedBy(mailbox.Exclusions{"other.test"}) {
+			if draft.excludedBy(mustExclude(t, "other.test")) {
 				t.Error("a draft is excluded by an unrelated domain")
 			}
 		})
@@ -401,8 +401,8 @@ func TestDraftsOfTheSameDateAreListedByIdentifier(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	acc := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
-	listed, _, err := acc.visibleDrafts()
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: osFiles()}
+	listed, _, err := box.visibleDrafts()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestAReplyFillsTheRecipientsSubjectAndThread(t *testing.T) {
 		t.Errorf("to = %q", reply.To)
 	}
 	if reply.Cc != "" {
-		t.Errorf("cc = %q, want the acc address removed from the copy", reply.Cc)
+		t.Errorf("cc = %q, want the mailbox address removed from the copy", reply.Cc)
 	}
 	if reply.Subject != "Re: Hello" || reply.ReplyTo != "m1" {
 		t.Errorf("subject = %q, reply to = %q", reply.Subject, reply.ReplyTo)
@@ -642,9 +642,9 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
-	acc := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
 	failing := func(*library, Draft) error { return errors.New("disk full") }
-	if _, err := acc.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
+	if _, err := box.attachFileWith(id, "notes.txt", strings.NewReader("new"), failing); err == nil {
 		t.Fatal("a failed save reported success")
 	}
 	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id})
@@ -692,7 +692,7 @@ func TestAnAttachmentStreamIsReadOutsideTheMailboxLock(t *testing.T) {
 			t.Errorf("write while a stream is being staged = %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Error("a write waited for an attachment stream: the stream is read under the acc lock")
+		t.Error("a write waited for an attachment stream: the stream is read under the mailbox lock")
 	}
 	close(source.release)
 	if err := <-attached; err != nil {
@@ -778,8 +778,8 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 		}
 		return store
 	}
-	acc := &account{root: root, guards: newGuardTable(0), files: osFiles()}
-	_, err := discard(stuck)(t.Context(), acc, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	_, err := discard(stuck)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the draft file could not be removed")
 	}
@@ -803,8 +803,8 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		store.removeTree = func(string) error { return errors.New("attachments are locked") }
 		return store
 	}
-	acc := &account{root: root, guards: newGuardTable(0), files: osFiles()}
-	_, err := discard(locked)(t.Context(), acc, draftCall(t, config, map[string]string{paramID: draft.ID}))
+	box := &account{root: root, guards: newGuardTable(0), files: osFiles()}
+	_, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: draft.ID}))
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
 	}
@@ -815,7 +815,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
 	}
 	for _, identifier := range []string{"absent", "../absent"} {
-		if _, err := discard(locked)(t.Context(), acc, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
+		if _, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
 			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
 		}
 	}

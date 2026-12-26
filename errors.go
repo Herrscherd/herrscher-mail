@@ -101,7 +101,7 @@ const (
 
 var (
 	// ErrSignInExpired reports an account whose access Gmail refused: the operator signs in again.
-	ErrSignInExpired = &messageError{text: "the Gmail sign in of this acc expired: sign in again", key: keySignInExpired}
+	ErrSignInExpired = &messageError{text: "the Gmail sign in of this mailbox expired: sign in again", key: keySignInExpired}
 	// ErrResponseTooLarge reports a Gmail answer above the size the connector reads.
 	ErrResponseTooLarge = &messageError{text: "the answer of Gmail is larger than the connector reads", key: keyTooLarge}
 	// ErrNoMessage reports a message the mailbox does not hold, or holds behind an excluded domain.
@@ -156,7 +156,7 @@ var (
 	// ErrRuleNotFound reports a rule name the mailbox does not hold.
 	ErrRuleNotFound = &messageError{text: "no such rule in this mailbox", key: keyRuleNotFound}
 	// ErrTooManyRules reports a new rule once the mailbox holds the most rules it may.
-	ErrTooManyRules = &messageError{text: "a acc holds at most 50 rules", key: keyTooManyRules}
+	ErrTooManyRules = &messageError{text: "a mailbox holds at most 50 rules", key: keyTooManyRules}
 	// ErrNoRuleAction reports a rule given no action.
 	ErrNoRuleAction = &messageError{text: "a rule needs at least one action", key: keyNoRuleAction}
 	// ErrTooManyRuleActions reports a rule given more actions than it may hold.
@@ -194,7 +194,7 @@ var (
 	// ErrExcludedAddress reports a draft whose own addresses fall under an excluded domain: it is refused, as if absent.
 	ErrExcludedAddress = &messageError{text: "an address of the draft is under an excluded domain", key: keyExcludedAddress}
 	// ErrUnknownSender reports a From that is neither the mailbox address nor a verified send-as alias of it.
-	ErrUnknownSender = &messageError{text: "the sender is neither the acc address nor a verified alias of it", key: keyUnknownSender}
+	ErrUnknownSender = &messageError{text: "the sender is neither the mailbox address nor a verified alias of it", key: keyUnknownSender}
 	// ErrUnreadableAliases reports a stored alias list that cannot be read.
 	ErrUnreadableAliases = &messageError{text: "the stored send-as aliases cannot be read", key: keyUnreadableAliases}
 	// ErrSenderUnverified reports a scheduled message whose sender is no longer verified at departure.

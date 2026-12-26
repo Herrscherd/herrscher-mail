@@ -51,11 +51,11 @@ func requireDraftsFolder(call contracts.OperationCall) error {
 	return nil
 }
 
-func draftWrite(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftWrite(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
-	draft, err := acc.writeDraft(call)
+	draft, err := box.writeDraft(call)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -337,8 +337,8 @@ func joinAddresses(parts ...string) string {
 	return strings.Join(kept, ", ")
 }
 
-func drafts(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, unreadable, err := acc.visibleDrafts()
+func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, unreadable, err := box.visibleDrafts()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -387,16 +387,16 @@ func (a *account) visibleDrafts() ([]Draft, []string, error) {
 	return kept, unreadable, nil
 }
 
-func draftRead(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftRead(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	draft, err := acc.visibleDraft(acc.draftStore(), identifier)
+	draft, err := box.visibleDraft(box.draftStore(), identifier)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: draft}, nil
 }
 
-func attach(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func attach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -406,7 +406,7 @@ func attach(_ context.Context, acc *account, call contracts.OperationCall) (cont
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := acc.attachFile(identifier, name, source)
+	draft, err := box.attachFile(identifier, name, source)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -473,13 +473,13 @@ func (a *account) placeAttachment(store *library, identifier, name, staged strin
 	return draft, nil
 }
 
-func detach(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func detach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := acc.detachFile(identifier, name)
+	draft, err := box.detachFile(identifier, name)
 	if err != nil {
 		return contracts.OperationOutput{}, unsent(err)
 	}
@@ -512,12 +512,12 @@ func (a *account) detachFile(identifier, name string) (Draft, error) {
 }
 
 func discard(open func(*account) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		if err := requireDraftsFolder(call); err != nil {
 			return contracts.OperationOutput{}, unsent(err)
 		}
 		identifier, _ := call.Value(paramID)
-		if err := acc.discardDraft(open(acc), identifier); err != nil {
+		if err := box.discardDraft(open(box), identifier); err != nil {
 			return contracts.OperationOutput{}, err
 		}
 		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil

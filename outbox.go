@@ -343,13 +343,13 @@ func (a *account) outboxEntries() (outboxListing, error) {
 }
 
 func send(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-		return acc.queue(ctx, &probe, call, time.Now().Add(departDelay))
+	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+		return box.queue(ctx, &probe, call, time.Now().Add(departDelay))
 	}
 }
 
 func schedule(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 		raw, _ := call.Value(paramUntil)
 		scheduled, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
@@ -358,29 +358,29 @@ func schedule(probe forgeProbe) func(context.Context, *account, contracts.Operat
 		if !scheduled.After(time.Now()) {
 			return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
 		}
-		return acc.queue(ctx, &probe, call, scheduled.Add(departDelay))
+		return box.queue(ctx, &probe, call, scheduled.Add(departDelay))
 	}
 }
 
-func cancel(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func cancel(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	if err := acc.cancelOutgoing(identifier, time.Now()); err != nil {
+	if err := box.cancelOutgoing(identifier, time.Now()); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func resolve(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func resolve(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	choice, _ := call.Value(paramAs)
-	if err := acc.resolveOutgoing(identifier, choice); err != nil {
+	if err := box.resolveOutgoing(identifier, choice); err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func outbox(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	listing, err := acc.outboxEntries()
+func outbox(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	listing, err := box.outboxEntries()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

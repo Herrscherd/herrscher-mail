@@ -55,10 +55,10 @@ func TestAnExclusionAddedLaterMatchesARecipientBeyondTheStoredHeader(t *testing.
 		if strings.Contains(stored.To+stored.Cc, "bank.example") {
 			t.Fatalf("%s: the header is not cut, the test proves nothing", name)
 		}
-		if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(stored) {
+		if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
 			t.Errorf("%s: a recipient beyond the cut does not exclude the stored message", name)
 		}
-		if (mailbox.Exclusions{"other.example"}).ExcludesMessage(stored) {
+		if mustExclude(t, "other.example").ExcludesMessage(stored) {
 			t.Errorf("%s: a message with a complete record is excluded by an unrelated domain", name)
 		}
 	}
@@ -74,7 +74,7 @@ func TestAMessageWhoseDomainsAreNotAllRecordedIsExcludedByAnyExclusion(t *testin
 		if len(stored.Domains) > mailbox.MaxDomains {
 			t.Errorf("%s: %d domains stored, want at most %d", name, len(stored.Domains), mailbox.MaxDomains)
 		}
-		if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(stored) {
+		if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
 			t.Errorf("%s: an incomplete record is not excluded", name)
 		}
 		if (mailbox.Exclusions{}).ExcludesMessage(stored) {

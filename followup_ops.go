@@ -29,7 +29,7 @@ type followupsListing struct {
 	Total     int           `json:"total"`
 }
 
-func followupSet(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func followupSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	raw, _ := call.Value(paramDelay)
 	folder := call.Path(paramFolder).String()
@@ -40,16 +40,16 @@ func followupSet(_ context.Context, acc *account, call contracts.OperationCall) 
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := acc.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	guard := acc.guards.of(acc.root)
+	guard := box.guards.of(box.root)
 	err = guard.hold(func() error {
-		return acc.setFollowRule(guard, layout, folder, identifier, rule)
+		return box.setFollowRule(guard, layout, folder, identifier, rule)
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
@@ -95,8 +95,8 @@ func (a *account) sentByBoxTarget(lib *library, identifier string) (mailbox.Mess
 	return message, nil
 }
 
-func followups(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	lib, err := acc.openLibrary()
+func followups(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	lib, err := box.openLibrary()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -104,12 +104,12 @@ func followups(_ context.Context, acc *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	scope, err := acc.followScope(lib)
+	scope, err := box.followScope(lib)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	plan := planFollowups(lib.list(), state, scope)
-	now := acc.clock()
+	now := box.clock()
 	listing := followupsListing{Entries: []followEntry{}, Total: len(plan.open)}
 	for position := range plan.open {
 		if len(listing.Entries) == ListMessages {

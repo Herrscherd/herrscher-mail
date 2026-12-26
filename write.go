@@ -49,20 +49,20 @@ type editResult struct {
 
 type editPlan func(lib *library, call contracts.OperationCall) (change, error)
 
-func mark(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return acc.edit(ctx, call, markEdit)
+func mark(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return box.edit(ctx, call, markEdit)
 }
 
-func labelEditOp(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return acc.edit(ctx, call, labelEdit)
+func labelEditOp(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return box.edit(ctx, call, labelEdit)
 }
 
-func move(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return acc.edit(ctx, call, moveEdit)
+func move(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return box.edit(ctx, call, moveEdit)
 }
 
-func snooze(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	return acc.edit(ctx, call, snoozeEdit(acc.clock))
+func snooze(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+	return box.edit(ctx, call, snoozeEdit(box.clock))
 }
 
 func markEdit(_ *library, call contracts.OperationCall) (change, error) {
@@ -378,12 +378,12 @@ func settleDates(lib *library, ids []string, edit change) error {
 	return nil
 }
 
-func folders(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	messages, err := acc.visible()
+func folders(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	messages, err := box.visible()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := acc.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

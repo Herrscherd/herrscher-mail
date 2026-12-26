@@ -352,9 +352,9 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 	for index := searchWindow; index < stored; index++ {
 		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
-	acc := account{root: root}
+	box := account{root: root}
 	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
-	matched, err := acc.search(context.Background(), lib, request, placement{})
+	matched, err := box.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("a search filled by its first window read further: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		t.Fatalf("matched %d messages, want the four newest", len(matched))
 	}
 	request.terms = []string{"absent"}
-	if _, err = acc.search(context.Background(), lib, request, placement{}); err == nil {
+	if _, err = box.search(context.Background(), lib, request, placement{}); err == nil {
 		t.Fatal("a search reading every message met no unreadable file, the test proves nothing")
 	}
 }
@@ -397,7 +397,7 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 	)
 	makeMessageUnreadable(t, lib.root, "secret")
 	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
-	excluding := account{root: lib.root, exclusions: mailbox.Exclusions{"secret.example"}}
+	excluding := account{root: lib.root, exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("an excluded message failed the search: %v", err)

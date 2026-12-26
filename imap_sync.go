@@ -69,12 +69,12 @@ func (a *account) imapPass(ctx context.Context, lib *library, settings imapSetti
 	if err := conn.login(settings.user, secret.Reveal()); err != nil {
 		return false, err
 	}
-	acc := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
-	if err := acc.run(ctx); err != nil {
+	pass := newIMAPSync(lib, a.exclusions, settings.exclude, conn, a.guards.of(a.root), a.examinable)
+	if err := pass.run(ctx); err != nil {
 		return false, err
 	}
 	conn.logout()
-	return !acc.partial, nil
+	return !pass.partial, nil
 }
 
 func (s *imapSync) run(ctx context.Context) error {
@@ -378,7 +378,7 @@ func (s *imapSync) fetchOne(info imapFolderInfo, state *imapFolder, uid uint32, 
 	identity := imapIdentity(info.name, state.Validity, uid)
 	labels := labelsFor(info, record.flags())
 	internal := internalDate(record.internalDate())
-	if len(s.excluded) > 0 {
+	if !s.excluded.Empty() {
 		excluded, err := s.excludedByHeader(uid, identity, record, labels, internal)
 		if err != nil {
 			return err

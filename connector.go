@@ -145,33 +145,33 @@ func buildFactory(client *http.Client, api string, backoff time.Duration, guards
 	}
 }
 
-func checkGroup(acc *account, group string, grouped bool) error {
+func checkGroup(box *account, group string, grouped bool) error {
 	if !grouped {
 		return nil
 	}
-	_, err := ruleNamed(acc, group)
+	_, err := ruleNamed(box, group)
 	return err
 }
 
-func list(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func list(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	folder, given := call.Value(paramFolder)
 	if !given {
 		folder = defaultFolder
 	}
-	layout, err := acc.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	if !layout.known(folder) {
 		return contracts.OperationOutput{}, ErrUnknownFolder
 	}
-	messages, err := acc.visible()
+	messages, err := box.visible()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	wanted, filtered := call.Value(paramLabel)
 	group, grouped := call.Value(paramGroup)
-	if groupErr := checkGroup(acc, group, grouped); groupErr != nil {
+	if groupErr := checkGroup(box, group, grouped); groupErr != nil {
 		return contracts.OperationOutput{}, groupErr
 	}
 	summaries := make([]summary, 0, len(messages))
@@ -194,21 +194,21 @@ func list(_ context.Context, acc *account, call contracts.OperationCall) (contra
 	return contracts.OperationOutput{Data: summaries, Meta: listing{Truncated: truncated}}, nil
 }
 
-func read(_ context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func read(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	id, _ := call.Value(paramID)
-	message, err := acc.message(id)
+	message, err := box.message(id)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	layout, err := acc.placement()
+	layout, err := box.placement()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
 	return contracts.OperationOutput{Data: full(message, layout)}, nil
 }
 
-func labels(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := acc.labelList()
+func labels(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, err := box.labelList()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
@@ -235,10 +235,10 @@ func forget(_ context.Context, config contracts.ConnectorConfig) error {
 
 func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
 	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
-		acc, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
+		box, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
 		if err != nil {
 			return err
 		}
-		return acc.sync(ctx)
+		return box.sync(ctx)
 	}
 }

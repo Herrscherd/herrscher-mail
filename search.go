@@ -85,8 +85,7 @@ func (e badParamError) MessageParams() map[string]any {
 
 func searchOperation() contracts.Operation[*account] {
 	params := append([]contracts.OperationParam{mailboxParam()}, conditionParams()...)
-	params = append(
-		params,
+	params = append(params,
 		contracts.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
 		contracts.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
 	)
@@ -97,12 +96,12 @@ func searchOperation() contracts.Operation[*account] {
 	}, searchMessages).WithText(searchText)
 }
 
-func searchMessages(ctx context.Context, acc *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func searchMessages(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	request, err := parseSearch(call)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	found, err := acc.lookup(ctx, request)
+	found, err := box.lookup(ctx, request)
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

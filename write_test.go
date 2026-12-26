@@ -361,10 +361,10 @@ func TestAnExcludedRecipientBeyondTheCutStaysExcludedAfterStateChanges(t *testin
 		}
 	}
 	if got := modifyCount(fake); got != 0 {
-		t.Errorf("%d remote writes sent for a message the acc excludes", got)
+		t.Errorf("%d remote writes sent for a message the mailbox excludes", got)
 	}
 	edited := mailbox.WithLabels(message, []string{"INBOX", mailbox.StarredLabel})
-	if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(edited) {
+	if !mustExclude(t, "bank.example").ExcludesMessage(edited) {
 		t.Error("a state change dropped the recipients beyond the cut from the exclusion")
 	}
 }

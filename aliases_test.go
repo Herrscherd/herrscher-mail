@@ -185,7 +185,7 @@ func TestAReplyToAllNeverCopiesTheAliasOrTheMailbox(t *testing.T) {
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m3", paramAll: allRecipientsValue})
 	if created.Cc != "<carol@partner.test>" {
-		t.Errorf("cc = %q, want Carol once, without the acc or its alias", created.Cc)
+		t.Errorf("cc = %q, want Carol once, without the mailbox or its alias", created.Cc)
 	}
 }
 
@@ -219,10 +219,10 @@ func TestAnAliasOnAnotherDomainMakesItsRecipientsExternal(t *testing.T) {
 		t.Errorf("alerts = %+v, want the recipient flagged external for the other domain", alerts)
 	}
 	if alerts := externalAlerts(Draft{From: salesAlias, To: "carol@example.test"}, fakeAddress); !slices.ContainsFunc(alerts, func(item alert) bool { return item.Code == alertExternalRecipient }) {
-		t.Errorf("alerts = %+v, want a colleague on the acc domain flagged when sent from another domain", alerts)
+		t.Errorf("alerts = %+v, want a colleague on the mailbox domain flagged when sent from another domain", alerts)
 	}
 	if alerts := externalAlerts(Draft{From: fakeAddress, To: "bob@example.test"}, fakeAddress); len(alerts) != 0 {
-		t.Errorf("alerts = %+v, want none for a colleague on the acc domain", alerts)
+		t.Errorf("alerts = %+v, want none for a colleague on the mailbox domain", alerts)
 	}
 }
 

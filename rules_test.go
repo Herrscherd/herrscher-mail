@@ -154,7 +154,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	}
 	guard := newGuardTable(0).of(lib.root)
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token}
-	sync, err := newGmailSync(lib, nil, client, guard, time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, guard, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := gmailClient{base: server.URL, http: server.Client(), token: fake.token, budget: &requestBudget{left: 0}}
-	sync, err := newGmailSync(lib, nil, client, newGuardTable(0).of(lib.root), time.Now)
+	sync, err := newGmailSync(lib, mailbox.Exclusions{}, client, newGuardTable(0).of(lib.root), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestRuleExcludedMessageIsNeverPlanned(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := []storedRule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
-	sync := &gmailSync{library: lib, exclusions: mailbox.Exclusions{"bank.example"}}
+	sync := &gmailSync{library: lib, exclusions: mustExclude(t, "bank.example")}
 	verdicts, err := sync.planRules(stored, nil)
 	if err != nil {
 		t.Fatal(err)

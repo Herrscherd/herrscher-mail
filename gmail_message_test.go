@@ -77,11 +77,11 @@ func TestAPlainTextBodyIsPreferredOverTheHTML(t *testing.T) {
 
 func TestABccAddressInAnExcludedDomainExcludesTheMessage(t *testing.T) {
 	raw := rawMessage{Payload: messagePart{Headers: []header{{Name: "Bcc", Value: "x@bank.example"}}}}
-	if !(mailbox.Exclusions{"bank.example"}).Excludes(raw.addresses()...) {
+	if !mustExclude(t, "bank.example").Excludes(raw.addresses()...) {
 		t.Fatal("a Bcc address in an excluded domain does not exclude the metadata")
 	}
 	stored := newMessage(raw)
-	if !(mailbox.Exclusions{"bank.example"}).ExcludesMessage(stored) {
+	if !mustExclude(t, "bank.example").ExcludesMessage(stored) {
 		t.Fatal("a stored Bcc address in an excluded domain does not exclude the message")
 	}
 }

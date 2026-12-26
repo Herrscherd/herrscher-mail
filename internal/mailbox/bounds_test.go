@@ -13,8 +13,12 @@ func TestAFieldBeyondItsBoundIsCutAndMarkedTruncated(t *testing.T) {
 }
 
 func TestAMessageWhoseDomainListIsCutIsExcludedByAnyExclusion(t *testing.T) {
+	excluded, err := ParseExclusions("bank.example")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cut := Message{DomainsCut: true}
-	if !(Exclusions{"bank.example"}).ExcludesMessage(cut) {
+	if !excluded.ExcludesMessage(cut) {
 		t.Error("a message whose domain list is cut is not excluded by an existing exclusion")
 	}
 	if (Exclusions{}).ExcludesMessage(cut) {

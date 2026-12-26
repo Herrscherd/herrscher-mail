@@ -256,8 +256,8 @@ func senderAddress(from string) (string, bool) {
 	return address.Address, true
 }
 
-func aliasList(_ context.Context, acc *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
-	found, err := acc.visibleAliases()
+func aliasList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+	found, err := box.visibleAliases()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
