@@ -103,8 +103,7 @@ func (s *gmailSync) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 	if len(verdicts) == 0 {
 		return nil
 	}
-	request := gmail.ModifyRequest{IDs: mailbox.VerdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
-	if err := s.client.BatchModify(ctx, request); err != nil {
+	if err := s.client.relabel(ctx, mailbox.VerdictIDs(verdicts), edit); err != nil {
 		if definitelyNotApplied(err) {
 			return errors.Join(err, s.unmarkRules(verdicts))
 		}

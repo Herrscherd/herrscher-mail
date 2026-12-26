@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -77,7 +76,7 @@ func (s *gmailSync) releaseDue(ctx context.Context, identifier string) error {
 	if err != nil || decision != mailbox.SnoozeRelease {
 		return err
 	}
-	err = s.client.BatchModify(ctx, gmail.ModifyRequest{IDs: []string{identifier}, AddLabelIDs: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
+	err = s.client.relabel(ctx, []string{identifier}, mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
 	switch {
 	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
