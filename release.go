@@ -117,6 +117,6 @@ func (s *gmailSync) putReleased(identifier string) error {
 	if hasAnyLabel(message, gmailTrash, gmailSpam) {
 		return s.library.forgetSnoozes(identifier)
 	}
-	released := change{add: []string{gmailInbox, mailbox.UnreadLabel}}
-	return s.library.put(mailbox.WithLabels(message, released.apply(message.LabelIDs)))
+	released := mailbox.Change{Add: []string{gmailInbox, mailbox.UnreadLabel}}
+	return s.library.put(mailbox.WithLabels(message, released.Apply(message.LabelIDs)))
 }

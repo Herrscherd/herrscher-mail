@@ -162,7 +162,7 @@ func TestRuleOperatorChangeMadeSinceThePlanKeepsItsChoice(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
 	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestRuleBudgetSpentStopsWithoutAnyEffect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{"Label_1"}}}
 	err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, 0)
 	if !errors.Is(err, errBudgetSpent) {
 		t.Fatalf("commit with a spent budget = %v, want errBudgetSpent", err)

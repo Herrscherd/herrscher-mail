@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
@@ -86,7 +88,7 @@ func unreadableNotice(identifier string) noticeEntry {
 func uncertainRulesNotice(verdicts []ruleVerdict) noticeEntry {
 	var names []string
 	for index := range verdicts {
-		names = unionIDs(names, verdicts[index].matched)
+		names = mailbox.UnionIDs(names, verdicts[index].matched)
 	}
 	ids := verdictIDs(verdicts)
 	rules := strings.Join(names, ", ")

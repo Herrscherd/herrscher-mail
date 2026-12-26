@@ -18,11 +18,11 @@ type ruleVerdict struct {
 	message mailbox.Message
 	seen    []string
 	matched []string
-	edit    change
+	edit    mailbox.Change
 }
 
 type ruleBatch struct {
-	edit     change
+	edit     mailbox.Change
 	verdicts []ruleVerdict
 }
 
@@ -117,8 +117,8 @@ func evaluateRules(message mailbox.Message, pending []storedRule, labels []mailb
 			claimedDestination = destination
 		}
 		full := rule.edit(labels, moves)
-		verdict.edit = verdict.edit.with(full.excluding(claimed))
-		claimed = unionIDs(claimed, full.ids())
+		verdict.edit = verdict.edit.With(full.Excluding(claimed))
+		claimed = mailbox.UnionIDs(claimed, full.IDs())
 	}
 	return verdict, nil
 }
@@ -127,7 +127,7 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 	var markOnly, active []ruleVerdict
 	for index := range verdicts {
 		verdict := verdicts[index]
-		if s.guard.changedSince(verdict.message.ID, observed) || verdict.edit.empty() {
+		if s.guard.changedSince(verdict.message.ID, observed) || verdict.edit.Empty() {
 			markOnly = append(markOnly, verdict)
 			continue
 		}
@@ -149,11 +149,11 @@ func (s *gmailSync) commitRules(ctx context.Context, verdicts []ruleVerdict, obs
 	return errors.Join(failures...)
 }
 
-func (s *gmailSync) sendRules(ctx context.Context, verdicts []ruleVerdict, edit change) error {
+func (s *gmailSync) sendRules(ctx context.Context, verdicts []ruleVerdict, edit mailbox.Change) error {
 	if len(verdicts) == 0 {
 		return nil
 	}
-	request := modifyRequest{IDs: verdictIDs(verdicts), AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove}
+	request := modifyRequest{IDs: verdictIDs(verdicts), AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove}
 	if err := s.client.batchModify(ctx, request); err != nil {
 		if definitelyNotApplied(err) {
 			return errors.Join(err, s.unmarkRules(verdicts))
@@ -175,7 +175,7 @@ func groupRules(verdicts []ruleVerdict) []ruleBatch {
 	var batches []ruleBatch
 	for index := range verdicts {
 		verdict := verdicts[index]
-		index := slices.IndexFunc(batches, func(batch ruleBatch) bool { return sameEdit(batch.edit, verdict.edit) })
+		index := slices.IndexFunc(batches, func(batch ruleBatch) bool { return batch.edit.SameEdit(verdict.edit) })
 		if index < 0 {
 			batches = append(batches, ruleBatch{edit: verdict.edit})
 			index = len(batches) - 1
@@ -183,10 +183,6 @@ func groupRules(verdicts []ruleVerdict) []ruleBatch {
 		batches[index].verdicts = append(batches[index].verdicts, verdict)
 	}
 	return batches
-}
-
-func sameEdit(first, second change) bool {
-	return slices.Equal(first.add, second.add) && slices.Equal(first.remove, second.remove) && first.clearSnooze == second.clearSnooze
 }
 
 func verdictIDs(verdicts []ruleVerdict) []string {
@@ -215,8 +211,8 @@ func (s *gmailSync) markRules(verdicts []ruleVerdict) ([]ruleVerdict, error) {
 				failures = append(failures, err)
 				continue
 			}
-			message.RulesSeen = unionIDs(message.RulesSeen, verdict.seen)
-			message.RulesMatched = unionIDs(message.RulesMatched, verdict.matched)
+			message.RulesSeen = mailbox.UnionIDs(message.RulesSeen, verdict.seen)
+			message.RulesMatched = mailbox.UnionIDs(message.RulesMatched, verdict.matched)
 			if putErr := s.library.put(message); putErr != nil {
 				failures = append(failures, putErr)
 				continue
@@ -259,11 +255,11 @@ func unmarkVerdict(message mailbox.Message, verdict ruleVerdict) mailbox.Message
 	return message
 }
 
-func (s *gmailSync) relabelRules(verdicts []ruleVerdict, edit change) error {
+func (s *gmailSync) relabelRules(verdicts []ruleVerdict, edit mailbox.Change) error {
 	return s.guard.mutate(verdictIDs(verdicts), func() error { return s.writeLabels(verdicts, edit) })
 }
 
-func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
+func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit mailbox.Change) error {
 	var failures []error
 	var touched []string
 	for index := range verdicts {
@@ -275,7 +271,7 @@ func (s *gmailSync) writeLabels(verdicts []ruleVerdict, edit change) error {
 			failures = append(failures, err)
 			continue
 		}
-		message = mailbox.WithLabels(message, edit.apply(message.LabelIDs))
+		message = mailbox.WithLabels(message, edit.Apply(message.LabelIDs))
 		if putErr := s.library.put(message); putErr != nil {
 			failures = append(failures, putErr)
 			continue

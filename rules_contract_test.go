@@ -64,7 +64,7 @@ func TestRuleSystemLabelIsNotAppliedEvenWhenStoredByHand(t *testing.T) {
 	labels := []mailbox.Label{{ID: gmailSpam, Name: gmailSpam, Type: "system"}, {ID: "Label_1", Name: "Projets", Type: "user"}}
 	rule := storedRule{Name: "shop", Actions: []string{"label:SPAM", "unlabel:INBOX", "label:Projets"}}
 	edit := rule.edit(labels, true)
-	if !slices.Equal(edit.add, []string{"Label_1"}) || len(edit.remove) != 0 {
+	if !slices.Equal(edit.Add, []string{"Label_1"}) || len(edit.Remove) != 0 {
 		t.Errorf("edit = %+v, want only Label_1 added", edit)
 	}
 }
@@ -322,8 +322,8 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	verdicts := []ruleVerdict{
-		{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{"Label_1"}}},
-		{message: mailbox.Message{ID: "n2", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}},
+		{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{"Label_1"}}},
+		{message: mailbox.Message{ID: "n2", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
 	}
 	if err = sync.commitRules(context.Background(), verdicts, guard.now()); err == nil {
 		t.Error("the refused batch went unreported")
@@ -435,7 +435,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 	if err = guard.mutate([]string{"n1"}, func() error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: change{add: []string{mailbox.StarredLabel}}}
+	verdict := ruleVerdict{message: mailbox.Message{ID: "n1", Date: ruleFuture()}, seen: []string{"shop"}, matched: []string{"shop"}, edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
 	if err = sync.commitRules(context.Background(), []ruleVerdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -24,30 +23,11 @@ const (
 	actionRemove    = "remove"
 )
 
-type change struct {
-	add         []string
-	remove      []string
-	until       time.Time
-	clearSnooze bool
-}
-
-func (c change) apply(labelIDs []string) []string {
-	kept := slices.DeleteFunc(slices.Clone(labelIDs), func(labelID string) bool {
-		return slices.Contains(c.remove, labelID)
-	})
-	for _, labelID := range c.add {
-		if !slices.Contains(kept, labelID) {
-			kept = append(kept, labelID)
-		}
-	}
-	return kept
-}
-
 type editResult struct {
 	Changed int `json:"changed"`
 }
 
-type editPlan func(lib *library, call contracts.OperationCall) (change, error)
+type editPlan func(lib *library, call contracts.OperationCall) (mailbox.Change, error)
 
 func mark(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
 	return box.edit(ctx, call, markEdit)
@@ -65,39 +45,39 @@ func snooze(ctx context.Context, box *account, call contracts.OperationCall) (co
 	return box.edit(ctx, call, snoozeEdit(box.clock))
 }
 
-func markEdit(_ *library, call contracts.OperationCall) (change, error) {
+func markEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
 	choice, _ := call.Value(paramTo)
 	switch choice {
 	case choiceRead:
-		return change{remove: []string{mailbox.UnreadLabel}}, nil
+		return mailbox.Change{Remove: []string{mailbox.UnreadLabel}}, nil
 	case choiceUnread:
-		return change{add: []string{mailbox.UnreadLabel}}, nil
+		return mailbox.Change{Add: []string{mailbox.UnreadLabel}}, nil
 	case choiceStarred:
-		return change{add: []string{mailbox.StarredLabel}}, nil
+		return mailbox.Change{Add: []string{mailbox.StarredLabel}}, nil
 	case choiceUnstarred:
-		return change{remove: []string{mailbox.StarredLabel}}, nil
+		return mailbox.Change{Remove: []string{mailbox.StarredLabel}}, nil
 	}
-	return change{}, ErrBadChoice
+	return mailbox.Change{}, ErrBadChoice
 }
 
-func labelEdit(lib *library, call contracts.OperationCall) (change, error) {
+func labelEdit(lib *library, call contracts.OperationCall) (mailbox.Change, error) {
 	wanted, _ := call.Value(paramLabel)
 	labels, err := lib.labels()
 	if err != nil {
-		return change{}, err
+		return mailbox.Change{}, err
 	}
 	labelID, found := labelIDOf(labels, wanted)
 	if !found {
-		return change{}, ErrUnknownLabel
+		return mailbox.Change{}, ErrUnknownLabel
 	}
 	action, _ := call.Value(paramAction)
 	switch action {
 	case actionAdd:
-		return change{add: []string{labelID}}, nil
+		return mailbox.Change{Add: []string{labelID}}, nil
 	case actionRemove:
-		return change{remove: []string{labelID}}, nil
+		return mailbox.Change{Remove: []string{labelID}}, nil
 	}
-	return change{}, ErrBadChoice
+	return mailbox.Change{}, ErrBadChoice
 }
 
 func labelIDOf(labels []mailbox.Label, wanted string) (string, bool) {
@@ -109,81 +89,41 @@ func labelIDOf(labels []mailbox.Label, wanted string) (string, bool) {
 	return "", false
 }
 
-func moveEdit(_ *library, call contracts.OperationCall) (change, error) {
+func moveEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
 	destination, _ := call.Value(paramTo)
 	edit, known := moveChange(destination)
 	if !known {
-		return change{}, ErrBadChoice
+		return mailbox.Change{}, ErrBadChoice
 	}
 	return edit, nil
 }
 
-func moveChange(destination string) (change, bool) {
+func moveChange(destination string) (mailbox.Change, bool) {
 	switch destination {
 	case folderInbox:
-		return change{add: []string{gmailInbox}, remove: []string{gmailTrash, gmailSpam}, clearSnooze: true}, true
+		return mailbox.Change{Add: []string{gmailInbox}, Remove: []string{gmailTrash, gmailSpam}, ClearSnooze: true}, true
 	case folderArchive:
-		return change{remove: []string{gmailInbox}, clearSnooze: true}, true
+		return mailbox.ArchiveChange(gmailInbox), true
 	case folderTrash:
-		return change{add: []string{gmailTrash}, remove: []string{gmailInbox}, clearSnooze: true}, true
+		return mailbox.TrashChange(gmailInbox, gmailTrash), true
 	case folderSpam:
-		return change{add: []string{gmailSpam}, remove: []string{gmailInbox}, clearSnooze: true}, true
+		return mailbox.Change{Add: []string{gmailSpam}, Remove: []string{gmailInbox}, ClearSnooze: true}, true
 	}
-	return change{}, false
-}
-
-func (c change) empty() bool {
-	return len(c.add) == 0 && len(c.remove) == 0 && !c.touchesSnoozes()
-}
-
-func (c change) ids() []string {
-	return slices.Concat(c.add, c.remove)
-}
-
-func (c change) excluding(identifiers []string) change {
-	return change{
-		add:         slices.DeleteFunc(slices.Clone(c.add), func(id string) bool { return slices.Contains(identifiers, id) }),
-		remove:      slices.DeleteFunc(slices.Clone(c.remove), func(id string) bool { return slices.Contains(identifiers, id) }),
-		until:       c.until,
-		clearSnooze: c.clearSnooze,
-	}
-}
-
-func (c change) with(next change) change {
-	return change{
-		add:         unionIDs(withoutIDs(c.add, next.remove), next.add),
-		remove:      unionIDs(withoutIDs(c.remove, next.add), next.remove),
-		until:       cmp.Or(next.until, c.until),
-		clearSnooze: c.clearSnooze || next.clearSnooze,
-	}
-}
-
-func withoutIDs(identifiers, dropped []string) []string {
-	return slices.DeleteFunc(slices.Clone(identifiers), func(id string) bool { return slices.Contains(dropped, id) })
-}
-
-func unionIDs(identifiers, more []string) []string {
-	kept := slices.Clone(identifiers)
-	for _, identifier := range more {
-		if !slices.Contains(kept, identifier) {
-			kept = append(kept, identifier)
-		}
-	}
-	return kept
+	return mailbox.Change{}, false
 }
 
 func snoozeEdit(now func() time.Time) editPlan {
-	return func(_ *library, call contracts.OperationCall) (change, error) {
+	return func(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
 		raw, _ := call.Value(paramUntil)
 		until, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return change{}, ErrBadSnoozeDate
+			return mailbox.Change{}, ErrBadSnoozeDate
 		}
 		until = until.UTC()
 		if !until.After(now()) {
-			return change{}, ErrSnoozeNotFuture
+			return mailbox.Change{}, ErrSnoozeNotFuture
 		}
-		return change{remove: []string{gmailInbox}, until: until}, nil
+		return mailbox.Change{Remove: []string{gmailInbox}, Until: until}, nil
 	}
 }
 
@@ -266,7 +206,7 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 	if err != nil {
 		return err
 	}
-	if edit.touchesSnoozes() {
+	if edit.TouchesSnoozes() {
 		if _, snoozeErr := lib.snoozeDates(); snoozeErr != nil {
 			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
 		}
@@ -276,25 +216,21 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
 	client := gmailClient{base: a.api, http: a.http, token: token, backoff: a.backoff}
-	if edit.until.IsZero() {
+	if edit.Until.IsZero() {
 		return a.writeThenApply(ctx, client, ids, edit)
 	}
 	return a.snooze(ctx, client, lib, ids, edit)
 }
 
-func (c change) touchesSnoozes() bool {
-	return !c.until.IsZero() || c.clearSnooze
-}
-
-func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []string, edit change) error {
-	err := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
+func (a *account) writeThenApply(ctx context.Context, client gmailClient, ids []string, edit mailbox.Change) error {
+	err := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
 	if err != nil {
 		return err
 	}
 	return a.guards.of(a.root).mutate(ids, func() error { return a.applyEdit(ids, edit) })
 }
 
-func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit change) error {
+func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, ids []string, edit mailbox.Change) error {
 	guard := a.guards.of(a.root)
 	prior := make(map[string]time.Time)
 	err := guard.mutate(ids, func() error {
@@ -303,14 +239,14 @@ func (a *account) snooze(ctx context.Context, client gmailClient, lib *library, 
 				if previous, waiting := dates[identifier]; waiting {
 					prior[identifier] = previous
 				}
-				dates[identifier] = edit.until
+				dates[identifier] = edit.Until
 			}
 		})
 	})
 	if err != nil {
 		return errors.Join(contracts.ErrConnectorUnsent, err)
 	}
-	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.add, RemoveLabelIDs: edit.remove})
+	remoteErr := client.batchModify(ctx, modifyRequest{IDs: ids, AddLabelIDs: edit.Add, RemoveLabelIDs: edit.Remove})
 	if remoteErr != nil {
 		return errors.Join(remoteErr, guard.mutate(ids, func() error {
 			if !definitelyNotApplied(remoteErr) {
@@ -334,7 +270,7 @@ func restorePrior(dates map[string]time.Time, ids []string, prior map[string]tim
 	}
 }
 
-func (a *account) applyEdit(ids []string, edit change) error {
+func (a *account) applyEdit(ids []string, edit mailbox.Change) error {
 	lib, err := a.openLibrary()
 	if err != nil {
 		return err
@@ -343,7 +279,7 @@ func (a *account) applyEdit(ids []string, edit change) error {
 	return errors.Join(labelErr, settleDates(lib, applied, edit), lib.dropIndex())
 }
 
-func applyLabels(lib *library, ids []string, edit change) ([]string, error) {
+func applyLabels(lib *library, ids []string, edit mailbox.Change) ([]string, error) {
 	var applied []string
 	var failures []error
 	for _, identifier := range ids {
@@ -355,7 +291,7 @@ func applyLabels(lib *library, ids []string, edit change) ([]string, error) {
 			failures = append(failures, err)
 			continue
 		}
-		if err := lib.put(mailbox.WithLabels(message, edit.apply(message.LabelIDs))); err != nil {
+		if err := lib.put(mailbox.WithLabels(message, edit.Apply(message.LabelIDs))); err != nil {
 			failures = append(failures, err)
 			continue
 		}
@@ -364,15 +300,15 @@ func applyLabels(lib *library, ids []string, edit change) ([]string, error) {
 	return applied, errors.Join(failures...)
 }
 
-func settleDates(lib *library, ids []string, edit change) error {
+func settleDates(lib *library, ids []string, edit mailbox.Change) error {
 	switch {
-	case !edit.until.IsZero():
+	case !edit.Until.IsZero():
 		return lib.withSnoozes(func(dates map[string]time.Time) {
 			for _, identifier := range ids {
-				dates[identifier] = edit.until
+				dates[identifier] = edit.Until
 			}
 		})
-	case edit.clearSnooze:
+	case edit.ClearSnooze:
 		return lib.forgetSnoozes(ids...)
 	}
 	return nil

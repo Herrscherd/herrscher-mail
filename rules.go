@@ -322,22 +322,22 @@ func validRuleAction(token string) bool {
 	return found && (kind == ruleLabel || kind == ruleUnlabel) && name != ""
 }
 
-func fixedAction(token string) (change, bool) {
+func fixedAction(token string) (mailbox.Change, bool) {
 	switch token {
 	case "star":
-		return change{add: []string{mailbox.StarredLabel}}, true
+		return mailbox.Change{Add: []string{mailbox.StarredLabel}}, true
 	case "unstar":
-		return change{remove: []string{mailbox.StarredLabel}}, true
+		return mailbox.Change{Remove: []string{mailbox.StarredLabel}}, true
 	case "read":
-		return change{remove: []string{mailbox.UnreadLabel}}, true
+		return mailbox.Change{Remove: []string{mailbox.UnreadLabel}}, true
 	case "unread":
-		return change{add: []string{mailbox.UnreadLabel}}, true
+		return mailbox.Change{Add: []string{mailbox.UnreadLabel}}, true
 	case "archive":
 		return moveChange(folderArchive)
 	case "trash":
 		return moveChange(folderTrash)
 	}
-	return change{}, false
+	return mailbox.Change{}, false
 }
 
 func checkRuleAction(token string, labels []mailbox.Label) error {
@@ -355,19 +355,19 @@ func checkRuleAction(token string, labels []mailbox.Label) error {
 	return nil
 }
 
-func actionChange(token string, labels []mailbox.Label) change {
+func actionChange(token string, labels []mailbox.Label) mailbox.Change {
 	if action, fixed := fixedAction(token); fixed {
 		return action
 	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
 	label, found := ruleLabelOf(labels, name)
 	if !found || label.Type != labelTypeUser {
-		return change{}
+		return mailbox.Change{}
 	}
 	if kind == ruleUnlabel {
-		return change{remove: []string{label.ID}}
+		return mailbox.Change{Remove: []string{label.ID}}
 	}
-	return change{add: []string{label.ID}}
+	return mailbox.Change{Add: []string{label.ID}}
 }
 
 func ruleLabelOf(labels []mailbox.Label, wanted string) (mailbox.Label, bool) {
@@ -397,13 +397,13 @@ func (r storedRule) destination() string {
 	return r.Actions[index]
 }
 
-func (r storedRule) edit(labels []mailbox.Label, moves bool) change {
-	var total change
+func (r storedRule) edit(labels []mailbox.Label, moves bool) mailbox.Change {
+	var total mailbox.Change
 	for _, token := range r.Actions {
 		if !moves && moveAction(token) {
 			continue
 		}
-		total = total.with(actionChange(token, labels))
+		total = total.With(actionChange(token, labels))
 	}
 	return total
 }
