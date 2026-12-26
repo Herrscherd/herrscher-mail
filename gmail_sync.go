@@ -68,10 +68,10 @@ func newGmailSync(lib *library, excluded mailbox.Exclusions, client remote, guar
 	} else if err != nil {
 		return nil, err
 	}
-	s := &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard}
-	s.rules = &rulesPass{library: lib, exclusions: excluded, guard: guard, writer: client}
-	s.snoozes = &snoozePass{library: lib, guard: guard, clock: clock, writer: client, refresh: s.verifyOne}
-	return s, nil
+	syncer := &gmailSync{library: lib, exclusions: excluded, client: client, state: state, guard: guard}
+	syncer.rules = &rulesPass{library: lib, exclusions: excluded, guard: guard, writer: client}
+	syncer.snoozes = &snoozePass{library: lib, guard: guard, clock: clock, writer: client, refresh: syncer.verifyOne}
+	return syncer, nil
 }
 
 func (s *gmailSync) run(ctx context.Context) error {
