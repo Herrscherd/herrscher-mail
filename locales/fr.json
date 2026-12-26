@@ -955,6 +955,16 @@
     "other": "le fichier des suivis ne se lit pas : il est conservé tel quel"
   },
   {
+    "id": "mail.error.horizon_unreadable",
+    "description": "Erreur d'une date de dernière éviction illisible",
+    "other": "la date de la dernière éviction ne se lit pas : son fichier est conservé tel quel, aucun message n'est évincé et aucune règle ne s'applique"
+  },
+  {
+    "id": "mail.error.notices_unreadable",
+    "description": "Erreur d'un fichier d'avis illisible",
+    "other": "le fichier des avis ne se lit pas : il est conservé tel quel"
+  },
+  {
     "id": "mail.kind.imap",
     "description": "Aide du type imap",
     "other": "Boîte IMAP lue en TLS ou STARTTLS, par exemple Proton Mail Bridge"
