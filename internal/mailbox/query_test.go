@@ -65,6 +65,26 @@ func TestQueryIntervalIsHalfOpen(t *testing.T) {
 	}
 }
 
+func TestNarrowingAQueryLeavesTheOriginalAlone(t *testing.T) {
+	day := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	query, err := NewQuery("budget", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := Message{Subject: "budget", Date: day}
+	unread := query.WithFlags(Optional[bool]{Value: true, Set: true}, Optional[bool]{})
+	if unread.Matches(message) || !query.Matches(message) {
+		t.Fatal("a read message passes the original query and not the one narrowed to unread messages")
+	}
+	later, err := query.WithDates(Optional[time.Time]{Value: day.AddDate(0, 0, 1), Set: true}, Optional[time.Time]{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if later.Matches(message) || !query.Matches(message) {
+		t.Fatal("an older message passes the original query and not the one narrowed to later dates")
+	}
+}
+
 func TestQueryNeedsAWordOrAFilter(t *testing.T) {
 	for _, words := range []string{"", `   ""  `} {
 		query, err := NewQuery(words, "", "")
