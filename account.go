@@ -16,6 +16,7 @@ const httpTimeout = 60 * time.Second
 type account struct {
 	root       string
 	capacity   int
+	examinable int
 	exclusions exclusions
 	api        string
 	http       *http.Client
@@ -49,6 +50,7 @@ func newAccount(config contracts.ConnectorConfig, api string, client *http.Clien
 	return &account{
 		root:       filepath.Join(config.Dir, config.Instance.String()),
 		capacity:   maxStoredMessages,
+		examinable: maxStoredMessages,
 		exclusions: excluded,
 		api:        api,
 		http:       client,
