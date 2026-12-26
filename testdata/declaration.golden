@@ -145,7 +145,7 @@ operation followup help=mail.op.followup resource=boîte effect=write proposable
   param delay help=mail.param.delay role=value required=true operator_only=false
 operation followups help=mail.op.followups resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
-operation thread help=mail.op.thread resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+operation thread help=mail.op.thread resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=16777216
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param id help=mail.param.id role=value required=true operator_only=false
 operation digest help=mail.op.digest resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
