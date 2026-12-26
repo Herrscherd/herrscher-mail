@@ -133,13 +133,10 @@ func (a *account) followUpNow(guard *mailboxGuard, now time.Time, report *syncRe
 }
 
 func (p followPlan) settle(now time.Time, state followState, stored map[string]bool, complete bool) followSettlement {
-	if complete {
-		return followSettlement{current: noticeIDs(p.open), due: p.due(now, state), unread: func(string) bool { return false }}
-	}
 	return followSettlement{
 		current: noticeIDs(slices.Concat(p.open, p.retired)),
 		due:     p.due(now, state),
-		unread:  func(key string) bool { return !stored[key] },
+		unread:  func(key string) bool { return !complete && !stored[key] },
 	}
 }
 

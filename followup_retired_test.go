@@ -66,7 +66,6 @@ func (b *imapFollowBox) leaveOnlyARetiredCopy(t *testing.T) {
 	for _, identifier := range []string{"<note1@example.test>", "<note2@example.test>"} {
 		b.fake.add(b.sent, threadedRaw(fakeIMAPUser, fakeIMAPUser, identifier, "", imapPlainType, b.sentAt.Add(time.Hour)), imapFlagSeen)
 	}
-	b.fake.remove(b.sent, imapSentUID)
 	b.fake.setValidity(b.sent, 2)
 	b.account.examinable = 1
 	syncIMAP(t, b.account)
@@ -118,21 +117,23 @@ func TestIMAPAnsweredSendStaysAnsweredWhenItsFolderIsRenumbered(t *testing.T) {
 	}
 }
 
-func TestIMAPSendKnownOnlyByItsRetiredCopyIsNotTracked(t *testing.T) {
+func TestIMAPRetiredCopyNeitherRaisesNorWithdrawsANotice(t *testing.T) {
 	for name, raisedBefore := range map[string]bool{"notice raised before": true, "no notice before": false} {
 		t.Run(name, func(t *testing.T) {
 			box := newIMAPFollowBox(t, "")
 			if raisedBefore {
 				box.passDelay()
-				if notices := box.followNotices(t); len(notices) != 1 {
-					t.Fatalf("notices = %+v, want one before the send moves", notices)
-				}
+				syncIMAP(t, box.account)
+			}
+			before := standingNotices(t, box.account)
+			if raisedBefore != (len(before) == 1) {
+				t.Fatalf("notices = %v before the folder is renumbered, want one: %t", before, raisedBefore)
 			}
 			box.leaveOnlyARetiredCopy(t)
 			box.passDelay()
 			syncIMAP(t, box.account)
-			if standing := standingNotices(t, box.account); len(standing) != 0 {
-				t.Fatalf("notices = %v, want none for a send that left the folder", standing)
+			if standing := standingNotices(t, box.account); !slices.Equal(standing, before) {
+				t.Fatalf("notices = %v after a complete pass, want %v unchanged", standing, before)
 			}
 			if entries := followupsOf(t, box.account).Entries; len(entries) != 0 {
 				t.Fatalf("follow-ups = %+v, want none", entries)
@@ -142,7 +143,50 @@ func TestIMAPSendKnownOnlyByItsRetiredCopyIsNotTracked(t *testing.T) {
 			if copies := box.questions(t); len(copies) != 0 {
 				t.Fatalf("stored copies of the send = %+v, want the retired one evicted", copies)
 			}
+			syncIMAP(t, box.account)
+			if standing := standingNotices(t, box.account); len(standing) != 0 {
+				t.Fatalf("notices = %v, want none once the send is no longer stored", standing)
+			}
 		})
+	}
+}
+
+func TestIMAPReplyWithdrawsTheNoticeOfASendKnownOnlyByItsRetiredCopy(t *testing.T) {
+	box := newIMAPFollowBox(t, "")
+	box.passDelay()
+	syncIMAP(t, box.account)
+	box.leaveOnlyARetiredCopy(t)
+	if standing := standingNotices(t, box.account); len(standing) != 1 {
+		t.Fatalf("notices = %v before the reply, want one", standing)
+	}
+	box.fake.add(box.inbox, box.replyRaw(friendAddress, "", imapPlainType))
+	syncIMAP(t, box.account)
+	if copies := box.questions(t); len(copies) != 1 {
+		t.Fatalf("stored copies of the send = %+v, want the retired one", copies)
+	}
+	if standing := standingNotices(t, box.account); len(standing) != 0 {
+		t.Fatalf("notices = %v after the reply, want none", standing)
+	}
+}
+
+func TestIMAPDelayChangedOnARetiredCopyRaisesItsNoticeOnceTheSendIsReadAgain(t *testing.T) {
+	box := newIMAPFollowBox(t, "")
+	box.passDelay()
+	syncIMAP(t, box.account)
+	before := standingNotices(t, box.account)
+	box.leaveOnlyARetiredCopy(t)
+	change := editCall(t, contracts.ConnectorConfig{}, folderAll, map[string]string{paramID: box.questions(t)[0].ID, paramDelay: "2d"})
+	if _, err := followupSet(t.Context(), box.account, change); err != nil {
+		t.Fatal(err)
+	}
+	syncIMAP(t, box.account)
+	if standing := standingNotices(t, box.account); len(before) != 1 || len(standing) != 0 {
+		t.Fatalf("notices = %v then %v after the change of delay, want one then none", before, standing)
+	}
+	box.account.examinable = maxStoredMessages
+	syncIMAP(t, box.account)
+	if standing := standingNotices(t, box.account); len(standing) != 1 || standing[0] == before[0] {
+		t.Fatalf("notices = %v once the send is read again, want one at the new due time", standing)
 	}
 }
 
