@@ -81,7 +81,11 @@ func newConnectorWith(files fileOps, clock func() time.Time, client, forge *http
 	return contracts.NewConnector(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),
 		operations...,
-	).WithHooks(contracts.ConnectorHooks{
+	).WithHooks(connectorHooks(client, api, backoff, guards, files, clock))
+}
+
+func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files fileOps, clock func() time.Time) contracts.ConnectorHooks {
+	return contracts.ConnectorHooks{
 		Holds:       holds,
 		Forget:      forget,
 		Sync:        syncMailbox(client, api, backoff, guards, files, clock),
@@ -90,7 +94,7 @@ func newConnectorWith(files fileOps, clock func() time.Time, client, forge *http
 		NotifyEvery: SyncEvery,
 		Acknowledge: acknowledgeOperator(guards),
 		Peer:        newMetadataSearch(api, client, backoff).peer,
-	})
+	}
 }
 
 func mailboxParam() contracts.OperationParam {
