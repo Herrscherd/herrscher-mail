@@ -25,7 +25,7 @@ func outboxText(view contracts.TextView) (string, error) {
 		lines = append(lines, outboxLine(view, entry))
 	}
 	if listing.Truncated {
-		lines = append(lines, view.Text(keyOutboxTruncated, map[string]any{"Shown": len(listing.Entries), "Total": listing.Total}))
+		lines = append(lines, view.Text(keyOutboxTruncated, map[string]any{textShown: len(listing.Entries), textTotal: listing.Total}))
 	}
 	return strings.Join(lines, "\n"), nil
 }

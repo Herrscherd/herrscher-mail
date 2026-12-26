@@ -42,6 +42,9 @@ type listing struct {
 const (
 	textValue      = "Value"
 	textMailbox    = "Mailbox"
+	textShown      = "Shown"
+	textTotal      = "Total"
+	helpParamID    = "mail.param.id"
 	textLimit      = "Limit"
 	textName       = "Name"
 	keyLsTruncated = "mail.ls.truncated"
@@ -146,6 +149,10 @@ func readText(view contracts.TextView) (string, error) {
 	if err := json.Unmarshal(view.Data, &message); err != nil {
 		return "", err
 	}
+	return messageText(view, message), nil
+}
+
+func messageText(view contracts.TextView, message fullMessage) string {
 	head := []string{
 		view.Text("mail.read.subject", map[string]any{textValue: message.Subject}),
 		view.Text("mail.read.from", map[string]any{textValue: message.From}),
@@ -161,7 +168,7 @@ func readText(view contracts.TextView) (string, error) {
 	if message.Truncated {
 		text += "\n\n" + view.Text("mail.read.truncated", nil)
 	}
-	return text, nil
+	return text
 }
 
 func labelsText(view contracts.TextView) (string, error) {
@@ -199,7 +206,7 @@ func readingOperations() []contracts.Operation[*account] {
 	return []contracts.Operation[*account]{
 		contracts.NewOperation(contracts.OperationSpec{
 			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
+			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpParamID, Role: contracts.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, read).WithText(readText),
 		contracts.NewOperation(contracts.OperationSpec{

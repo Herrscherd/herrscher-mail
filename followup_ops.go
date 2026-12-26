@@ -134,7 +134,7 @@ func followupsText(view contracts.TextView) (string, error) {
 		lines = append(lines, followupLine(view, listing.Entries[index]))
 	}
 	if listing.Truncated {
-		lines = append(lines, view.Text(keyFollowupsTruncated, map[string]any{"Shown": len(listing.Entries), "Total": listing.Total}))
+		lines = append(lines, view.Text(keyFollowupsTruncated, map[string]any{textShown: len(listing.Entries), textTotal: listing.Total}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -159,7 +159,7 @@ func followupOperation() contracts.Operation[*account] {
 		Name: operationFollowup, Help: "mail.op.followup", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
 		Params: []contracts.OperationParam{
 			mailboxParam(), folderParam(),
-			{Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true},
+			{Name: paramID, Help: helpParamID, Role: contracts.ParamValue, Required: true},
 			{Name: paramDelay, Help: "mail.param.delay", Role: contracts.ParamValue, Required: true},
 		},
 		MaxDataBytes: messageDataBytes,

@@ -1103,5 +1103,75 @@
     "id": "mail.error.imap_search",
     "description": "Error imap_search",
     "other": "la recherche par adresse n'est pas disponible sur une boîte IMAP"
+  },
+  {
+    "id": "mail.op.thread",
+    "description": "Help of the operation thread",
+    "other": "lister les messages d'un fil, du plus ancien au plus récent, avec son résumé et son état"
+  },
+  {
+    "id": "mail.op.digest",
+    "description": "Help of the operation digest",
+    "other": "écrire le résumé du fil d'un message, jusqu'à ce message, un point par ligne"
+  },
+  {
+    "id": "mail.op.digest-remove",
+    "description": "Help of the operation digest-remove",
+    "other": "supprimer le résumé du fil d'un message"
+  },
+  {
+    "id": "mail.op.digests",
+    "description": "Help of the operation digests",
+    "other": "lister les résumés écrits, du plus récent au plus ancien, avec leur état"
+  },
+  {
+    "id": "mail.param.summary",
+    "description": "Help of the parameter summary",
+    "other": "le texte du résumé du fil"
+  },
+  {
+    "id": "mail.param.points",
+    "description": "Help of the parameter points",
+    "other": "les points du résumé, un par ligne"
+  },
+  {
+    "id": "mail.error.bad_digest",
+    "description": "Error for a summary that is empty or too large",
+    "other": "un résumé tient en texte, au plus 20 points de 300 octets chacun et 8 Kio de texte"
+  },
+  {
+    "id": "mail.error.digests_unreadable",
+    "description": "Error for a file of summaries that cannot be read",
+    "other": "le fichier des résumés ne peut pas être lu : il est conservé tel quel"
+  },
+  {
+    "id": "mail.digest.state.current",
+    "description": "State of a summary that covers every message of its thread",
+    "other": "à jour"
+  },
+  {
+    "id": "mail.digest.state.stale",
+    "description": "State of a summary that misses a message of its thread",
+    "other": "dépassé"
+  },
+  {
+    "id": "mail.thread.digest",
+    "description": "Head of the summary shown above a thread",
+    "other": "résumé {{.State}}, écrit le {{.Written}}"
+  },
+  {
+    "id": "mail.thread.truncated",
+    "description": "Last line of a thread cut at its bound",
+    "other": "affiche les {{.Shown}} derniers messages sur {{.Total}}"
+  },
+  {
+    "id": "mail.digests.empty",
+    "description": "Text of an empty list of summaries",
+    "other": "aucun résumé dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.digests.truncated",
+    "description": "Last line of a summary listing cut at its bound",
+    "other": "affiche {{.Shown}} résumés sur {{.Total}}"
   }
 ]

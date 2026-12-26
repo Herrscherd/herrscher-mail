@@ -80,6 +80,7 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 		draftOperations(probe),
 		sendOperations(probe),
 		followupOperations(),
+		digestOperations(),
 	)
 	return contracts.NewConnector(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),

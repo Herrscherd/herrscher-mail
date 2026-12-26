@@ -1103,5 +1103,75 @@
     "id": "mail.error.imap_search",
     "description": "Error imap_search",
     "other": "the address search is not available on an IMAP mailbox"
+  },
+  {
+    "id": "mail.op.thread",
+    "description": "Help of the operation thread",
+    "other": "list the messages of a thread, oldest first, with its summary and its state"
+  },
+  {
+    "id": "mail.op.digest",
+    "description": "Help of the operation digest",
+    "other": "write the summary of the thread of a message, up to that message, one point per line"
+  },
+  {
+    "id": "mail.op.digest-remove",
+    "description": "Help of the operation digest-remove",
+    "other": "remove the summary of the thread of a message"
+  },
+  {
+    "id": "mail.op.digests",
+    "description": "Help of the operation digests",
+    "other": "list the summaries written, newest first, with their state"
+  },
+  {
+    "id": "mail.param.summary",
+    "description": "Help of the parameter summary",
+    "other": "the text of the summary of the thread"
+  },
+  {
+    "id": "mail.param.points",
+    "description": "Help of the parameter points",
+    "other": "the points of the summary, one per line"
+  },
+  {
+    "id": "mail.error.bad_digest",
+    "description": "Error for a summary that is empty or too large",
+    "other": "a summary holds text, at most 20 points of 300 bytes each and 8 KiB of text"
+  },
+  {
+    "id": "mail.error.digests_unreadable",
+    "description": "Error for a file of summaries that cannot be read",
+    "other": "the file of summaries cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.digest.state.current",
+    "description": "State of a summary that covers every message of its thread",
+    "other": "current"
+  },
+  {
+    "id": "mail.digest.state.stale",
+    "description": "State of a summary that misses a message of its thread",
+    "other": "stale"
+  },
+  {
+    "id": "mail.thread.digest",
+    "description": "Head of the summary shown above a thread",
+    "other": "summary {{.State}}, written {{.Written}}"
+  },
+  {
+    "id": "mail.thread.truncated",
+    "description": "Last line of a thread cut at its bound",
+    "other": "showing the last {{.Shown}} of {{.Total}} messages"
+  },
+  {
+    "id": "mail.digests.empty",
+    "description": "Text of an empty list of summaries",
+    "other": "no summary in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.digests.truncated",
+    "description": "Last line of a summary listing cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} summaries"
   }
 ]
