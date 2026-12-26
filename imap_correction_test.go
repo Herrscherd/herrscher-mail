@@ -1,12 +1,8 @@
 package mail
 
 import (
-	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +13,7 @@ import (
 	contracts "github.com/Herrscherd/herrscher-contracts"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/imap"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -47,14 +44,14 @@ func imapSettingsOf(t *testing.T, a *account) *imapSettings {
 
 func shortTimeouts(t *testing.T, a *account) {
 	t.Helper()
-	imapSettingsOf(t, a).timeouts = imapTimeouts{handshake: imapShortTimeout, command: imapShortTimeout}
+	imapSettingsOf(t, a).timeouts = imap.Timeouts{Handshake: imapShortTimeout, Command: imapShortTimeout}
 }
 
 func TestIMAPExclusionJudgesTheAddressesBeyondACutHeader(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
-	fake.setHeaderCut(imapHeaderKeep)
-	pad := "X-Pad: " + strings.Repeat("a", imapHeaderKeep) + "\r\n"
+	fake.setHeaderCut(imap.HeaderKeep)
+	pad := "X-Pad: " + strings.Repeat("a", imap.HeaderKeep) + "\r\n"
 	fake.add(inbox, pad+fakeRawFrom("promo@newsletter.test", "Promo", "buy"))
 	kept := fake.add(inbox, pad+fakeRawFrom("alice@example.test", "Kept", "hi"))
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingExclude: "newsletter.test", settingFingerprint: fake.leaf}), fakeIMAPPassword)
@@ -232,7 +229,7 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	syncIMAP(t, a)
 	fake.setModseq(10)
 	syncIMAP(t, a)
-	incremental := "UID FETCH " + uidSet([]uint32{uid}) + " (UID FLAGS) (CHANGEDSINCE"
+	incremental := "UID FETCH " + fmt.Sprint(uid) + " (UID FLAGS) (CHANGEDSINCE"
 	before := fake.sent(incremental)
 	fake.setModseq(2)
 	fake.setFlags(inbox, uid, `\Seen`)
@@ -245,61 +242,6 @@ func TestIMAPModseqGoingBackwardRefreshesEveryFlag(t *testing.T) {
 	}
 	if got := bySubject(t, lib)["Flagged later"].LabelIDs; slices.Contains(got, mailbox.UnreadLabel) {
 		t.Fatalf("labels = %v after a flag change under a rewound modseq, want no UNREAD", got)
-	}
-}
-
-func TestIMAPStatusTextKeepsItsCodeAndItsRemainder(t *testing.T) {
-	c := &imapConn{reader: bufio.NewReader(strings.NewReader("* OK [UIDVALIDITY 7] Dossier (vide) \"x\" fin\r\n")), left: imapCommandBytes}
-	line, err := c.readLine()
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := responseCode(line)
-	if code.name != "UIDVALIDITY" || code.argument != "7" {
-		t.Fatalf("response code = %+v, want UIDVALIDITY 7", code)
-	}
-	if got := line[len(line)-1].text; got != `Dossier (vide) "x" fin` {
-		t.Fatalf("status remainder = %q", got)
-	}
-}
-
-func TestIMAPStatusTextOverItsLimitIsRefused(t *testing.T) {
-	long := "* OK " + strings.Repeat("a", imapMaxQuoted+1) + "\r\n"
-	c := &imapConn{reader: bufio.NewReader(strings.NewReader(long)), left: imapCommandBytes}
-	if _, err := c.readLine(); !errors.Is(err, ErrIMAPOversized) {
-		t.Fatalf("readLine = %v, want ErrIMAPOversized", err)
-	}
-}
-
-func TestIMAPHostileServerCannotSendEndlessLines(t *testing.T) {
-	client, server := net.Pipe()
-	t.Cleanup(func() { closeQuietly(client); closeQuietly(server) })
-	go func() {
-		reader := bufio.NewReader(server)
-		if _, err := reader.ReadString('\n'); err != nil {
-			return
-		}
-		for range imapMaxLines + 10 {
-			if _, err := io.WriteString(server, "* 1 EXISTS\r\n"); err != nil {
-				return
-			}
-		}
-	}()
-	c := &imapConn{raw: client, conn: client, reader: bufio.NewReader(client), stop: func() bool { return true }, command: 5 * time.Second}
-	err := withWatchdog(t, nil, func() error {
-		_, runErr := c.run("NOOP")
-		return runErr
-	})
-	if !errors.Is(err, ErrIMAPOversized) {
-		t.Fatalf("run = %v, want ErrIMAPOversized after the line cap", err)
-	}
-}
-
-func TestIMAPHostileServerCannotSendEndlessValues(t *testing.T) {
-	line := "* " + strings.Repeat("a ", imapMaxValues+10) + "\r\n"
-	c := &imapConn{reader: bufio.NewReader(strings.NewReader(line)), left: imapCommandBytes}
-	if _, err := c.readLine(); !errors.Is(err, ErrIMAPOversized) {
-		t.Fatalf("readLine = %v, want ErrIMAPOversized after the value cap", err)
 	}
 }
 
@@ -323,7 +265,7 @@ func TestIMAPSilentCommandTimesOutAsANetworkError(t *testing.T) {
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	fake.setSilentOn("UID SEARCH")
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	imapSettingsOf(t, a).timeouts = imapTimeouts{handshake: time.Minute, command: imapShortTimeout}
+	imapSettingsOf(t, a).timeouts = imap.Timeouts{Handshake: time.Minute, Command: imapShortTimeout}
 	err := withWatchdog(t, fake, func() error {
 		_, passErr := passIMAP(t, a)
 		return passErr
@@ -352,13 +294,6 @@ func TestIMAPNonASCIIPasswordIsRefusedBeforeLogin(t *testing.T) {
 	}
 	if got := fake.sent("LOGIN"); got != 0 {
 		t.Fatalf("LOGIN sent %d times, want none", got)
-	}
-}
-
-func TestIMAPLoginRefusesLineBreaks(t *testing.T) {
-	c := &imapConn{}
-	if err := c.login("user\r\nT9 LOGOUT", "pw"); !errors.Is(err, ErrIMAPSetting) {
-		t.Fatalf("login = %v, want ErrIMAPSetting", err)
 	}
 }
 
@@ -435,25 +370,6 @@ func TestIMAPWindowIsNewestFirstAndSharedAcrossFolders(t *testing.T) {
 	if got := s.window([]uint32{5}); len(got) != 0 {
 		t.Fatalf("window after the budget = %v, want none", got)
 	}
-}
-
-func FuzzIMAPReader(f *testing.F) {
-	f.Add([]byte("* 1 FETCH (UID 5 FLAGS (\\Seen))\r\n"))
-	f.Add([]byte("* OK [UIDVALIDITY 1] x\r\n"))
-	f.Add([]byte("* 1 FETCH (BODY[HEADER.FIELDS (FROM)]<0> {3}\r\nabc)\r\n"))
-	f.Add([]byte("* LIST (\\HasNoChildren) \"/\" {4}\r\nINBOX\r\n"))
-	f.Fuzz(func(t *testing.T, data []byte) {
-		c := &imapConn{reader: bufio.NewReader(bytes.NewReader(data))}
-		for range 64 {
-			c.left, c.values = imapCommandBytes, 0
-			if _, err := c.readLine(); err != nil {
-				return
-			}
-			if c.values > imapMaxValues {
-				t.Fatalf("values = %d, above the cap %d", c.values, imapMaxValues)
-			}
-		}
-	})
 }
 
 func TestIMAPBodyIsFetchedWithPeek(t *testing.T) {
@@ -533,5 +449,19 @@ func TestIMAPUIDValidityReturningToAnEarlierEpochKeepsItsEntry(t *testing.T) {
 	fake.setValidity(inbox, 1)
 	if _, found := bySubject(t, syncIMAP(t, a))["One"]; !found {
 		t.Fatal("a message whose UIDVALIDITY came back to an earlier epoch was dropped")
+	}
+}
+
+func TestIMAPFoldersAreOpenedReadOnly(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawFrom("alice@example.test", "Read only", "hi"))
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	syncIMAP(t, a)
+	if got := fake.sent("EXAMINE"); got == 0 {
+		t.Fatal("no folder was opened with EXAMINE, want the read-only open")
+	}
+	if got := fake.sent("SELECT"); got != 0 {
+		t.Fatalf("SELECT sent %d times, want none: a SELECT opens the folder read-write", got)
 	}
 }

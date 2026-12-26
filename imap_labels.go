@@ -5,33 +5,44 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Herrscherd/herrscher-mail/internal/imap"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func systemLabelID(info imapFolderInfo) (string, bool) {
+const (
+	imapFolderLabelPrefix = "folder:"
+	imapFlagSeen          = `\seen`
+	imapFlagFlagged       = `\flagged`
+	imapAttrSent          = `\sent`
+	imapAttrDrafts        = `\drafts`
+	imapAttrTrash         = `\trash`
+	imapAttrJunk          = `\junk`
+)
+
+func systemLabelID(info imap.Folder) (string, bool) {
 	switch {
-	case strings.EqualFold(info.name, "INBOX"):
+	case strings.EqualFold(info.Name, "INBOX"):
 		return mailbox.InboxLabel, true
-	case slices.Contains(info.attrs, imapAttrSent):
+	case slices.Contains(info.Attrs, imapAttrSent):
 		return mailbox.SentLabel, true
-	case slices.Contains(info.attrs, imapAttrDrafts):
+	case slices.Contains(info.Attrs, imapAttrDrafts):
 		return mailbox.DraftLabel, true
-	case slices.Contains(info.attrs, imapAttrTrash):
+	case slices.Contains(info.Attrs, imapAttrTrash):
 		return mailbox.TrashLabel, true
-	case slices.Contains(info.attrs, imapAttrJunk):
+	case slices.Contains(info.Attrs, imapAttrJunk):
 		return mailbox.SpamLabel, true
 	}
 	return "", false
 }
 
-func folderLabelID(info imapFolderInfo) string {
+func folderLabelID(info imap.Folder) string {
 	if id, system := systemLabelID(info); system {
 		return id
 	}
-	return imapFolderLabelPrefix + info.name
+	return imapFolderLabelPrefix + info.Name
 }
 
-func labelsFor(info imapFolderInfo, flags []string) []string {
+func labelsFor(info imap.Folder, flags []string) []string {
 	labels := []string{folderLabelID(info)}
 	if !slices.Contains(flags, imapFlagSeen) {
 		labels = append(labels, mailbox.UnreadLabel)
@@ -46,14 +57,14 @@ func hasControlName(name string) bool {
 	return strings.ContainsAny(name, "\r\n\x00")
 }
 
-func sortFolders(folders []imapFolderInfo) {
-	rank := func(folder imapFolderInfo) int {
-		if strings.EqualFold(folder.name, "INBOX") {
+func sortFolders(folders []imap.Folder) {
+	rank := func(folder imap.Folder) int {
+		if strings.EqualFold(folder.Name, "INBOX") {
 			return 0
 		}
 		return 1
 	}
-	slices.SortStableFunc(folders, func(a, b imapFolderInfo) int {
-		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.name, b.name))
+	slices.SortStableFunc(folders, func(a, b imap.Folder) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.Name, b.Name))
 	})
 }

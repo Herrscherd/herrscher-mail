@@ -666,3 +666,7 @@ func (s imapSecrets) Secret(_ context.Context, key string) (contracts.ConnectorS
 func (imapSecrets) Replace(context.Context, string, contracts.ConnectorSecret) error {
 	return errors.New("the IMAP connector replaces no secret")
 }
+
+func closeQuietly(closer io.Closer) {
+	_ = closer.Close()
+}
