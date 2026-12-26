@@ -1,4 +1,4 @@
-package mail
+package mailbox
 
 import (
 	"maps"
@@ -19,21 +19,21 @@ const (
 	excerptElision = "..."
 )
 
-type foldTable struct {
+type FoldTable struct {
 	latin  *[latinLimit]string
 	others map[rune]string
 }
 
-func newFoldTable() *foldTable {
+func NewFoldTable() *FoldTable {
 	var latin [latinLimit]string
 	for index := range latinLimit {
 		latin[index] = foldRuneSlow(rune(index))
 	}
-	return &foldTable{latin: &latin, others: make(map[rune]string)}
+	return &FoldTable{latin: &latin, others: make(map[rune]string)}
 }
 
-func (t *foldTable) fork() *foldTable {
-	return &foldTable{latin: t.latin, others: maps.Clone(t.others)}
+func (t *FoldTable) Fork() *FoldTable {
+	return &FoldTable{latin: t.latin, others: maps.Clone(t.others)}
 }
 
 func newFold() transform.Transformer {
@@ -48,7 +48,7 @@ func foldRuneSlow(character rune) string {
 	return folded
 }
 
-func (t *foldTable) runeFold(character rune) string {
+func (t *FoldTable) runeFold(character rune) string {
 	if character < latinLimit {
 		return t.latin[character]
 	}
@@ -60,7 +60,7 @@ func (t *foldTable) runeFold(character rune) string {
 	return folded
 }
 
-func (t *foldTable) text(raw string) string {
+func (t *FoldTable) Text(raw string) string {
 	return t.fold(norm.NFC.String(raw), false).text
 }
 
@@ -69,7 +69,7 @@ type foldedText struct {
 	origins []int
 }
 
-func (t *foldTable) fold(composed string, traced bool) foldedText {
+func (t *FoldTable) fold(composed string, traced bool) foldedText {
 	folded := make([]byte, 0, len(composed))
 	var origins []int
 	inSpace := false
@@ -94,7 +94,7 @@ func (t *foldTable) fold(composed string, traced bool) foldedText {
 	return foldedText{text: string(folded), origins: origins}
 }
 
-func (t *foldTable) excerpt(raw string, terms []string) string {
+func (t *FoldTable) Excerpt(raw string, terms []string) string {
 	composed := norm.NFC.String(raw)
 	folded := t.fold(composed, true)
 	first := len(folded.text)

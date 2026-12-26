@@ -1,4 +1,4 @@
-package mail
+package mailbox
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 )
 
 func TestFoldMatchesTheFormsOfOneText(t *testing.T) {
-	folds := newFoldTable()
+	folds := NewFoldTable()
 	cases := []struct{ name, left, right string }{
 		{"decomposed accent", "e\u0301te\u0301", "ÉTÉ"},
 		{"sharp s", "Straße", "STRASSE"},
@@ -18,21 +18,21 @@ func TestFoldMatchesTheFormsOfOneText(t *testing.T) {
 		{"runs of spaces", "a \t\u00a0\nb", "A b"},
 	}
 	for _, item := range cases {
-		if left, right := folds.text(item.left), folds.text(item.right); left != right || left == "" {
+		if left, right := folds.Text(item.left), folds.Text(item.right); left != right || left == "" {
 			t.Errorf("%s: %q folds to %q and %q to %q, want the same text", item.name, item.left, left, item.right, right)
 		}
 	}
 }
 
 func TestExcerptStartsAtTheFirstMatchOfTheOriginalText(t *testing.T) {
-	folds := newFoldTable()
+	folds := NewFoldTable()
 	before := strings.Repeat("ß", excerptBefore+5)
-	got := folds.excerpt(before+"  Échéance\n demain "+strings.Repeat("é", excerptAfter), []string{"zzz", "demain", "echeance dem", "demain"})
+	got := folds.Excerpt(before+"  Échéance\n demain "+strings.Repeat("é", excerptAfter), []string{"zzz", "demain", "echeance dem", "demain"})
 	want := excerptElision + strings.Repeat("ß", excerptBefore-2) + " Échéance demain " + strings.Repeat("é", excerptAfter-len([]rune("Échéance\n demain "))) + excerptElision
 	if got != want {
 		t.Fatalf("excerpt = %q, want %q", got, want)
 	}
-	if got = folds.excerpt("Bonjour", []string{"absent"}); got != "" {
+	if got = folds.Excerpt("Bonjour", []string{"absent"}); got != "" {
 		t.Fatalf("excerpt = %q, want none without a match", got)
 	}
 }

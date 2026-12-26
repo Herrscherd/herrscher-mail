@@ -44,7 +44,7 @@ type optionalValue[T any] struct {
 }
 
 type searchRequest struct {
-	folds      *foldTable
+	folds      *mailbox.FoldTable
 	folder     string
 	terms      []string
 	from       string
@@ -154,7 +154,7 @@ func valueOf(call contracts.OperationCall, name string) string {
 }
 
 func parseSearch(call contracts.OperationCall) (searchRequest, error) {
-	request := searchRequest{folder: valueOf(call, paramFolder), folds: newFoldTable()}
+	request := searchRequest{folder: valueOf(call, paramFolder), folds: mailbox.NewFoldTable()}
 	if request.folder == "" {
 		request.folder = folderAll
 	}
@@ -230,7 +230,7 @@ func (r *searchRequest) queryTerms(raw string) ([]string, error) {
 	}
 	var terms []string
 	for _, word := range words {
-		if folded := r.folds.text(word); folded != "" {
+		if folded := r.folds.Text(word); folded != "" {
 			terms = append(terms, folded)
 		}
 	}
@@ -270,7 +270,7 @@ func (r *searchRequest) addressFilter(call contracts.OperationCall, name string)
 	if len(raw) > maxQueryBytes {
 		return "", badParamError{name: name}
 	}
-	return r.folds.text(raw), nil
+	return r.folds.Text(raw), nil
 }
 
 func optionalFlag(call contracts.OperationCall, name string) (optionalValue[bool], error) {
@@ -348,7 +348,7 @@ func (r *searchRequest) readers() []searchRequest {
 	readers := make([]searchRequest, min(runtime.GOMAXPROCS(0), maxSearchReaders))
 	for index := range readers {
 		readers[index] = *r
-		readers[index].folds = r.folds.fork()
+		readers[index].folds = r.folds.Fork()
 	}
 	return readers
 }
@@ -404,10 +404,10 @@ func (r *searchRequest) flagged(message mailbox.Message) bool {
 }
 
 func (r *searchRequest) correspondents(message mailbox.Message) bool {
-	if r.from != "" && !strings.Contains(r.folds.text(message.From+" "+message.Sender), r.from) {
+	if r.from != "" && !strings.Contains(r.folds.Text(message.From+" "+message.Sender), r.from) {
 		return false
 	}
-	return r.to == "" || strings.Contains(r.folds.text(message.To+" "+message.Cc+" "+message.Bcc), r.to)
+	return r.to == "" || strings.Contains(r.folds.Text(message.To+" "+message.Cc+" "+message.Bcc), r.to)
 }
 
 func (r *searchRequest) wordsIn(message mailbox.Message) bool {
@@ -429,12 +429,12 @@ func (r *searchRequest) corpusOf(message mailbox.Message) string {
 	for _, attachment := range message.Attachments {
 		parts = append(parts, attachment.Name)
 	}
-	return r.folds.text(strings.Join(parts, corpusSeparator))
+	return r.folds.Text(strings.Join(parts, corpusSeparator))
 }
 
 func (r *searchRequest) excerpt(message mailbox.Message) string {
 	for _, field := range []string{message.Body, message.Subject} {
-		if excerpt := r.folds.excerpt(field, r.terms); excerpt != "" {
+		if excerpt := r.folds.Excerpt(field, r.terms); excerpt != "" {
 			return excerpt
 		}
 	}

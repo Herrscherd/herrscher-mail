@@ -353,7 +353,7 @@ func TestSearchReadsNoFurtherThanTheWindowThatFillsItsLimit(t *testing.T) {
 		makeMessageUnreadable(t, root, fmt.Sprintf("m%04d", index))
 	}
 	box := account{root: root}
-	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
+	request := searchRequest{folds: mailbox.NewFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 3}
 	matched, err := box.search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatalf("a search filled by its first window read further: %v", err)
@@ -396,7 +396,7 @@ func TestSearchNeverFailsOnAnExcludedMessageItCannotRead(t *testing.T) {
 		mailbox.Message{ID: "visible", From: "Ada <ada@shop.example>", Subject: "Budget", Date: syncWhen()},
 	)
 	makeMessageUnreadable(t, lib.root, "secret")
-	request := searchRequest{folds: newFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
+	request := searchRequest{folds: mailbox.NewFoldTable(), folder: folderAll, terms: []string{"budget"}, limit: 10}
 	excluding := account{root: lib.root, exclusions: mustExclude(t, "secret.example")}
 	matched, err := excluding.search(context.Background(), lib, request, placement{})
 	if err != nil {
@@ -422,8 +422,8 @@ func TestSearchReadsManyNonLatinMessagesAtOnce(t *testing.T) {
 		messages = append(messages, mailbox.Message{ID: fmt.Sprintf("k%04d", index), Subject: "Отчёт", Body: string(body), Date: syncWhen()})
 	}
 	lib := storeMessages(t, messages...)
-	folds := newFoldTable()
-	request := searchRequest{folds: folds, folder: folderAll, terms: []string{folds.text("ОТЧЕТ")}, limit: ListMessages}
+	folds := mailbox.NewFoldTable()
+	request := searchRequest{folds: folds, folder: folderAll, terms: []string{folds.Text("ОТЧЕТ")}, limit: ListMessages}
 	matched, err := (&account{root: lib.root, files: osFiles()}).search(context.Background(), lib, request, placement{})
 	if err != nil {
 		t.Fatal(err)

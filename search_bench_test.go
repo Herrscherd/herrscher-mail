@@ -98,15 +98,15 @@ func BenchmarkSearchOverFiveThousandMessages(b *testing.B) {
 func BenchmarkFoldOfANonLatinBody(b *testing.B) {
 	body := strings.Repeat("Счёт за март готов ", 5000)
 	for range b.N {
-		newFoldTable().text(body)
+		mailbox.NewFoldTable().Text(body)
 	}
 }
 
 func BenchmarkExcerptOfARepetitiveBody(b *testing.B) {
 	body := strings.Repeat("a", mailbox.MaxStoredBytes)
 	terms := []string{strings.Repeat("a", maxQueryBytes-1) + "b"}
-	folds := newFoldTable()
+	folds := mailbox.NewFoldTable()
 	for range b.N {
-		folds.excerpt(body, terms)
+		folds.Excerpt(body, terms)
 	}
 }
