@@ -13,6 +13,8 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 var errInjected = errors.New("injected failure")
@@ -567,12 +569,14 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 	}
 }
 
+const foldedHeaderLimit = 998
+
 func TestAHeaderThatCannotBeFoldedIsRefusedBeforeTheQueue(t *testing.T) {
 	instance, connector, config, fake := outboxFixture(t)
-	unbroken := strings.Repeat("a", maxHeaderLine)
+	unbroken := strings.Repeat("a", foldedHeaderLimit)
 	for name, values := range map[string]map[string]string{
-		headerSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
-		headerTo:      {paramSubject: "Bonjour", paramRecipients: unbroken + "@partner.test"},
+		mimetext.HeaderSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
+		mimetext.HeaderTo:      {paramSubject: "Bonjour", paramRecipients: unbroken + "@partner.test"},
 	} {
 		values[paramFrom] = fakeAddress
 		values[paramBody] = "Corps"

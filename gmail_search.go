@@ -126,9 +126,9 @@ func (c gmailClient) searchIDs(ctx context.Context, criteria string, limit int) 
 func (m rawMessage) metadataResult() mailapi.MailMetadata {
 	return mailapi.MailMetadata{
 		ID:         m.ID,
-		Subject:    mimetext.DecodeText(m.headerValue(headerSubject)),
-		From:       firstAddress(m.headerValue(headerFrom)),
-		Recipients: recipientAddresses(m.headerValue(headerTo), m.headerValue(headerCc)),
+		Subject:    mimetext.DecodeText(m.headerValue(mimetext.HeaderSubject)),
+		From:       firstAddress(m.headerValue(mimetext.HeaderFrom)),
+		Recipients: recipientAddresses(m.headerValue(mimetext.HeaderTo), m.headerValue(mimetext.HeaderCc)),
 		Date:       m.date(),
 	}
 }

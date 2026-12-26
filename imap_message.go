@@ -66,7 +66,7 @@ func headerFields(identity string, header textproto.MIMEHeader, labels []string,
 		References: field("References"),
 		Date:       date.UTC(),
 
-		AutoSubmitted: field(headerAutoSubmitted),
+		AutoSubmitted: field(mimetext.HeaderAutoSubmitted),
 		ContentType:   mimetext.MediaType(header),
 	}
 	return withLabels(message, labels)

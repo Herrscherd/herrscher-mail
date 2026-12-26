@@ -76,7 +76,7 @@ func decodeRun(run string) string {
 		parts = append(parts, text)
 	}
 	text := strings.Join(parts, "")
-	if !utf8.ValidString(text) || hasControl(text) {
+	if !utf8.ValidString(text) || strings.IndexFunc(text, unicode.IsControl) >= 0 {
 		return run
 	}
 	return text
@@ -113,7 +113,7 @@ func addressesWithEncodedNames(header string) ([]*mail.Address, error) {
 func displayAddress(address *mail.Address) string {
 	spec := (&mail.Address{Address: address.Address}).String()
 	switch name := DecodeText(strings.ReplaceAll(address.Name, "\t", " ")); {
-	case name == "" || hasControl(name):
+	case name == "" || strings.IndexFunc(name, unicode.IsControl) >= 0:
 		return spec[1 : len(spec)-1]
 	case needsQuotes(name):
 		return quotedName(name) + " " + spec
@@ -130,8 +130,4 @@ func needsQuotes(name string) bool {
 
 func quotedName(name string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
-}
-
-func hasControl(text string) bool {
-	return strings.IndexFunc(text, unicode.IsControl) >= 0
 }

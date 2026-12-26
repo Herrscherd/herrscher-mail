@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 const defaultBackoff = time.Second
@@ -20,17 +22,6 @@ const (
 	maxResponseBytes = 8 << 20
 	maxAttempts      = 4
 	maxBackoff       = 30 * time.Second
-	headerFrom       = "From"
-	headerSender     = "Sender"
-	headerReplyTo    = "Reply-To"
-	headerTo         = "To"
-	headerCc         = "Cc"
-	headerBcc        = "Bcc"
-	headerSubject    = "Subject"
-	headerMessageID  = "Message-ID"
-	headerInReplyTo  = "In-Reply-To"
-	headerReferences = "References"
-	headerDate       = "Date"
 )
 
 const paramMaxResults = "maxResults"
@@ -44,7 +35,7 @@ func historyKinds() []string {
 }
 
 func metadataHeaders() []string {
-	return []string{headerFrom, headerSender, headerReplyTo, headerTo, headerCc, headerBcc, headerSubject, headerDate, headerMessageID, headerInReplyTo, headerReferences, headerAutoSubmitted}
+	return []string{mimetext.HeaderFrom, mimetext.HeaderSender, mimetext.HeaderReplyTo, mimetext.HeaderTo, mimetext.HeaderCc, mimetext.HeaderBcc, mimetext.HeaderSubject, mimetext.HeaderDate, mimetext.HeaderMessageID, mimetext.HeaderInReplyTo, mimetext.HeaderReferences, mimetext.HeaderAutoSubmitted}
 }
 
 type gmailClient struct {
@@ -300,8 +291,8 @@ func (m rawMessage) headerValue(name string) string {
 
 func (m rawMessage) addresses() []string {
 	return []string{
-		m.headerValue(headerFrom), m.headerValue(headerSender), m.headerValue(headerReplyTo),
-		m.headerValue(headerTo), m.headerValue(headerCc), m.headerValue(headerBcc),
+		m.headerValue(mimetext.HeaderFrom), m.headerValue(mimetext.HeaderSender), m.headerValue(mimetext.HeaderReplyTo),
+		m.headerValue(mimetext.HeaderTo), m.headerValue(mimetext.HeaderCc), m.headerValue(mimetext.HeaderBcc),
 	}
 }
 
