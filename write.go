@@ -103,9 +103,9 @@ func moveChange(destination string) (mailbox.Change, bool) {
 	case mailbox.FolderInbox:
 		return mailbox.Change{Add: []string{mailbox.InboxLabel}, Remove: []string{mailbox.TrashLabel, mailbox.SpamLabel}, ClearSnooze: true}, true
 	case mailbox.FolderArchive:
-		return mailbox.ArchiveChange(mailbox.InboxLabel), true
+		return mailbox.ArchiveChange(), true
 	case mailbox.FolderTrash:
-		return mailbox.TrashChange(mailbox.InboxLabel, mailbox.TrashLabel), true
+		return mailbox.TrashChange(), true
 	case mailbox.FolderSpam:
 		return mailbox.Change{Add: []string{mailbox.SpamLabel}, Remove: []string{mailbox.InboxLabel}, ClearSnooze: true}, true
 	}

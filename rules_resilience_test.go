@@ -26,7 +26,7 @@ func TestRuleErrorSurvivesAnImportInProgress(t *testing.T) {
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	corruptFile(t, config, disk.RulesFile)
+	corruptFile(t, config, "rules.json")
 	err := syncOnce(connector, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {
 		t.Fatalf("sync during an import returned %v, want the unreadable rules file reported", err)
@@ -39,7 +39,7 @@ func TestCorruptRulesFileDoesNotBlockArrival(t *testing.T) {
 		t.Fatal(err)
 	}
 	ruleSync(t, connector, config, fake)
-	corruptFile(t, config, disk.RulesFile)
+	corruptFile(t, config, "rules.json")
 	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
 	err := syncOnce(connector, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {

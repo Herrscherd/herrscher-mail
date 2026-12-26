@@ -36,7 +36,7 @@ func (s *gmailSync) doubtfulSnoozes(now time.Time) ([]string, error) {
 	var doubtful []string
 	err := s.guard.hold(func() error {
 		snoozes, err := s.library.Snoozes()
-		doubtful = snoozes.Doubtful(now, mailbox.InboxLabel, s.library.Indexed)
+		doubtful = snoozes.Doubtful(now, s.library.Indexed)
 		return err
 	})
 	return doubtful, err
@@ -107,7 +107,7 @@ func (s *gmailSync) putReleased(identifier string) error {
 	if err != nil {
 		return err
 	}
-	if message.HasAnyID(mailbox.TrashLabel, mailbox.SpamLabel) {
+	if message.InTrashOrSpam() {
 		return s.library.forgetSnoozes(identifier)
 	}
 	released := mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}}

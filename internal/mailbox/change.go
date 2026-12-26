@@ -15,13 +15,13 @@ type Change struct {
 }
 
 // ArchiveChange takes a message out of the inbox and clears its snooze.
-func ArchiveChange(inbox string) Change {
-	return Change{Remove: []string{inbox}, ClearSnooze: true}
+func ArchiveChange() Change {
+	return Change{Remove: []string{InboxLabel}, ClearSnooze: true}
 }
 
 // TrashChange moves a message from the inbox to the trash and clears its snooze.
-func TrashChange(inbox, trash string) Change {
-	return Change{Add: []string{trash}, Remove: []string{inbox}, ClearSnooze: true}
+func TrashChange() Change {
+	return Change{Add: []string{TrashLabel}, Remove: []string{InboxLabel}, ClearSnooze: true}
 }
 
 // Apply returns the labels of a message once the change is made.

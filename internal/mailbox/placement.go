@@ -16,7 +16,6 @@ const (
 	DefaultFolder = FolderInbox
 )
 
-// Names of the states a message can show.
 const (
 	stateUnread   = "unread"
 	stateStarred  = "starred"
@@ -67,13 +66,8 @@ func (p Placement) userLabel(folder string) bool {
 	return false
 }
 
-func (p Placement) trashedOrSpam(message Message) bool {
-	return message.HasID(TrashLabel) || message.HasID(SpamLabel)
-}
-
 func (p Placement) waiting(message Message) bool {
-	_, found := p.Snoozed[message.ID]
-	return found
+	return p.Snoozed.Holds(message.ID)
 }
 
 // In reports whether a message sits in a folder.
@@ -82,7 +76,7 @@ func (p Placement) In(message Message, folder string) bool {
 	case FolderAll:
 		return true
 	case FolderInbox:
-		return message.HasID(InboxLabel) && !p.trashedOrSpam(message) && !p.waiting(message)
+		return message.HasID(InboxLabel) && !message.InTrashOrSpam() && !p.waiting(message)
 	case folderStarred:
 		return message.Starred
 	case FolderSnoozed:
@@ -92,7 +86,7 @@ func (p Placement) In(message Message, folder string) bool {
 	case FolderDrafts:
 		return message.HasID(DraftLabel)
 	case FolderArchive:
-		return !message.HasID(InboxLabel) && !p.trashedOrSpam(message) && !message.HasID(DraftLabel) && !message.HasID(SentLabel) && !p.waiting(message)
+		return !message.HasID(InboxLabel) && !message.InTrashOrSpam() && !message.HasID(DraftLabel) && !message.HasID(SentLabel) && !p.waiting(message)
 	case FolderTrash:
 		return message.HasID(TrashLabel)
 	case FolderSpam:

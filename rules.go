@@ -71,8 +71,8 @@ func ruleSetParams() []contracts.OperationParam {
 	return append(params, conditionParams()...)
 }
 
-func (l *library) rules() ([]mailbox.Rule, error) {
-	stored, err := l.Rules()
+func (l *library) Rules() ([]mailbox.Rule, error) {
+	stored, err := l.Store.Rules()
 	if errors.Is(err, disk.ErrCorrupt) {
 		return nil, ErrRulesUnreadable
 	}
@@ -110,7 +110,7 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 	}
 	rule := mailbox.Rule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
 	err = box.guards.of(box.root).hold(func() error {
-		stored, readErr := lib.rules()
+		stored, readErr := lib.Rules()
 		if readErr != nil {
 			return readErr
 		}
@@ -139,7 +139,7 @@ func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (
 		return contracts.OperationOutput{}, err
 	}
 	err = box.guards.of(box.root).hold(func() error {
-		stored, readErr := lib.rules()
+		stored, readErr := lib.Rules()
 		if readErr != nil {
 			return readErr
 		}
@@ -184,7 +184,7 @@ func ruleNamed(box *account, name string) (mailbox.Rule, error) {
 	if err != nil {
 		return mailbox.Rule{}, err
 	}
-	stored, err := lib.rules()
+	stored, err := lib.Rules()
 	if err != nil {
 		return mailbox.Rule{}, err
 	}
@@ -200,7 +200,7 @@ func rulesList(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	stored, err := lib.rules()
+	stored, err := lib.Rules()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

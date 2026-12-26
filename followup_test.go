@@ -491,7 +491,7 @@ func TestAnEvictedReplyDoesNotRaiseANoticeForItsAnsweredSend(t *testing.T) {
 	if hasMessage(lib.List(), "r1") {
 		t.Fatal("the reply was not evicted, the scenario does not hold")
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestAnUnreadableFollowupsFileEvictsNothing(t *testing.T) {
 	fake.add(gmailMessage("a", "other@mail.example", "Un", "Bonjour", []string{mailbox.InboxLabel}, base))
 	fake.add(gmailMessage("b", "other@mail.example", "Deux", "Bonjour", []string{mailbox.InboxLabel}, base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 1)
-	if err := os.WriteFile(filepath.Join(a.root, disk.FollowupsFile), []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(a.root, "followups.json"), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.sync(t.Context()); !errors.Is(err, ErrFollowupsUnreadable) {
@@ -575,7 +575,7 @@ func TestAnUnreadableFollowupsFileIsReportedAndKept(t *testing.T) {
 	now := syncWhen()
 	fake := newFakeGmail()
 	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	path := filepath.Join(instanceRoot(config), disk.FollowupsFile)
+	path := filepath.Join(instanceRoot(config), "followups.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -755,7 +755,7 @@ func followStateOf(t *testing.T, a *account) mailbox.FollowState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -864,7 +864,7 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 	files := disk.OSFiles()
 	rename := files.Rename
 	files.Rename = func(oldpath, newpath string) error {
-		if filepath.Base(newpath) == disk.FollowupsFile && refusals > 0 {
+		if filepath.Base(newpath) == "followups.json" && refusals > 0 {
 			refusals--
 			return errors.New("disk full")
 		}

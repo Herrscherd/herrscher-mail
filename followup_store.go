@@ -28,8 +28,8 @@ func followupNotice(track mailbox.FollowTrack) mailbox.Notice {
 	}
 }
 
-func (l *library) followState() (mailbox.FollowState, error) {
-	state, err := l.Followups()
+func (l *library) Followups() (mailbox.FollowState, error) {
+	state, err := l.Store.Followups()
 	if errors.Is(err, disk.ErrCorrupt) {
 		return mailbox.NewFollowState(), errors.Join(ErrFollowupsUnreadable, err)
 	}
@@ -37,7 +37,7 @@ func (l *library) followState() (mailbox.FollowState, error) {
 }
 
 func (l *library) updateFollowState(change func(*mailbox.FollowState) bool) error {
-	state, err := l.followState()
+	state, err := l.Followups()
 	if err != nil || !change(&state) {
 		return err
 	}
@@ -111,7 +111,7 @@ func (g *mailboxGuard) settleFollowups(store *library, settlement mailbox.Follow
 }
 
 func (a *account) followProtected(lib *library) (mailbox.Protected, error) {
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		return nil, err
 	}

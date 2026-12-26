@@ -54,11 +54,11 @@ func (s Snoozes) Due(now time.Time) []Snooze {
 }
 
 // Doubtful lists, in identifier order, the waiting messages still ahead of their date that are back in the inbox, whose date may be stale.
-func (s Snoozes) Doubtful(now time.Time, inbox string, stored func(string) (Message, bool)) []string {
+func (s Snoozes) Doubtful(now time.Time, stored func(string) (Message, bool)) []string {
 	var doubtful []string
 	for _, identifier := range slices.Sorted(maps.Keys(s)) {
 		message, indexed := stored(identifier)
-		if indexed && !hasCome(s[identifier], now) && message.HasID(inbox) {
+		if indexed && !hasCome(s[identifier], now) && message.HasID(InboxLabel) {
 			doubtful = append(doubtful, identifier)
 		}
 	}
@@ -86,9 +86,9 @@ func (s Snoozes) Protected() Protected {
 	return protected
 }
 
-// DueAction says what a due snooze does to its message: a message carrying one of the dropped labels loses its snooze, any other returns to the inbox.
-func DueAction(message Message, dropped ...string) SnoozeAction {
-	if message.HasAnyID(dropped...) {
+// DueAction says what a due snooze does to its message: a message in the trash or spam loses its snooze, any other returns to the inbox.
+func DueAction(message Message) SnoozeAction {
+	if message.InTrashOrSpam() {
 		return SnoozeDrop
 	}
 	return SnoozeRelease

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -16,7 +15,7 @@ func TestUnreadableFollowupsFileIsKeptByAWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, disk.FollowupsFile)
+	path := filepath.Join(root, "followups.json")
 	if err = os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +37,8 @@ func TestUnreadableRulesFileIsKeptByAWrite(t *testing.T) {
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(instanceRoot(config), disk.RulesFile)
-	corruptFile(t, config, disk.RulesFile)
+	path := filepath.Join(instanceRoot(config), "rules.json")
+	corruptFile(t, config, "rules.json")
 	if err := setRule(instance, config, "other", "star", map[string]string{paramQuery: "Facture"}); !errors.Is(err, ErrRulesUnreadable) {
 		t.Fatalf("rule set over an unreadable rules file returned %v, want it reported", err)
 	}

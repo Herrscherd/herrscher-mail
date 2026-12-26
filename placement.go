@@ -29,6 +29,6 @@ func (l *library) layout() (placement, error) {
 	if err != nil {
 		return placement{}, err
 	}
-	dates, snoozesErr := l.Snoozes()
-	return placement{Placement: mailbox.NewPlacement(labels, dates), unreadable: snoozesErr}, nil
+	snoozes, snoozesErr := l.Snoozes()
+	return placement{Placement: mailbox.NewPlacement(labels, snoozes), unreadable: snoozesErr}, nil
 }

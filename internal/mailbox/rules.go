@@ -54,13 +54,6 @@ type Rule struct {
 	Actions    []string          `json:"actions"`
 }
 
-// Folders are the label identifiers of the box that a rule moves messages through.
-type Folders struct {
-	Inbox string
-	Trash string
-	Spam  string
-}
-
 // RuleCheck is a pending rule with its search request already built.
 type RuleCheck struct {
 	Rule  Rule
@@ -144,8 +137,8 @@ func UpsertRule(stored []Rule, rule Rule) ([]Rule, error) {
 }
 
 // UnseenRules lists the rules that a message has not been checked against, once it has arrived and while it is open.
-func UnseenRules(stored []Rule, entry Message, folders Folders) []Rule {
-	if entry.RulesClosed || !arrived(entry, folders) {
+func UnseenRules(stored []Rule, entry Message) []Rule {
+	if entry.RulesClosed || !arrived(entry) {
 		return nil
 	}
 	var pending []Rule
@@ -158,7 +151,7 @@ func UnseenRules(stored []Rule, entry Message, folders Folders) []Rule {
 }
 
 // EvaluateRules checks the pending rules of a message in order: the first move claims the destination, and the first rule to name a label claims it.
-func EvaluateRules(message Message, checks []RuleCheck, labels []Label, folders Folders) Verdict {
+func EvaluateRules(message Message, checks []RuleCheck, labels []Label) Verdict {
 	verdict := Verdict{Message: message}
 	var claimed []string
 	claimedDestination := ""
@@ -174,7 +167,7 @@ func EvaluateRules(message Message, checks []RuleCheck, labels []Label, folders 
 		if moves && destination != "" {
 			claimedDestination = destination
 		}
-		full := check.Rule.edit(labels, folders, moves)
+		full := check.Rule.edit(labels, moves)
 		verdict.Edit = verdict.Edit.with(full.excluding(claimed))
 		claimed = UnionIDs(claimed, full.ids())
 	}
@@ -238,13 +231,13 @@ func (r Rule) destination() string {
 	return r.Actions[index]
 }
 
-func (r Rule) edit(labels []Label, folders Folders, moves bool) Change {
+func (r Rule) edit(labels []Label, moves bool) Change {
 	var total Change
 	for _, token := range r.Actions {
 		if !moves && moveAction(token) {
 			continue
 		}
-		total = total.with(actionChange(token, labels, folders))
+		total = total.with(actionChange(token, labels))
 	}
 	return total
 }
@@ -269,11 +262,11 @@ func validRuleAction(token string) bool {
 }
 
 func isFixedAction(token string) bool {
-	_, fixed := fixedChange(token, Folders{})
+	_, fixed := fixedChange(token)
 	return fixed
 }
 
-func fixedChange(token string, folders Folders) (Change, bool) {
+func fixedChange(token string) (Change, bool) {
 	switch token {
 	case ruleStar:
 		return Change{Add: []string{StarredLabel}}, true
@@ -284,15 +277,15 @@ func fixedChange(token string, folders Folders) (Change, bool) {
 	case ruleUnread:
 		return Change{Add: []string{UnreadLabel}}, true
 	case ActionArchive:
-		return ArchiveChange(folders.Inbox), true
+		return ArchiveChange(), true
 	case ActionTrash:
-		return TrashChange(folders.Inbox, folders.Trash), true
+		return TrashChange(), true
 	}
 	return Change{}, false
 }
 
-func actionChange(token string, labels []Label, folders Folders) Change {
-	if action, fixed := fixedChange(token, folders); fixed {
+func actionChange(token string, labels []Label) Change {
+	if action, fixed := fixedChange(token); fixed {
 		return action
 	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
@@ -339,14 +332,14 @@ func destinationCount(actions []string) int {
 	return count
 }
 
-func arrived(entry Message, folders Folders) bool {
+func arrived(entry Message) bool {
 	for _, labelID := range entry.LabelIDs {
 		switch labelID {
-		case DraftLabel, folders.Spam, folders.Trash:
+		case DraftLabel, SpamLabel, TrashLabel:
 			return false
 		}
 	}
-	return !slices.Contains(entry.LabelIDs, SentLabel) || slices.Contains(entry.LabelIDs, folders.Inbox)
+	return !slices.Contains(entry.LabelIDs, SentLabel) || slices.Contains(entry.LabelIDs, InboxLabel)
 }
 
 func withoutName(names []string, name string) []string {

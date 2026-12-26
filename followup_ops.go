@@ -100,7 +100,7 @@ func followups(_ context.Context, box *account, _ contracts.OperationCall) (cont
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	state, err := lib.followState()
+	state, err := lib.Followups()
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}

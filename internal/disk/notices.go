@@ -1,14 +1,21 @@
 package disk
 
-import "github.com/Herrscherd/herrscher-mail/internal/mailbox"
+import (
+	"errors"
+	"os"
 
-// NoticesFile is the file of the notices waiting for the operator.
-const NoticesFile = "notices.json"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+)
 
-// Notices reads the notice state; an absent file holds none, an unreadable one is reported and kept as it is.
+const noticesFile = "notices.json"
+
+// Notices reads the notice state; an absent file or an absent store holds none, an unreadable one is reported and kept as it is.
 func (s *Store) Notices() (mailbox.NoticeState, error) {
 	var state mailbox.NoticeState
-	_, err := s.ReadJSON(NoticesFile, &state)
+	_, err := s.ReadJSON(noticesFile, &state)
+	if errors.Is(err, os.ErrNotExist) {
+		return mailbox.NoticeState{}, nil
+	}
 	if err != nil {
 		return mailbox.NoticeState{}, err
 	}
@@ -17,5 +24,5 @@ func (s *Store) Notices() (mailbox.NoticeState, error) {
 
 // SaveNotices replaces the notice file with the state.
 func (s *Store) SaveNotices(state mailbox.NoticeState) error {
-	return s.WriteJSON(NoticesFile, state)
+	return s.WriteJSON(noticesFile, state)
 }
