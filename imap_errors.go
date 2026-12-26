@@ -55,8 +55,8 @@ var (
 	ErrIMAPLogin = &messageError{text: "the IMAP server refused the login: check the user and the application password", key: keyIMAPLogin}
 	// ErrIMAPRefused reports a command the server refused.
 	ErrIMAPRefused = &messageError{text: "the IMAP server refused a command", key: keyIMAPRefused}
-	// ErrIMAPReadOnly reports a write or send attempted on an IMAP account, which is read only.
-	ErrIMAPReadOnly = &messageError{text: "rules, drafts and sends are not available on an IMAP mailbox yet", key: keyIMAPReadOnly}
+	// ErrIMAPReadOnly reports a rule or a send asked on an IMAP mailbox, which has neither yet.
+	ErrIMAPReadOnly = &messageError{text: "rules and sends are not available on an IMAP mailbox yet", key: keyIMAPReadOnly}
 	// ErrIMAPNoLabel reports a label that an IMAP mailbox cannot store, so nothing is changed.
 	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred, inbox, archive, trash and spam are written", key: keyIMAPNoLabel}
 	// ErrIMAPNoSnooze reports a snooze, which an IMAP mailbox cannot store, so nothing is changed.

@@ -238,7 +238,7 @@ func (c *Client) run(command string) (commandReply, error) {
 		return commandReply{}, networkError(err)
 	}
 	if _, err := io.WriteString(c.conn, tag+" "+command+"\r\n"); err != nil {
-		return commandReply{}, networkError(err)
+		return commandReply{}, &UncertainError{Cause: networkError(err)}
 	}
 	reply, err := c.readReply(tag)
 	if err != nil && !errors.Is(err, ErrRefused) {

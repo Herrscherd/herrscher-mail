@@ -142,7 +142,8 @@ Writes:
   `UID STORE`. Archive, trash, spam and back to the inbox move the message: with
   `UID MOVE` when the server offers MOVE, or with `UID COPY`, `\Deleted` and
   `UID EXPUNGE` when it offers UIDPLUS. A server that offers neither refuses the
-  move (`ErrIMAPNoMove`). A move changes the UID, so the message shows as a
+  move (`ErrIMAPNoMove`). Archiving moves only what is in INBOX, and a message
+  already in the target folder stays there. A move changes the UID, so the message shows as a
   removal plus an addition, as any move does.
 - Before any write, the folder is selected read-write in the same session. The
   write is refused before anything is sent when the folder opens read only
@@ -154,7 +155,8 @@ Writes:
   is kept. A connection cut after a command was sent is an unknown outcome: it is
   reported as such and never replayed silently.
 - Refused before any network call: user labels (`ErrIMAPNoLabel`), snooze
-  (`ErrIMAPNoSnooze`), rules, drafts and sends (`ErrIMAPReadOnly`).
+  (`ErrIMAPNoSnooze`), rules and sends (`ErrIMAPReadOnly`).
+  Drafts are local, so they are written as on Gmail.
 - Peer-address search is refused with `ErrIMAPSearch`. The own address is the `address` setting, so no state
 file is read.
 

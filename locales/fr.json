@@ -1061,8 +1061,8 @@
   },
   {
     "id": "mail.error.imap_read_only",
-    "description": "Erreur quand une règle, un brouillon ou un envoi est demandé sur une boîte IMAP",
-    "other": "les règles, les brouillons et les envois ne sont pas encore disponibles sur une boîte IMAP"
+    "description": "Erreur quand une règle ou un envoi est demandé sur une boîte IMAP",
+    "other": "les règles et les envois ne sont pas encore disponibles sur une boîte IMAP"
   },
   {
     "id": "mail.error.imap_state",

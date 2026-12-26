@@ -4,8 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
-
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"strings"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -23,10 +22,23 @@ type imapFlagWrite struct {
 }
 
 type imapPlan struct {
-	flags  []imapFlagWrite
-	attr   string
-	inbox  bool
-	moving bool
+	flags []imapFlagWrite
+	attr  string
+	inbox bool
+}
+
+func (p imapPlan) moves(folder string) bool {
+	switch {
+	case p.inbox:
+		return !isIMAPInbox(folder)
+	case p.attr == imapAttrArchive:
+		return isIMAPInbox(folder)
+	}
+	return p.attr != ""
+}
+
+func isIMAPInbox(folder string) bool {
+	return strings.EqualFold(folder, imapInboxName)
 }
 
 func isIMAPWrittenLabel(label string) bool {
@@ -49,8 +61,7 @@ func planIMAP(change mailbox.Change) (imapPlan, error) {
 	var plan imapPlan
 	plan.flags = flagWrites(change)
 	plan.attr, plan.inbox = destinationOf(change)
-	plan.moving = plan.attr != "" || plan.inbox
-	if !plan.moving && mentionsFolderLabel(change) {
+	if plan.attr == "" && !plan.inbox && mentionsFolderLabel(change) {
 		return imapPlan{}, ErrIMAPNoLabel
 	}
 	return plan, nil
@@ -106,6 +117,7 @@ type imapGroup struct {
 	folder   string
 	validity uint32
 	uids     []uint32
+	moving   bool
 }
 
 type imapWriter struct {
@@ -118,8 +130,7 @@ type imapWriter struct {
 }
 
 func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error) {
-	plan, err := planIMAP(change)
-	if err != nil {
+	if _, err := planIMAP(change); err != nil {
 		return nil, nil, unsent(err)
 	}
 	link, err := p.connect(ctx)
@@ -130,7 +141,7 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 		link.logout()
 		link.close()
 	}
-	writer, err := openIMAPWriter(lib, link, plan)
+	writer, err := openIMAPWriter(lib, link)
 	if err != nil {
 		closer()
 		return nil, nil, unsent(err)
@@ -138,7 +149,7 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 	return writer, closer, nil
 }
 
-func openIMAPWriter(lib *library, link *imapLink, plan imapPlan) (*imapWriter, error) {
+func openIMAPWriter(lib *library, link *imapLink) (*imapWriter, error) {
 	caps, err := link.capabilities()
 	if err != nil {
 		return nil, err
@@ -151,28 +162,55 @@ func openIMAPWriter(lib *library, link *imapLink, plan imapPlan) (*imapWriter, e
 	if err != nil {
 		return nil, err
 	}
-	return &imapWriter{link: link, caps: caps, boxes: boxes, state: state, plan: plan}, nil
+	return &imapWriter{link: link, caps: caps, boxes: boxes, state: state}, nil
 }
 
 func (w *imapWriter) relabel(_ context.Context, ids []string, change mailbox.Change) error {
+	groups, destination, err := w.prepare(ids, change)
+	if err != nil {
+		return unsent(err)
+	}
+	return w.writeAll(groups, destination)
+}
+
+func (w *imapWriter) prepare(ids []string, change mailbox.Change) ([]imapGroup, string, error) {
 	plan, err := planIMAP(change)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	w.plan = plan
 	w.written = false
 	groups, err := w.groupsOf(ids)
 	if err != nil {
-		return err
+		return nil, "", err
+	}
+	groups, destination, err := w.route(groups)
+	if err != nil {
+		return nil, "", err
+	}
+	return groups, destination, w.checkAll(groups)
+}
+
+func (w *imapWriter) route(groups []imapGroup) ([]imapGroup, string, error) {
+	if !slices.ContainsFunc(groups, func(group imapGroup) bool { return w.plan.moves(group.folder) }) {
+		return w.concerned(groups, ""), "", nil
 	}
 	destination, err := w.destination()
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	if err := w.checkAll(groups); err != nil {
-		return err
+	return w.concerned(groups, destination), destination, nil
+}
+
+func (w *imapWriter) concerned(groups []imapGroup, destination string) []imapGroup {
+	var kept []imapGroup
+	for _, group := range groups {
+		group.moving = w.plan.moves(group.folder) && group.folder != destination
+		if group.moving || len(w.plan.flags) > 0 {
+			kept = append(kept, group)
+		}
 	}
-	return w.writeAll(groups, destination)
+	return kept
 }
 
 func (w *imapWriter) groupsOf(ids []string) ([]imapGroup, error) {
@@ -210,18 +248,15 @@ func (w *imapWriter) places() map[string]imapPlace {
 }
 
 func (w *imapWriter) destination() (string, error) {
-	switch {
-	case w.plan.inbox:
+	if w.plan.inbox {
 		return imapInboxName, nil
-	case w.plan.attr == "":
-		return "", nil
 	}
 	for _, box := range w.boxes {
 		if slices.Contains(box.Attrs, w.plan.attr) {
 			return box.Name, nil
 		}
 	}
-	return "", unsent(&imapMissingFolderError{attr: w.plan.attr})
+	return "", &imapMissingFolderError{attr: w.plan.attr}
 }
 
 func (w *imapWriter) checkAll(groups []imapGroup) error {
@@ -239,21 +274,21 @@ func (w *imapWriter) open(group imapGroup) error {
 		return err
 	}
 	if !selection.Writable {
-		return unsent(ErrIMAPFolderReadOnly)
+		return ErrIMAPFolderReadOnly
 	}
 	if selection.Validity != group.validity {
-		return unsent(ErrIMAPValidity)
+		return ErrIMAPValidity
 	}
 	for _, write := range w.plan.flags {
 		if !selection.Keeps(write.flag) {
-			return unsent(ErrIMAPFlagNotKept)
+			return ErrIMAPFlagNotKept
 		}
 	}
-	if w.plan.moving && !w.caps.Move && !w.caps.UIDPlus {
-		return unsent(ErrIMAPNoMove)
+	if group.moving && !w.caps.Move && !w.caps.UIDPlus {
+		return ErrIMAPNoMove
 	}
-	if w.plan.moving && !w.caps.Move && !selection.Keeps(imapFlagDeleted) {
-		return unsent(ErrIMAPFlagNotKept)
+	if group.moving && !w.caps.Move && !selection.Keeps(imapFlagDeleted) {
+		return ErrIMAPFlagNotKept
 	}
 	return nil
 }
@@ -269,7 +304,7 @@ func (w *imapWriter) writeAll(groups []imapGroup, destination string) error {
 			}
 			w.written = true
 		}
-		if destination == "" {
+		if !group.moving {
 			continue
 		}
 		for _, uid := range group.uids {
@@ -306,10 +341,7 @@ func (w *imapWriter) settle(err error) error {
 	if w.written {
 		return &unknownOutcomeError{err: err}
 	}
-	if errors.Is(err, ErrIMAPRefused) {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
-	}
-	return err
+	return unsent(err)
 }
 
 func (p *imapProvider) connect(ctx context.Context) (*imapLink, error) {

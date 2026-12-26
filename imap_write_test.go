@@ -245,6 +245,71 @@ func TestIMAPSnoozeIsRefusedBeforeAnyConnection(t *testing.T) {
 	}
 }
 
+func TestIMAPMoveLeavesAMessageAlreadyWhereItIsAsked(t *testing.T) {
+	cases := []struct{ name, folder, attrs, destination string }{
+		{name: "archive from the archive", folder: "Archive", attrs: imapFolderArchive, destination: mailbox.FolderArchive},
+		{name: "archive from a user folder", folder: "Projets", attrs: `\HasNoChildren`, destination: mailbox.FolderArchive},
+		{name: "trash from the trash", folder: "Trash", attrs: `\Trash`, destination: mailbox.FolderTrash},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeIMAP(t, true, false)
+			fake.setMoveSupport(true, true)
+			fake.addFolder("INBOX", `\HasNoChildren`)
+			folder := fake.addFolder(tc.folder, tc.attrs)
+			fake.add(folder, fakeRawFrom("alice@example.test", "Target", "body"))
+			config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+			a := imapAccount(t, config, fakeIMAPPassword)
+			message := bySubject(t, syncIMAP(t, a))["Target"]
+
+			call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: message.ID, paramTo: tc.destination})
+			if _, err := move(t.Context(), a, call); err != nil {
+				t.Fatalf("move = %v, want nil", err)
+			}
+			if fake.sent("UID MOVE") != 0 {
+				t.Fatal("a message already in place was moved")
+			}
+			if got := fake.uidsIn(folder); len(got) != 1 || got[0] != 1 {
+				t.Fatalf("%s holds %v, want the untouched message", tc.folder, got)
+			}
+		})
+	}
+}
+
+func TestIMAPFailureBeforeAnyWriteIsReportedAsNotSent(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	config, a, message, _ := imapWriteMailbox(t, fake)
+	fake.dropFolder("INBOX")
+
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
+	_, err := mark(t.Context(), a, call)
+	if !errors.Is(err, ErrIMAPRefused) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Fatalf("mark in a folder the server lost = %v, want ErrIMAPRefused wrapped in ErrConnectorUnsent", err)
+	}
+}
+
+func TestIMAPReplyToAllNeverCopiesTheMailboxOrItsAliases(t *testing.T) {
+	const alias = "team@example.test"
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	raw := fakeRawFrom("alice@example.test", "Target", "body")
+	fake.add(inbox, strings.Replace(raw, "To: reader@example.test", "To: reader@example.test, "+alias+", carol@example.test", 1))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf, settingAliases: alias})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	message := bySubject(t, syncIMAP(t, a))["Target"]
+
+	draft, err := a.drafting().writeDraft(draftEdit{reply: given{value: message.ID, ok: true}, all: given{value: allRecipientsValue, ok: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipients := draft.To + draft.Cc; strings.Contains(recipients, alias) || strings.Contains(recipients, fakeIMAPUser) {
+		t.Errorf("to = %q, cc = %q, want neither the mailbox nor its alias", draft.To, draft.Cc)
+	}
+	if !strings.Contains(draft.To, "alice@example.test") || !strings.Contains(draft.Cc, "carol@example.test") {
+		t.Errorf("to = %q, cc = %q, want Alice then Carol", draft.To, draft.Cc)
+	}
+}
+
 func TestIMAPUserLabelIsRefusedByThePlanner(t *testing.T) {
 	if _, err := planIMAP(mailbox.Change{Add: []string{"Label_42"}}); !errors.Is(err, ErrIMAPNoLabel) {
 		t.Fatalf("planIMAP of a user label = %v, want ErrIMAPNoLabel", err)
