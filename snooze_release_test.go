@@ -79,7 +79,7 @@ func discardStored(t *testing.T, config contracts.ConnectorConfig, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lib.discard(id); err != nil {
+	if err := lib.Discard(id); err != nil {
 		t.Fatal(err)
 	}
 }

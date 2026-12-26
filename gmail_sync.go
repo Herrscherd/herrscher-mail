@@ -443,7 +443,7 @@ func (s *gmailSync) fetchMessage(ctx context.Context, identifier string) error {
 		return s.settleRemote(identifier, observed, func() error { return s.library.Remove(identifier) })
 	}
 	discard := func() error {
-		return s.settleRemote(identifier, observed, func() error { return s.library.discard(identifier) })
+		return s.settleRemote(identifier, observed, func() error { return s.library.Discard(identifier) })
 	}
 	if !s.client.budget.covers(requestsPerNewMessage) {
 		return errBudgetSpent

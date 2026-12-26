@@ -54,14 +54,10 @@ func (l *library) Put(message mailbox.Message) error {
 }
 
 func (l *library) Remove(identifier string) error {
-	if err := l.discard(identifier); err != nil {
+	if err := l.Discard(identifier); err != nil {
 		return err
 	}
 	return l.forgetWaiting(identifier)
-}
-
-func (l *library) discard(identifier string) error {
-	return l.Store.Remove(identifier)
 }
 
 func storeRefusal(err error) error {
