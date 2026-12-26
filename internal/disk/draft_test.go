@@ -75,3 +75,37 @@ func TestAnAttachmentNameCannotLeaveItsDraftFolder(t *testing.T) {
 		t.Error("ReadAttachments read a file outside the draft folder")
 	}
 }
+
+func TestACopyThatCannotBePlacedOrRemovedReportsTheFailure(t *testing.T) {
+	placeErr, removeErr := errors.New("the folder refuses the new name"), errors.New("the copy is held open")
+	files := OSFiles()
+	files.Rename = func(string, string) error { return placeErr }
+	files.Remove = func(string) error { return removeErr }
+	store := New(t.TempDir(), files)
+	staged, err := store.StageAttachment(draftTestID, strings.NewReader("notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PlaceStaged(draftTestID, staged, "f0"); !errors.Is(err, placeErr) {
+		t.Errorf("PlaceStaged = %v, want the failed rename", err)
+	}
+	if err := store.AbandonStaged(draftTestID, staged); !errors.Is(err, removeErr) {
+		t.Errorf("AbandonStaged = %v, want the failed removal", err)
+	}
+}
+
+func TestAnAbandonedCopyAlreadyGoneIsNotAnError(t *testing.T) {
+	store := New(t.TempDir(), OSFiles())
+	staged, err := store.StageAttachment(draftTestID, strings.NewReader("notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.AbandonStaged(draftTestID, staged); err != nil {
+			t.Fatalf("AbandonStaged = %v, want nil", err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(staged.Path)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the emptied attachments folder is still there: %v", err)
+	}
+}

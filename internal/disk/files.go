@@ -28,7 +28,11 @@ func OSFiles() Files {
 
 // RemoveFile removes a file of the store, an absent file is not an error.
 func (s *Store) RemoveFile(name string) error {
-	err := s.files.Remove(filepath.Join(s.root, name))
+	return s.removeIfPresent(filepath.Join(s.root, name))
+}
+
+func (s *Store) removeIfPresent(path string) error {
+	err := s.files.Remove(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

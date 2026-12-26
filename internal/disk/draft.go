@@ -158,7 +158,7 @@ func (s *Store) PlaceStaged(identifier string, staged StagedAttachment, file str
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.ErrAbsent
 	}
-	return os.Rename(staged.Path, filepath.Join(s.root, draftFilesDir(identifier), file))
+	return s.files.Rename(staged.Path, filepath.Join(s.root, draftFilesDir(identifier), file))
 }
 
 // RemoveAttachment deletes one attached file of a draft.
@@ -174,7 +174,7 @@ func (s *Store) AbandonStaged(identifier string, staged StagedAttachment) error 
 	if !mailbox.ValidMessageID(identifier) {
 		return nil
 	}
-	return errors.Join(removeIfPresent(staged.Path), s.removeFilesDirIfEmpty(identifier))
+	return errors.Join(s.removeIfPresent(staged.Path), s.removeFilesDirIfEmpty(identifier))
 }
 
 // SweepAttachments deletes the attached files that the draft no longer holds, except the copies still being written.
@@ -191,7 +191,7 @@ func (s *Store) SweepAttachments(identifier string, draft mailbox.Draft) {
 		if draft.HoldsFile(entry.Name()) || isLiveCopy(entry) {
 			continue
 		}
-		if err := removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
+		if err := s.removeIfPresent(filepath.Join(dir, entry.Name())); err != nil {
 			continue
 		}
 	}
@@ -237,13 +237,5 @@ func (s *Store) removeFilesDirIfEmpty(identifier string) error {
 	if err != nil || len(entries) > 0 {
 		return err
 	}
-	return removeIfPresent(dir)
-}
-
-func removeIfPresent(path string) error {
-	err := os.Remove(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return s.removeIfPresent(dir)
 }

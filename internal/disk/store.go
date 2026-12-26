@@ -68,11 +68,7 @@ func (s *Store) Prepare() error {
 	if err := os.MkdirAll(filepath.Join(s.root, messagesDir), dirMode); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(s.root, IndexFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return s.RemoveFile(IndexFile)
 }
 
 // Get returns the message, or reports it unreadable when its file is corrupt.
