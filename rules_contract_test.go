@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	contracts "github.com/Herrscherd/herrscher-contracts"
+
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -281,7 +283,7 @@ func TestRuleBrokenStoredMessageDoesNotBlockTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := []mailbox.Rule{{Name: "shop", Created: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), Conditions: map[string]string{paramQuery: "Colis"}, Actions: []string{"star"}}}
-	sync := &gmailSync{library: lib}
+	sync := &rulesPass{library: lib}
 	verdicts, err := sync.planRules(stored, nil)
 	if err == nil {
 		t.Error("the illegible stored message went unreported")
@@ -317,7 +319,7 @@ func TestRuleRefusedBatchDoesNotStopTheOthers(t *testing.T) {
 		{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}},
 		{Message: mailbox.Message{ID: "n2", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
 	}
-	if err = sync.commitRules(context.Background(), verdicts, guard.now()); err == nil {
+	if err = sync.rules.commitRules(context.Background(), verdicts, guard.now()); err == nil {
 		t.Error("the refused batch went unreported")
 	}
 	if got := fake.labelsOf("n2"); !slices.Contains(got, mailbox.StarredLabel) {
@@ -351,32 +353,58 @@ func refuseFirstBatch(fake *fakeGmail) http.Handler {
 	})
 }
 
+func ruleCommitFixture(t *testing.T) (*library, *mailboxGuard, []mailbox.Verdict) {
+	t.Helper()
+	lib, err := openLibrary(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"n1", "n2"} {
+		if err = lib.Put(mailbox.Message{ID: id, From: "shop@shop.example", Subject: "Colis", Date: ruleFuture()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verdicts := []mailbox.Verdict{
+		{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{"Label_1"}}},
+		{Message: mailbox.Message{ID: "n2", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}},
+	}
+	return lib, newGuardTable(0).of(t.TempDir()), verdicts
+}
+
 func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
 	cases := []struct {
 		name      string
 		cancelled bool
 		err       error
-		want      bool
+		batches   int
 	}{
-		{name: "refused write goes on", err: &apiError{code: http.StatusBadRequest}, want: false},
-		{name: "other error goes on", err: errors.New("unknown"), want: false},
-		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, want: true},
-		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, want: true},
-		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, want: true},
-		{name: "spent budget stops", err: gmail.ErrBudgetSpent, want: true},
-		{name: "expired sign-in stops", err: ErrSignInExpired, want: true},
-		{name: "cancelled context stops", cancelled: true, err: &apiError{code: http.StatusBadRequest}, want: true},
+		{name: "refused write goes on", err: &apiError{code: http.StatusBadRequest}, batches: 2},
+		{name: "other error goes on", err: errors.New("unknown"), batches: 2},
+		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, batches: 1},
+		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, batches: 1},
+		{name: "forbidden connector stops", err: contracts.ErrConnectorForbidden, batches: 1},
+		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, batches: 1},
+		{name: "spent budget stops", err: gmail.ErrBudgetSpent, batches: 1},
+		{name: "expired sign-in stops", err: ErrSignInExpired, batches: 1},
+		{name: "cancelled context stops", cancelled: true, err: &apiError{code: http.StatusBadRequest}, batches: 1},
 	}
 	for _, tc := range cases {
-		ctx, cancel := context.WithCancel(context.Background())
-		if tc.cancelled {
-			cancel()
-		}
-		got := stopsRules(ctx, tc.err)
-		cancel()
-		if got != tc.want {
-			t.Errorf("%s: stopsRules = %v, want %v", tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			lib, guard, verdicts := ruleCommitFixture(t)
+			writer := &recordingLabelWriter{outcomes: []error{tc.err}}
+			rules := &rulesPass{library: lib, guard: guard, writer: writer}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancelled {
+				cancel()
+			}
+			if err := rules.commitRules(ctx, verdicts, guard.now()); !errors.Is(err, tc.err) {
+				t.Errorf("commit error = %v, want %v", err, tc.err)
+			}
+			if writer.calls != tc.batches {
+				t.Errorf("batches sent = %d, want %d", writer.calls, tc.batches)
+			}
+		})
 	}
 }
 
@@ -428,7 +456,7 @@ func TestRuleOperatorChangeKeepsTheGroupWithoutItsAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	verdict := mailbox.Verdict{Message: mailbox.Message{ID: "n1", Date: ruleFuture()}, Seen: []string{"shop"}, Matched: []string{"shop"}, Edit: mailbox.Change{Add: []string{mailbox.StarredLabel}}}
-	if err = sync.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
+	if err = sync.rules.commitRules(context.Background(), []mailbox.Verdict{verdict}, observed); err != nil {
 		t.Fatal(err)
 	}
 	message, err := lib.Get("n1")
