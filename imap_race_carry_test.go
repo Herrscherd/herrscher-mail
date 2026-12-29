@@ -47,14 +47,14 @@ func TestIMAPRetiredIdentityMovedOnSurvivesThePurge(t *testing.T) {
 func TestIMAPArrivalFlagsAreRefreshedWhenAMoveLandsDuringAPass(t *testing.T) {
 	box := newCarryBox(t)
 	box.fake.setCondstore()
-	searches := 0
-	box.fake.setSearchHook(func() {
-		searches++
-		if searches != 2 {
+	moved := false
+	box.fake.setExamineHook(func(name string) {
+		if name != "Archive" || moved {
 			return
 		}
+		moved = true
 		if err := box.archive(t); err != nil {
-			t.Errorf("archive during the pass = %v, want nil", err)
+			t.Errorf("archive before the arrival is examined = %v, want nil", err)
 		}
 	})
 	if _, err := passIMAP(t, box.a); err != nil {
@@ -68,7 +68,10 @@ func TestIMAPArrivalFlagsAreRefreshedWhenAMoveLandsDuringAPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(message.LabelIDs, mailbox.InboxLabel) {
-		t.Fatalf("labels of the moved message = %v, want the Archive labels without %s", message.LabelIDs, mailbox.InboxLabel)
+	if want := imapFolderLabelPrefix + "Archive"; !slices.Contains(message.LabelIDs, want) {
+		t.Fatalf("labels of the moved message = %v, want %s", message.LabelIDs, want)
+	}
+	if stale := imapFolderLabelPrefix + "INBOX"; slices.Contains(message.LabelIDs, stale) {
+		t.Fatalf("labels of the moved message = %v, still hold %s", message.LabelIDs, stale)
 	}
 }

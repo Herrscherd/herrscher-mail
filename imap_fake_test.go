@@ -78,6 +78,7 @@ type fakeIMAP struct {
 	uidPlus       bool
 	copyUIDGone   bool
 	searchHook    func()
+	examineHook   func(name string)
 	refuseWrites  bool
 	refuseVerb    string
 	dropAfterSend bool
@@ -199,6 +200,21 @@ func (f *fakeIMAP) setSearchHook(hook func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.searchHook = hook
+}
+
+func (f *fakeIMAP) setExamineHook(hook func(name string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.examineHook = hook
+}
+
+func (f *fakeIMAP) runExamineHook(name string) {
+	f.mu.Lock()
+	hook := f.examineHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook(name)
+	}
 }
 
 func (f *fakeIMAP) runSearchHook() {
@@ -499,6 +515,7 @@ func (s *fakeIMAPSession) list(tag string) {
 }
 
 func (s *fakeIMAPSession) examine(tag, name string) {
+	s.fake.runExamineHook(name)
 	folder := s.lookup(name)
 	if folder == nil {
 		s.write(tag + " NO no such mailbox\r\n")
