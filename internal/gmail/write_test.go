@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 var errInjected = errors.New("injected failure")
@@ -63,7 +63,7 @@ func checkWriteCase(t *testing.T, tc writeCase, err error, sent int32) {
 	if err == nil {
 		t.Fatal("the write returned no error")
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Errorf("status %d is reported as ErrConnectorUnsent: %v", tc.status, err)
 	}
 	if sent != tc.attempts {
@@ -72,7 +72,7 @@ func checkWriteCase(t *testing.T, tc writeCase, err error, sent int32) {
 	if tc.wantSign != nil && !errors.Is(err, tc.wantSign) {
 		t.Errorf("status %d = %v, want %v", tc.status, err, tc.wantSign)
 	}
-	if tc.wantForb && !errors.Is(err, contracts.ErrConnectorForbidden) {
+	if tc.wantForb && !errors.Is(err, connector.ErrForbidden) {
 		t.Errorf("permission refusal = %v, want ErrConnectorForbidden", err)
 	}
 	if strings.Contains(err.Error(), writeMarker) || strings.Contains(err.Error(), "insufficientPermissions") {
@@ -101,7 +101,7 @@ func TestAWriteThatNeverConnectsIsUnsent(t *testing.T) {
 	server.Close()
 	err := client.BatchModify(context.Background(), ModifyRequest{IDs: []string{"0a1"}})
 	var uncertain UncertainError
-	if !errors.Is(err, ErrUnreachable) || !errors.Is(err, contracts.ErrConnectorUnsent) || errors.As(err, &uncertain) {
+	if !errors.Is(err, ErrUnreachable) || !errors.Is(err, connector.ErrUnsent) || errors.As(err, &uncertain) {
 		t.Errorf("a write that never connected = %v, want ErrUnreachable and ErrConnectorUnsent, not uncertain", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestAWriteCutThenRefusedAConnectionStaysUnknown(t *testing.T) {
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("the write = %v, want its last attempt to find no server", err)
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) || !errors.As(err, &uncertain) {
+	if errors.Is(err, connector.ErrUnsent) || !errors.As(err, &uncertain) {
 		t.Errorf("a write answered 502 before losing the server is reported as unsent: %v", err)
 	}
 }

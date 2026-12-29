@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -165,7 +165,7 @@ func definitelyNotApplied(err error) bool {
 	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
 		return false
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) || isBudgetSpent(err) {
+	if errors.Is(err, connector.ErrUnsent) || isBudgetSpent(err) {
 		return true
 	}
 	refusal, refused := errors.AsType[*apiError](err)

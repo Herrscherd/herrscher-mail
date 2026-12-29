@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -83,17 +83,17 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
 	own, err := o.box.sentFromOwn(record.Draft)
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	if own {
 		return nil
 	}
 	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	verified, err := o.box.senderVerified(record.Draft.From)
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	if !verified {
 		return errors.Join(errSendRefused, ErrSenderUnverified)
@@ -171,7 +171,7 @@ func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
 		case errors.Is(sendErr, errSendRefused):
 			notice := refusedNotice(record)
 			return o.returnRecord(record, &notice)
-		case errors.Is(sendErr, contracts.ErrConnectorUnsent):
+		case errors.Is(sendErr, connector.ErrUnsent):
 			o.guard.deferRetryLocked(record.ID, now)
 			return o.store.SaveOutgoing(record.Requeue(now))
 		default:

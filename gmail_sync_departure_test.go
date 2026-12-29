@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func TestADueMessageDepartsBetweenThePagesOfAPass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	for index := range 7 {
 		fake.add(gmailMessage(fmt.Sprintf("a%d", index), "Alice <alice@partner.test>", "Sujet", "corps", []string{"INBOX"}, syncWhen()))
 	}
@@ -28,7 +28,7 @@ func TestADueMessageDepartsBetweenThePagesOfAPass(t *testing.T) {
 			departedBeforeLastPage = len(f.sends) == 1
 		}
 	}
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
 	if !departedBeforeLastPage {
@@ -36,7 +36,7 @@ func TestADueMessageDepartsBetweenThePagesOfAPass(t *testing.T) {
 	}
 }
 
-func forceListing(t *testing.T, config contracts.ConnectorConfig) {
+func forceListing(t *testing.T, config connector.Config) {
 	t.Helper()
 	path := filepath.Join(instanceRoot(config), syncFile)
 	raw, err := os.ReadFile(path)

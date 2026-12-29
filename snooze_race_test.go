@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func assertSnoozed(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, id string) {
+func assertSnoozed(t *testing.T, fake *fakeGmail, config connector.Config, id string) {
 	t.Helper()
 	if slices.Contains(fake.labelsOf(id), mailbox.InboxLabel) {
 		t.Errorf("labels of %s = %v, want no INBOX", id, fake.labelsOf(id))
@@ -26,9 +26,9 @@ func assertSnoozed(t *testing.T, fake *fakeGmail, config contracts.ConnectorConf
 func TestASnoozeAskedWhileAReleaseIsInFlightWins(t *testing.T) {
 	fake, _, _, config := writeMailbox(t)
 	setDate(t, config, "0a1", time.Now().Add(-time.Minute))
-	held, connector, instance := heldMailbox(t, fake, config, "/messages/batchModify")
+	held, conn, instance := heldMailbox(t, fake, config, "/messages/batchModify")
 	released := make(chan error, 1)
-	go func() { released <- syncOnce(connector, config, fake) }()
+	go func() { released <- syncOnce(conn, config, fake) }()
 	<-held.reached
 	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	snoozed := make(chan error, 1)
@@ -41,7 +41,7 @@ func TestASnoozeAskedWhileAReleaseIsInFlightWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSnoozed(t, fake, config, "0a1")
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertSnoozed(t, fake, config, "0a1")
@@ -50,9 +50,9 @@ func TestASnoozeAskedWhileAReleaseIsInFlightWins(t *testing.T) {
 func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 	fake, _, _, config := writeMailbox(t)
 	setDate(t, config, "0a1", time.Now().Add(-time.Minute))
-	held, connector, instance := heldMailbox(t, fake, config, "/messages/batchModify")
+	held, conn, instance := heldMailbox(t, fake, config, "/messages/batchModify")
 	released := make(chan error, 1)
-	go func() { released <- syncOnce(connector, config, fake) }()
+	go func() { released <- syncOnce(conn, config, fake) }()
 	<-held.reached
 	before := modifyCount(fake)
 	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
@@ -64,7 +64,7 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 	if syncErr := <-released; syncErr != nil {
 		t.Error(syncErr)
 	}
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, context.DeadlineExceeded) {
+	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a snooze that gave up waiting = %v, want ErrConnectorUnsent and the deadline", err)
 	}
 	if sent != 0 {
@@ -81,7 +81,7 @@ func TestAWriteCancelledBeforeItStartsIsAlwaysUnsent(t *testing.T) {
 			t.Fatal("a cancelled write ran")
 			return nil
 		})
-		if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, context.Canceled) {
+		if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, context.Canceled) {
 			t.Fatalf("a cancelled write = %v, want ErrConnectorUnsent and the cancellation", err)
 		}
 	}
@@ -100,17 +100,17 @@ func TestAFailedWriteLetsTheNextOneThrough(t *testing.T) {
 }
 
 func TestAConfirmedSnoozeCostsNoRequest(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
+	fake, instance, conn, config := writeMailbox(t)
 	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: "0d4", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	before := messageReads(fake, "0d4")
 	for range 3 {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(conn, config, fake); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,39 +133,39 @@ func messageReads(f *fakeGmail, id string) int {
 }
 
 func TestAnInboxEventOlderThanTheSnoozeKeepsTheDate(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
+	fake, instance, conn, config := writeMailbox(t)
 	fake.relabel("0a1", []string{mailbox.InboxLabel})
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertSnoozed(t, fake, config, "0a1")
 }
 
 func TestAMessagePutBackInTheInboxElsewhereLosesItsDate(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
+	fake, instance, conn, config := writeMailbox(t)
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err != nil {
 		t.Fatal(err)
 	}
 	fake.relabel("0a1", []string{mailbox.InboxLabel})
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertReleased(t, fake, config, "0a1")
 }
 
 func TestASnoozeGmailNeverAppliedIsUndoneByTheNextPass(t *testing.T) {
-	fake, instance, connector, config := writeMailbox(t)
+	fake, instance, conn, config := writeMailbox(t)
 	fake.modifyFailing = maxAttempts
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	if _, err := instance.Run(context.Background(), operationSnooze, call); err == nil {
 		t.Fatal("an ambiguous snooze returned no error")
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertReleased(t, fake, config, "0a1")
@@ -175,10 +175,10 @@ func TestASnoozeGmailNeverAppliedIsUndoneByTheNextPass(t *testing.T) {
 }
 
 func TestAReminderOfAMessageGmailNoLongerHasIsDropped(t *testing.T) {
-	fake, _, connector, config := writeMailbox(t)
+	fake, _, conn, config := writeMailbox(t)
 	setDate(t, config, "0d4", time.Now().Add(-time.Minute))
 	fake.vanish("0d4")
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if modifyCount(fake) != 1 {

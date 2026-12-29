@@ -6,7 +6,7 @@ import (
 	"errors"
 	"io"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -64,7 +64,7 @@ func draftRefusal(err error) error {
 func (l *library) StageAttachment(identifier string, source io.Reader) (disk.StagedAttachment, error) {
 	staged, err := l.Store.StageAttachment(identifier, source)
 	if oversized, found := errors.AsType[*disk.AttachmentTooLargeError](err); found {
-		return disk.StagedAttachment{}, errors.Join(contracts.ErrConnectorTooLarge, oversized.Cleanup)
+		return disk.StagedAttachment{}, errors.Join(connector.ErrTooLarge, oversized.Cleanup)
 	}
 	return staged, err
 }

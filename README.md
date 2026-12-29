@@ -771,7 +771,7 @@ token, a password or mail content.
 ## Peer hook and mailapi
 
 The connector offers its metadata search to its peers through the `Peer` hook
-of `contracts.ConnectorHooks`. The types a peer needs (`MailSearchQuery`,
+of `connector.Hooks`. The types a peer needs (`MailSearchQuery`,
 `MailMetadata` and `MetadataSearcher`) live in `mailapi`, a Go module of its own,
 versioned by its `mailapi/vX.Y.Z` tags and without any dependency: a peer imports
 it without pulling the connector. The search answers with metadata only, never a

@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func instanceRoot(config contracts.ConnectorConfig) string {
+func instanceRoot(config connector.Config) string {
 	return filepath.Join(config.Dir, config.Instance.String())
 }
 
@@ -29,7 +29,7 @@ func sortedCopy(values []string) []string {
 	return copied
 }
 
-func assertConverged(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig) {
+func assertConverged(t *testing.T, fake *fakeGmail, config connector.Config) {
 	t.Helper()
 	remote := fake.remoteIDs()
 	if got := storedIDs(t, config); !slices.Equal(got, remote) {
@@ -43,7 +43,7 @@ func assertConverged(t *testing.T, fake *fakeGmail, config contracts.ConnectorCo
 	}
 }
 
-func assertIndexMatchesFiles(t *testing.T, config contracts.ConnectorConfig) {
+func assertIndexMatchesFiles(t *testing.T, config connector.Config) {
 	t.Helper()
 	root := instanceRoot(config)
 	data, err := os.ReadFile(filepath.Join(root, disk.IndexFile))
@@ -77,12 +77,12 @@ func assertIndexMatchesFiles(t *testing.T, config contracts.ConnectorConfig) {
 	}
 }
 
-func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector, contracts.ConnectorConfig) {
+func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *connector.Connector, connector.Config) {
 	t.Helper()
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 10)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(gmailMessage("a01", "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
@@ -101,17 +101,17 @@ func churnedMailbox(t *testing.T, expire bool) (*fakeGmail, *contracts.Connector
 		fake.vanish(ids[2])
 		fake.expireCursorsBeforeLastChange()
 	}
-	return fake, connector, config
+	return fake, conn, config
 }
 
-func passLoggingFailure(t *testing.T, connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) {
+func passLoggingFailure(t *testing.T, conn *connector.Connector, config connector.Config, fake *fakeGmail) {
 	t.Helper()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Logf("pass with a failed request: %v", err)
 	}
 }
 
-func assertRemoteMessagesKept(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, before []string) {
+func assertRemoteMessagesKept(t *testing.T, fake *fakeGmail, config connector.Config, before []string) {
 	t.Helper()
 	stored := storedIDs(t, config)
 	remote := fake.remoteIDs()
@@ -122,17 +122,17 @@ func assertRemoteMessagesKept(t *testing.T, fake *fakeGmail, config contracts.Co
 	}
 }
 
-func convergeWithin(t *testing.T, fake *fakeGmail, connector *contracts.Connector, config contracts.ConnectorConfig, passes int) {
+func convergeWithin(t *testing.T, fake *fakeGmail, conn *connector.Connector, config connector.Config, passes int) {
 	t.Helper()
 	for range passes {
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 		if holdsRemoteState(t, fake, config) {
 			return
 		}
 	}
 }
 
-func holdsRemoteState(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig) bool {
+func holdsRemoteState(t *testing.T, fake *fakeGmail, config connector.Config) bool {
 	t.Helper()
 	remote := fake.remoteIDs()
 	if !slices.Equal(storedIDs(t, config), remote) {
@@ -148,9 +148,9 @@ func holdsRemoteState(t *testing.T, fake *fakeGmail, config contracts.ConnectorC
 
 func requestsOfOnePass(t *testing.T, expire bool) int {
 	t.Helper()
-	fake, connector, config := churnedMailbox(t, expire)
+	fake, conn, config := churnedMailbox(t, expire)
 	before := fake.requestCount()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertConverged(t, fake, config)
@@ -175,15 +175,15 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 			for offset := 1; offset <= requests; offset++ {
 				t.Run(fmt.Sprintf("%s/expire=%v/request=%d", tc.name, expire, offset), func(t *testing.T) {
 					t.Parallel()
-					fake, connector, config := churnedMailbox(t, expire)
+					fake, conn, config := churnedMailbox(t, expire)
 					before := storedIDs(t, config)
 					fake.failRequests(offset, tc.mode)
-					if err := syncOnce(connector, config, fake); err == nil {
+					if err := syncOnce(conn, config, fake); err == nil {
 						t.Fatal("the pass hides its failed request")
 					}
 					assertIndexMatchesFiles(t, config)
 					assertRemoteMessagesKept(t, fake, config, before)
-					convergeWithin(t, fake, connector, config, 10)
+					convergeWithin(t, fake, conn, config, 10)
 					assertConverged(t, fake, config)
 				})
 			}
@@ -194,13 +194,13 @@ func TestAFailedRequestAtAnyPointLosesNothingAndConverges(t *testing.T) {
 func TestAMailArrivingDuringTheFirstListingIsVisibleAtTheNextPass(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 250)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(gmailMessage("ff0", "Shop <a@shop.example>", "Arrivée", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 	for range 40 {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(conn, config, fake); err != nil {
 			t.Fatal(err)
 		}
 		if slices.Contains(storedIDs(t, config), "ff0") {
@@ -211,8 +211,8 @@ func TestAMailArrivingDuringTheFirstListingIsVisibleAtTheNextPass(t *testing.T) 
 }
 
 func TestAnExpiredCursorCatchesDeletionsAndLabelChangesAfterVerification(t *testing.T) {
-	fake, connector, config := churnedMailbox(t, true)
-	if err := syncOnce(connector, config, fake); err != nil {
+	fake, conn, config := churnedMailbox(t, true)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertConverged(t, fake, config)
@@ -221,13 +221,13 @@ func TestAnExpiredCursorCatchesDeletionsAndLabelChangesAfterVerification(t *test
 func TestAHistoryAnswerWithoutHistoryIDRestartsTheCursor(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 3)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.omitHistoryID = true
 	fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertConverged(t, fake, config)
@@ -236,15 +236,15 @@ func TestAHistoryAnswerWithoutHistoryIDRestartsTheCursor(t *testing.T) {
 func TestACorruptSyncFileIsReplacedWithoutDeletingAnyMessage(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 3)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	before := storedIDs(t, config)
 	if err := os.WriteFile(filepath.Join(instanceRoot(config), syncFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedIDs(t, config); !slices.Equal(got, before) {
@@ -255,8 +255,8 @@ func TestACorruptSyncFileIsReplacedWithoutDeletingAnyMessage(t *testing.T) {
 func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 3)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	damaged := filepath.Join(instanceRoot(config), storedMessagesDir, ids[0]+".json")
@@ -275,7 +275,7 @@ func TestACorruptMessageFileIsHiddenThenRedownloaded(t *testing.T) {
 	if got := storedIDs(t, config); slices.Contains(got, ids[0]) {
 		t.Fatalf("listing %v still shows the damaged message", got)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertConverged(t, fake, config)
@@ -285,8 +285,8 @@ func TestAnUnreadableFullAnswerIsStoredTruncatedAndSyncGoesOn(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 3)
 	fake.poisoned[ids[1]] = "full"
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedIDs(t, config); !slices.Equal(got, fake.remoteIDs()) {
@@ -302,8 +302,8 @@ func TestAnInvalidRemoteIdentifierIsSkippedBeforeAnyCall(t *testing.T) {
 	seedMessages(fake, 1)
 	fake.add(gmailMessage("../evil", "Shop <a@shop.example>", "Mauvais", "x", []string{"INBOX"}, syncWhen()))
 	fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Bon", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range fake.paths {
@@ -336,11 +336,11 @@ func TestTheStoredMessagesStayUnderTheCapAndTheOldestAreNeverFetched(t *testing.
 	}
 	fake := newFakeGmail()
 	ids := seedMessages(fake, maxStoredMessages+2)
-	connector, config := mailboxConfig(t, fake)
+	conn, config := mailboxConfig(t, fake)
 	expected := slices.Clone(ids[:maxStoredMessages])
 	slices.Sort(expected)
 	for range 60 {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(conn, config, fake); err != nil {
 			t.Fatal(err)
 		}
 		if slices.Equal(storedIDs(t, config), expected) {
@@ -360,9 +360,9 @@ func TestTheStoredMessagesStayUnderTheCapAndTheOldestAreNeverFetched(t *testing.
 func TestAPassNeverSpendsMoreRequestsThanItsBudget(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 250)
-	connector, config := mailboxConfig(t, fake)
+	conn, config := mailboxConfig(t, fake)
 	before := fake.requestCount()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if spent := fake.requestCount() - before; spent > requestsPerPass {

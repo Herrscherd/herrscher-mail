@@ -10,6 +10,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -43,10 +44,10 @@ type ruleRemoval struct {
 	Removed string `json:"removed"`
 }
 
-func conditionParams() []contracts.OperationParam {
-	return []contracts.OperationParam{
-		{Name: paramQuery, Help: "mail.param.query", Role: contracts.ParamValue},
-		{Name: paramFrom, Help: "mail.param.search_from", Role: contracts.ParamValue},
+func conditionParams() []connector.OperationParam {
+	return []connector.OperationParam{
+		{Name: paramQuery, Help: "mail.param.query", Role: connector.ParamValue},
+		{Name: paramFrom, Help: "mail.param.search_from", Role: connector.ParamValue},
 		choiceParam(paramTo, "mail.param.search_to", false),
 		choiceParam(paramUnread, "mail.param.unread", false),
 		choiceParam(paramAttachment, "mail.param.attachment", false),
@@ -55,18 +56,18 @@ func conditionParams() []contracts.OperationParam {
 	}
 }
 
-func ruleParams() []contracts.OperationParam {
-	return []contracts.OperationParam{
+func ruleParams() []connector.OperationParam {
+	return []connector.OperationParam{
 		mailboxParam(),
-		{Name: paramRuleName, Help: "mail.param.rule_name", Role: contracts.ParamValue, Required: true},
+		{Name: paramRuleName, Help: "mail.param.rule_name", Role: connector.ParamValue, Required: true},
 	}
 }
 
-func ruleSetParams() []contracts.OperationParam {
-	params := []contracts.OperationParam{
+func ruleSetParams() []connector.OperationParam {
+	params := []connector.OperationParam{
 		mailboxParam(),
-		{Name: paramRuleName, Help: "mail.param.rule_name", Role: contracts.ParamValue, Required: true},
-		{Name: paramRuleActions, Help: "mail.param.rule_actions", Role: contracts.ParamValue, Required: true},
+		{Name: paramRuleName, Help: "mail.param.rule_name", Role: connector.ParamValue, Required: true},
+		{Name: paramRuleActions, Help: "mail.param.rule_actions", Role: connector.ParamValue, Required: true},
 	}
 	return append(params, conditionParams()...)
 }
@@ -79,33 +80,33 @@ func (l *library) Rules() ([]mailbox.Rule, error) {
 	return stored, err
 }
 
-func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func ruleSet(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := box.refuseWrites(); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	actions, err := ruleActionsOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	conditions, err := ruleConditionsOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	labels, err := lib.Labels()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	for _, token := range actions {
 		if refusal := mailbox.CheckRuleAction(token, labels); refusal != nil {
-			return contracts.OperationOutput{}, ruleRefusal(refusal)
+			return connector.OperationOutput{}, ruleRefusal(refusal)
 		}
 	}
 	rule := mailbox.Rule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
@@ -121,22 +122,22 @@ func ruleSet(_ context.Context, box *account, call contracts.OperationCall) (con
 		return lib.SaveRules(stored)
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: viewOf(rule, labels)}, nil
+	return connector.OperationOutput{Data: viewOf(rule, labels)}, nil
 }
 
-func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func ruleRemove(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := box.refuseWrites(); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	name, err := ruleNameOf(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.Rules()
@@ -150,28 +151,28 @@ func ruleRemove(_ context.Context, box *account, call contracts.OperationCall) (
 		return errors.Join(lib.SaveRules(slices.Delete(stored, index, index+1)), lib.forgetRule(name))
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
+	return connector.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
 }
 
-func ruleTest(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func ruleTest(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	rule, err := namedRule(box, call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
+	request, err := parseSearch(connector.OperationCall{Values: rule.Conditions})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	found, err := box.lookup(ctx, request)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	return found.output(request), nil
 }
 
-func namedRule(box *account, call contracts.OperationCall) (mailbox.Rule, error) {
+func namedRule(box *account, call connector.OperationCall) (mailbox.Rule, error) {
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return mailbox.Rule{}, err
@@ -195,46 +196,46 @@ func ruleNamed(box *account, name string) (mailbox.Rule, error) {
 	return stored[index], nil
 }
 
-func rulesList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func rulesList(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	stored, err := lib.Rules()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	labels, err := lib.Labels()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	views := make([]ruleView, 0, len(stored))
 	for index := range stored {
 		views = append(views, viewOf(stored[index], labels))
 	}
-	return contracts.OperationOutput{Data: views}, nil
+	return connector.OperationOutput{Data: views}, nil
 }
 
-func ruleNameOf(call contracts.OperationCall) (string, error) {
+func ruleNameOf(call connector.OperationCall) (string, error) {
 	raw, _ := call.Value(paramRuleName)
 	name, err := mailbox.ParseRuleName(raw)
 	return name, ruleRefusal(err)
 }
 
-func ruleActionsOf(call contracts.OperationCall) ([]string, error) {
+func ruleActionsOf(call connector.OperationCall) ([]string, error) {
 	raw, _ := call.Value(paramRuleActions)
 	actions, err := mailbox.ParseRuleActions(raw)
 	return actions, ruleRefusal(err)
 }
 
-func ruleConditionsOf(call contracts.OperationCall) (map[string]string, error) {
+func ruleConditionsOf(call connector.OperationCall) (map[string]string, error) {
 	conditions := make(map[string]string)
 	for _, param := range conditionParams() {
 		if value, given := call.Value(param.Name); given && value != "" {
 			conditions[param.Name] = value
 		}
 	}
-	if _, err := parseSearch(contracts.OperationCall{Values: conditions}); err != nil {
+	if _, err := parseSearch(connector.OperationCall{Values: conditions}); err != nil {
 		return nil, err
 	}
 	return conditions, nil
@@ -264,7 +265,7 @@ func viewOf(rule mailbox.Rule, labels []mailbox.Label) ruleView {
 	return ruleView{Name: rule.Name, Conditions: rule.Conditions, Actions: rule.Actions, Missing: rule.Missing(labels)}
 }
 
-func rulesText(view contracts.TextView) (string, error) {
+func rulesText(view connector.TextView) (string, error) {
 	var found []ruleView
 	if err := json.Unmarshal(view.Data, &found); err != nil {
 		return "", err
@@ -279,7 +280,7 @@ func rulesText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func (v ruleView) line(view contracts.TextView) string {
+func (v ruleView) line(view connector.TextView) string {
 	line := view.Text(keyRuleLine, map[string]any{
 		templateRuleName: v.Name,
 		textConditions:   conditionsLine(v.Conditions),
@@ -304,24 +305,24 @@ func conditionsLine(conditions map[string]string) string {
 	return strings.Join(parts, " ")
 }
 
-func ruleOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func ruleOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRules, Help: "mail.op.rules", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, rulesList).WithText(rulesText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRuleSet, Help: "mail.op.rule_set", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
 			Params:       ruleSetParams(),
 			MaxDataBytes: listDataBytes,
 		}, ruleSet),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRuleRemove, Help: "mail.op.rule_remove", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
 			Params:       ruleParams(),
 			MaxDataBytes: listDataBytes,
 		}, ruleRemove),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRuleTest, Help: "mail.op.rule_test", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       ruleParams(),
 			MaxDataBytes: listDataBytes,

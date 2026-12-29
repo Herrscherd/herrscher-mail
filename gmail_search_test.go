@@ -13,6 +13,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/mailapi"
 )
@@ -96,7 +97,7 @@ func searchQuery(limit int) mailapi.MailSearchQuery {
 
 func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 	server, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{}
+	config := connector.Config{}
 	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery(10))
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +121,7 @@ func TestSearchReturnsHeaderMetadataOnlyAndNeverFetchesBodies(t *testing.T) {
 
 func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 	server, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{}
+	config := connector.Config{}
 	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery(10)); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestSearchBuildsCriteriaFromTheQuery(t *testing.T) {
 
 func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 	server, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{}
+	config := connector.Config{}
 	for _, bad := range []string{"", "ana", "Ana <ana@example.test>", "ana@example.test OR x@example.test", "x}ana@example.test", "{ana@example.test", "x|ana@example.test"} {
 		query := searchQuery(10)
 		query.Participants = []string{"op@example.test", bad}
@@ -155,7 +156,7 @@ func TestSearchRefusesParticipantsThatAreNotAddresses(t *testing.T) {
 
 func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
 	server, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{}
+	config := connector.Config{}
 	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery(2))
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +168,7 @@ func TestSearchStopsAtTheRequestedLimit(t *testing.T) {
 
 func TestSearchDropsExcludedDomains(t *testing.T) {
 	_, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}}
+	config := connector.Config{Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}}
 	found, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), searchQuery(10))
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +182,7 @@ func TestSearchDropsExcludedDomains(t *testing.T) {
 
 func TestSearchRefusesAnInvalidQueryBeforeAnyCall(t *testing.T) {
 	server, searcher := searchFixture(t)
-	config := contracts.ConnectorConfig{}
+	config := connector.Config{}
 	query := searchQuery(0)
 	if _, err := searcher.bind(config, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query); !errors.Is(err, mailapi.ErrMailSearchLimit) {
 		t.Fatalf("err = %v, want ErrMailSearchLimit", err)
@@ -202,7 +203,7 @@ func TestSearchServesWorkspaceAccountsThroughTheGmailPath(t *testing.T) {
 	query := searchQuery(10)
 	query.Participants = []string{"ana@workspace.example", "op@workspace.example"}
 
-	found, err := searcher.bind(contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query)
+	found, err := searcher.bind(connector.Config{}, tokenSecrets{token: "access-1"}).SearchMailMetadata(context.Background(), query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,9 +222,9 @@ func TestConnectorOffersTheMailSearchThroughItsPeerHook(t *testing.T) {
 	server, _ := searchFixture(t)
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
-	connector := newConnector(httpServer.Client(), httpServer.Client(), httpServer.URL, defaultBackoff, 0)
+	conn := newConnector(httpServer.Client(), httpServer.Client(), httpServer.URL, defaultBackoff, 0)
 
-	value, err := connector.Peer(context.Background(), contracts.ConnectorConfig{}, tokenSecrets{token: "access-1"})
+	value, err := conn.Peer(context.Background(), connector.Config{}, tokenSecrets{token: "access-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -31,7 +31,7 @@ func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
 	}
 	for _, order := range orders {
 		t.Run(order.name, func(t *testing.T) {
-			fake, instance, connector, config := ruleMailbox(t)
+			fake, instance, conn, config := ruleMailbox(t)
 			conditions := map[string]string{paramQuery: "Colis"}
 			if err := setRule(instance, config, "first", order.first, conditions); err != nil {
 				t.Fatal(err)
@@ -39,7 +39,7 @@ func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
 			if err := setRule(instance, config, "second", order.second, conditions); err != nil {
 				t.Fatal(err)
 			}
-			ruleSync(t, connector, config, fake)
+			ruleSync(t, conn, config, fake)
 			got := fake.labelsOf("n1")
 			if slices.Contains(got, mailbox.TrashLabel) != order.wantTrash {
 				t.Errorf("remote labels of n1 = %v, TRASH present should be %v", got, order.wantTrash)
@@ -52,9 +52,9 @@ func TestRuleMoveKeepsTheFirstDestinationInEitherOrder(t *testing.T) {
 }
 
 func TestRuleRefusesSystemLabelsAtCreation(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	fake.labels = append(fake.labels, mailbox.Label{ID: mailbox.SpamLabel, Name: mailbox.SpamLabel, Type: "system"}, mailbox.Label{ID: mailbox.TrashLabel, Name: mailbox.TrashLabel, Type: "system"})
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	conditions := map[string]string{paramQuery: "Colis"}
 	for _, action := range []string{"label:SPAM", "label:TRASH", "label:INBOX", "unlabel:INBOX"} {
 		if err := setRule(instance, config, "shop", action, conditions); !errors.Is(err, ErrRuleSystemLabel) {
@@ -64,7 +64,7 @@ func TestRuleRefusesSystemLabelsAtCreation(t *testing.T) {
 }
 
 func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	when := ruleFuture()
 	fake.add(gmailMessage("d1", "Me <me@mail.example>", "Envoi brouillon", "x", []string{mailbox.DraftLabel}, when))
 	fake.add(gmailMessage("s1", "Me <me@mail.example>", "Envoi envoyé", "x", []string{mailbox.SentLabel}, when))
@@ -74,7 +74,7 @@ func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
 	if err := setRule(instance, config, "envoi", "star", map[string]string{paramQuery: "Envoi"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	for _, id := range []string{"d1", "s1", "p1", "t1"} {
 		if got := fake.labelsOf(id); slices.Contains(got, mailbox.StarredLabel) {
 			t.Errorf("remote labels of %s = %v, a rule never acts on a message that did not arrive", id, got)
@@ -86,19 +86,19 @@ func TestRuleOnlyEvaluatesArrivedMessages(t *testing.T) {
 }
 
 func TestRuleDeletedRuleLeavesNoMarkForANewRuleOfTheSameName(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	conditions := map[string]string{paramQuery: "Colis"}
 	if err := setRule(instance, config, "shop", "star", conditions); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if _, err := instance.Run(context.Background(), operationRuleRemove, ruleCall(config, map[string]string{paramRuleName: "shop"})); err != nil {
 		t.Fatal(err)
 	}
 	if err := setRule(instance, config, "shop", "label:Projets", conditions); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, "Label_1") {
 		t.Errorf("remote labels of n1 = %v, the new rule named shop never applied: the removed rule left its mark", got)
 	}
@@ -155,12 +155,12 @@ func TestExcludedMessageIsNeitherAppliedNorFoundByRuleTest(t *testing.T) {
 	}
 	fake.add(gmailMessage("b1", "Banque <x@bank.example>", "Colis banque", "x", []string{"INBOX"}, ruleFuture()))
 	fake.add(gmailMessage("n1", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, ruleFuture()))
-	instance, connector, config := builtMailbox(t, fake)
-	ruleSync(t, connector, config, fake)
+	instance, conn, config := builtMailbox(t, fake)
+	ruleSync(t, conn, config, fake)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("b1"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of the excluded message = %v, a rule must not act on it", got)
 	}
@@ -178,11 +178,11 @@ func TestExcludedMessageIsNeitherAppliedNorFoundByRuleTest(t *testing.T) {
 }
 
 func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if !slices.Contains(fake.labelsOf("n1"), mailbox.StarredLabel) {
 		t.Fatal("the rule did not star n1 on the first pass")
 	}
@@ -195,7 +195,7 @@ func TestRuleIsNotReplayedWhenTheStoredCopyIsIllegible(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
 		t.Fatal(err)
@@ -382,7 +382,7 @@ func TestRuleStopsOnlyOnServiceAndBudgetErrors(t *testing.T) {
 		{name: "other error goes on", err: errors.New("unknown"), batches: 2},
 		{name: "rate limit stops", err: &apiError{code: http.StatusTooManyRequests}, batches: 1},
 		{name: "forbidden stops", err: &apiError{code: http.StatusForbidden}, batches: 1},
-		{name: "forbidden connector stops", err: contracts.ErrConnectorForbidden, batches: 1},
+		{name: "forbidden connector stops", err: connector.ErrForbidden, batches: 1},
 		{name: "server error stops", err: &apiError{code: http.StatusInternalServerError}, batches: 1},
 		{name: "spent budget stops", err: gmail.ErrBudgetSpent, batches: 1},
 		{name: "expired sign-in stops", err: ErrSignInExpired, batches: 1},
@@ -414,17 +414,17 @@ func TestRuleAppliesDuringAnImportInProgress(t *testing.T) {
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
-	instance, connector, config := builtMailbox(t, fake)
+	instance, conn, config := builtMailbox(t, fake)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	passLoggingFailure(t, connector, config, fake)
+	passLoggingFailure(t, conn, config, fake)
 	if got := len(storedIDs(t, config)); got >= 600 {
 		t.Fatalf("the first pass stored %d messages, the import was meant to outlast its budget", got)
 	}
 	for range 3 {
 		before := storedIDs(t, config)
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 		for _, id := range before {
 			if got := fake.labelsOf(id); !slices.Contains(got, mailbox.StarredLabel) {
 				t.Fatalf("message %s stored before the pass has labels %v: the rule did not run during the import", id, got)

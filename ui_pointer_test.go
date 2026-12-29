@@ -11,7 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const (
@@ -27,7 +28,7 @@ var (
 func emittedValues(t *testing.T) map[string]any {
 	t.Helper()
 	instance, config := syncedReadMailbox(t)
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
+	output, err := instance.Run(context.Background(), operationLs, connector.OperationCall{Target: config.Instance})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ type pointerSite struct {
 	set  func(string)
 }
 
-func pointerSites(declaration *contracts.UIDeclaration) []pointerSite {
+func pointerSites(declaration *ui.Declaration) []pointerSite {
 	var sites []pointerSite
 	for index := range declaration.Views {
 		collectSites(&declaration.Views[index].Root, "", &sites)
@@ -122,7 +123,7 @@ func pointerSites(declaration *contracts.UIDeclaration) []pointerSite {
 	return sites
 }
 
-func collectSites(block *contracts.UIBlock, rows string, sites *[]pointerSite) {
+func collectSites(block *ui.Block, rows string, sites *[]pointerSite) {
 	scope := rows
 	if block.Bind != nil {
 		binding := block.Bind

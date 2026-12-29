@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 )
@@ -15,7 +15,7 @@ type gmailCourier struct {
 	api     string
 	http    *http.Client
 	backoff time.Duration
-	secrets contracts.ConnectorSecrets
+	secrets connector.Secrets
 }
 
 func (c gmailCourier) accepts(size int) error {

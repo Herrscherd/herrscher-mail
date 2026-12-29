@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -26,7 +26,7 @@ type providerDeps struct {
 	guards     *guardTable
 	clock      func() time.Time
 	examinable int
-	secrets    contracts.ConnectorSecrets
+	secrets    connector.Secrets
 	courier    gmailCourier
 }
 
@@ -96,7 +96,7 @@ func (gmailProvider) liveCopies(*library) (func(mailbox.Message) bool, error) {
 
 type imapProvider struct {
 	settings   imapSettings
-	secrets    contracts.ConnectorSecrets
+	secrets    connector.Secrets
 	root       string
 	exclusions mailbox.Exclusions
 	guards     *guardTable
@@ -129,7 +129,7 @@ func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, err
 	return func(message mailbox.Message) bool { return known[message.ID] }, nil
 }
 
-func providerFor(config contracts.ConnectorConfig, deps providerDeps) (provider, error) {
+func providerFor(config connector.Config, deps providerDeps) (provider, error) {
 	if config.Kind != kindIMAP {
 		return gmailProvider{courier: deps.courier, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, clock: deps.clock}, nil
 	}

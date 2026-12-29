@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -68,28 +69,28 @@ func (e badParamError) MessageParams() map[string]any {
 	return map[string]any{textName: e.name}
 }
 
-func searchOperation() contracts.Operation[*account] {
-	params := append([]contracts.OperationParam{mailboxParam()}, conditionParams()...)
+func searchOperation() connector.Operation[*account] {
+	params := append([]connector.OperationParam{mailboxParam()}, conditionParams()...)
 	params = append(
 		params,
-		contracts.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: contracts.ParamValue},
-		contracts.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: contracts.ParamValue},
+		connector.OperationParam{Name: paramFolder, Help: "mail.param.search_folder", Role: connector.ParamValue},
+		connector.OperationParam{Name: paramLimit, Help: "mail.param.limit", Role: connector.ParamValue},
 	)
-	return contracts.NewOperation(contracts.OperationSpec{
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationSearch, Help: "mail.op.search", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       params,
 		MaxDataBytes: listDataBytes,
 	}, searchMessages).WithText(searchText)
 }
 
-func searchMessages(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func searchMessages(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	request, err := parseSearch(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	found, err := box.lookup(ctx, request)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	return found.output(request), nil
 }
@@ -100,12 +101,12 @@ type lookupResult struct {
 	truncated bool
 }
 
-func (r lookupResult) output(request searchRequest) contracts.OperationOutput {
+func (r lookupResult) output(request searchRequest) connector.OperationOutput {
 	hits := make([]searchHit, 0, len(r.matched))
 	for index := range r.matched {
 		hits = append(hits, searchHit{summary: summarize(r.matched[index], r.places), Excerpt: request.query.Excerpt(r.matched[index])})
 	}
-	return contracts.OperationOutput{Data: hits, Meta: searchMeta{Truncated: r.truncated, Limit: request.limit}}
+	return connector.OperationOutput{Data: hits, Meta: searchMeta{Truncated: r.truncated, Limit: request.limit}}
 }
 
 func (a *account) lookup(ctx context.Context, request searchRequest) (lookupResult, error) {
@@ -134,12 +135,12 @@ func (a *account) lookup(ctx context.Context, request searchRequest) (lookupResu
 	return lookupResult{matched: matched, places: places, truncated: truncated}, nil
 }
 
-func valueOf(call contracts.OperationCall, name string) string {
+func valueOf(call connector.OperationCall, name string) string {
 	value, _ := call.Value(name)
 	return value
 }
 
-func parseSearch(call contracts.OperationCall) (searchRequest, error) {
+func parseSearch(call connector.OperationCall) (searchRequest, error) {
 	request := searchRequest{folder: valueOf(call, paramFolder)}
 	if request.folder == "" {
 		request.folder = mailbox.FolderAll
@@ -192,7 +193,7 @@ func criterionRefusal(err error) error {
 	return err
 }
 
-func optionalFlag(call contracts.OperationCall, name string) (mailbox.Optional[bool], error) {
+func optionalFlag(call connector.OperationCall, name string) (mailbox.Optional[bool], error) {
 	raw := valueOf(call, name)
 	if raw == "" {
 		return mailbox.Optional[bool]{}, nil
@@ -204,7 +205,7 @@ func optionalFlag(call contracts.OperationCall, name string) (mailbox.Optional[b
 	return mailbox.Optional[bool]{Value: flag, Set: true}, nil
 }
 
-func optionalDate(call contracts.OperationCall, name string) (mailbox.Optional[time.Time], error) {
+func optionalDate(call connector.OperationCall, name string) (mailbox.Optional[time.Time], error) {
 	raw := valueOf(call, name)
 	if raw == "" {
 		return mailbox.Optional[time.Time]{}, nil
@@ -219,7 +220,7 @@ func optionalDate(call contracts.OperationCall, name string) (mailbox.Optional[t
 	return mailbox.Optional[time.Time]{Value: day, Set: true}, nil
 }
 
-func limitOf(call contracts.OperationCall) (int, error) {
+func limitOf(call connector.OperationCall) (int, error) {
 	raw := valueOf(call, paramLimit)
 	if raw == "" {
 		return defaultSearchLimit, nil
@@ -300,7 +301,7 @@ func (a *account) examine(lib *library, request *searchRequest, entry mailbox.Me
 	return examined{message: message, matches: true}
 }
 
-func searchText(view contracts.TextView) (string, error) {
+func searchText(view connector.TextView) (string, error) {
 	var hits []searchHit
 	if err := json.Unmarshal(view.Data, &hits); err != nil {
 		return "", err

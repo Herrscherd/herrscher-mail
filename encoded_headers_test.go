@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
@@ -23,7 +23,7 @@ func encodedWordB(text string) string {
 	return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(text)) + "?="
 }
 
-func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{
@@ -34,11 +34,11 @@ func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*con
 	for i := range messages {
 		fake.add(messages[i])
 	}
-	connector, config := mailboxConfigExcluding(t, fake, excluded)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfigExcluding(t, fake, excluded)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +47,10 @@ func encodedMailbox(t *testing.T, excluded string, messages ...rawMessage) (*con
 			t.Error(err)
 		}
 	})
-	return instance, connector, config, fake
+	return instance, conn, config, fake
 }
 
-func listedSummaries(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) []summary {
+func listedSummaries(t *testing.T, instance *connector.Instance, config connector.Config) []summary {
 	t.Helper()
 	output, err := instance.Run(context.Background(), operationLs, ruleCall(config, nil))
 	if err != nil {
@@ -84,11 +84,11 @@ func TestAReplyToAnEncodedDisplayNameQuotesItOnce(t *testing.T) {
 
 func TestARuleReadsTheDecodedDisplayName(t *testing.T) {
 	message := gmailMessage("e1", encodedRenee, "Plan", "corps", []string{"INBOX"}, ruleFuture())
-	instance, connector, config, fake := encodedMailbox(t, "", message)
+	instance, conn, config, fake := encodedMailbox(t, "", message)
 	if err := setRule(instance, config, "renee", "star", map[string]string{paramQuery: "renee"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("e1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Fatalf("remote labels of e1 = %v, want STARRED from the decoded name", got)
 	}

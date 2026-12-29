@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
@@ -30,15 +30,15 @@ func newMetadataSearch(api string, client *http.Client, backoff time.Duration) m
 
 type boundSearch struct {
 	search  metadataSearch
-	config  contracts.ConnectorConfig
-	secrets contracts.ConnectorSecrets
+	config  connector.Config
+	secrets connector.Secrets
 }
 
-func (s metadataSearch) bind(config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) boundSearch {
+func (s metadataSearch) bind(config connector.Config, secrets connector.Secrets) boundSearch {
 	return boundSearch{search: s, config: config, secrets: secrets}
 }
 
-func (s metadataSearch) peer(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (any, error) {
+func (s metadataSearch) peer(_ context.Context, config connector.Config, secrets connector.Secrets) (any, error) {
 	if config.Kind == kindIMAP {
 		return nil, ErrIMAPSearch
 	}
@@ -57,7 +57,7 @@ func (b boundSearch) SearchMailMetadata(ctx context.Context, query mailapi.MailS
 	if err != nil {
 		return nil, err
 	}
-	secret, err := b.secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	secret, err := b.secrets.Secret(ctx, connector.AccessToken)
 	if err != nil {
 		return nil, err
 	}
