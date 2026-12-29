@@ -58,7 +58,7 @@ var (
 	// ErrIMAPReadOnly reports a rule or a send asked on an IMAP mailbox, which has neither yet.
 	ErrIMAPReadOnly = &messageError{text: "rules and sends are not available on an IMAP mailbox yet", key: keyIMAPReadOnly}
 	// ErrIMAPNoLabel reports a label that an IMAP mailbox cannot store, so nothing is changed.
-	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred, inbox, archive, trash and spam are written", key: keyIMAPNoLabel}
+	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred and the moves to the inbox, the archive, the trash or the spam are written", key: keyIMAPNoLabel}
 	// ErrIMAPNoSnooze reports a snooze, which an IMAP mailbox cannot store, so nothing is changed.
 	ErrIMAPNoSnooze = &messageError{text: "snoozes cannot be stored on an IMAP mailbox yet: nothing was changed", key: keyIMAPNoSnooze}
 	// ErrIMAPNoMove reports a server that offers neither MOVE nor UIDPLUS, so no message can leave its folder.
@@ -75,8 +75,8 @@ var (
 	ErrIMAPNetwork = &messageError{text: "the IMAP server could not be reached or stopped answering", key: keyIMAPNetwork}
 	// ErrIMAPListing reports a folder list that is empty or has no INBOX, so nothing is deleted.
 	ErrIMAPListing = &messageError{text: "the IMAP server listed no usable folders: nothing was deleted", key: keyIMAPListing}
-	// ErrIMAPFolderName reports a folder whose name holds a line break or a NUL, which is skipped.
-	ErrIMAPFolderName = &messageError{text: "an IMAP folder name holds a line break or a NUL: the folder is skipped", key: keyIMAPFolderName}
+	// ErrIMAPFolderName reports a folder whose name holds a line break or a NUL, which is not used.
+	ErrIMAPFolderName = &messageError{text: "an IMAP folder name holds a line break or a NUL: the folder is not used", key: keyIMAPFolderName}
 	// ErrIMAPNonASCII reports a user or password that is not ASCII, which the client refuses to send.
 	ErrIMAPNonASCII = &messageError{text: "the IMAP user and password must be ASCII: correct the user setting, or create an application password without accented characters", key: keyIMAPNonASCII}
 	// ErrIMAPAddress reports an address setting that is not a bare mail address, and the user is not one either.
@@ -158,6 +158,8 @@ func imapSentinelError(err error) error {
 		return ErrIMAPNonASCII
 	case errors.Is(err, imap.ErrCredential):
 		return ErrIMAPSetting
+	case errors.Is(err, imap.ErrLineBreak):
+		return ErrIMAPFolderName
 	}
 	return err
 }

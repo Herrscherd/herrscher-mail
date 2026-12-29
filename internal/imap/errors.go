@@ -20,6 +20,7 @@ var (
 	ErrPlaintext  error = &protocolError{text: "the IMAP server sent data before the TLS handshake, which refuses the connection"}
 	ErrNonASCII   error = &protocolError{text: "the IMAP user and password must be ASCII to be sent"}
 	ErrCredential error = &protocolError{text: "the IMAP user or password holds a line break or a NUL, which is never sent"}
+	ErrLineBreak  error = &protocolError{text: "an IMAP command holds a line break or a NUL, which is never sent"}
 )
 
 var errPinMismatch = errors.New("the certificate does not match the pinned fingerprint")

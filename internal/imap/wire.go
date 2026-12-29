@@ -191,7 +191,7 @@ func isStatusOK(text string) bool {
 
 // Login opens the session, and refuses a user or password that could not be sent safely.
 func (c *Client) Login(user, password string) error {
-	if strings.ContainsAny(user+password, "\r\n\x00") {
+	if strings.ContainsAny(user+password, lineBreaks) {
 		return ErrCredential
 	}
 	if !ASCIIOnly(password) {
@@ -221,6 +221,8 @@ func (c *Client) Logout() {
 	}
 }
 
+const lineBreaks = "\r\n\x00"
+
 func quoteIMAP(text string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
@@ -231,6 +233,9 @@ type commandReply struct {
 }
 
 func (c *Client) run(command string) (commandReply, error) {
+	if strings.ContainsAny(command, lineBreaks) {
+		return commandReply{}, ErrLineBreak
+	}
 	c.tag++
 	tag := fmt.Sprintf("T%d", c.tag)
 	c.values, c.left = 0, commandBytes

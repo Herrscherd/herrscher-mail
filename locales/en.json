@@ -1082,7 +1082,7 @@
   {
     "id": "mail.error.imap_folder_name",
     "description": "Error imap_folder_name",
-    "other": "an IMAP folder name holds a line break or a NUL: the folder is skipped"
+    "other": "an IMAP folder name holds a line break or a NUL: the folder is not used"
   },
   {
     "id": "mail.error.imap_non_ascii",
@@ -1107,7 +1107,7 @@
   {
     "id": "mail.error.imap_no_label",
     "description": "Error when a label cannot be stored on an IMAP mailbox",
-    "other": "this label cannot be stored on an IMAP mailbox: only read, starred, inbox, archive, trash and spam are written"
+    "other": "this label cannot be stored on an IMAP mailbox: only read, starred and the moves to the inbox, the archive, the trash or the spam are written"
   },
   {
     "id": "mail.error.imap_no_snooze",

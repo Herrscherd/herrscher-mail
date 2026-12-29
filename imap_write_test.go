@@ -315,3 +315,54 @@ func TestIMAPUserLabelIsRefusedByThePlanner(t *testing.T) {
 		t.Fatalf("planIMAP of a user label = %v, want ErrIMAPNoLabel", err)
 	}
 }
+
+func TestIMAPNothingIsWrittenWhenOneFolderOfTheChangeIsRefused(t *testing.T) {
+	cases := map[string]struct {
+		spoil func(fake *fakeIMAP, folder *fakeIMAPFolder)
+		want  error
+	}{
+		"read only":           {spoil: func(fake *fakeIMAP, folder *fakeIMAPFolder) { fake.setReadOnly(folder, true) }, want: ErrIMAPFolderReadOnly},
+		"new UIDVALIDITY":     {spoil: func(fake *fakeIMAP, folder *fakeIMAPFolder) { fake.setValidity(folder, 99) }, want: ErrIMAPValidity},
+		"flag not kept":       {spoil: func(fake *fakeIMAP, folder *fakeIMAPFolder) { fake.setPermanent(folder, `\Flagged`) }, want: ErrIMAPFlagNotKept},
+		"folder that is gone": {spoil: func(fake *fakeIMAP, folder *fakeIMAPFolder) { fake.dropFolder(folder.name) }, want: ErrIMAPRefused},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeIMAP(t, true, false)
+			inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+			other := fake.addFolder("Projets", `\HasNoChildren`)
+			fake.add(inbox, fakeRawFrom("alice@example.test", "First", "body"))
+			fake.add(other, fakeRawFrom("alice@example.test", "Second", "body"))
+			config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+			a := imapAccount(t, config, fakeIMAPPassword)
+			messages := bySubject(t, syncIMAP(t, a))
+			tc.spoil(fake, other)
+
+			ids := messages["First"].ID + "," + messages["Second"].ID
+			call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: ids, paramTo: choiceRead})
+			_, err := mark(t.Context(), a, call)
+			if !errors.Is(err, tc.want) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+				t.Fatalf("mark = %v, want %v wrapped in ErrConnectorUnsent", err, tc.want)
+			}
+			if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); fake.sent("UID STORE") != 0 || len(got) != 0 {
+				t.Fatalf("the accepted folder was written before the refusal: flags = %v", got)
+			}
+		})
+	}
+}
+
+func TestIMAPTargetFolderWithALineBreakReceivesNoCommand(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	fake.addFolder("Bad\r\nName", `\Trash`)
+
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: mailbox.FolderTrash})
+	_, err := move(t.Context(), a, call)
+	if !errors.Is(err, ErrIMAPFolderName) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+		t.Fatalf("trash = %v, want ErrIMAPFolderName wrapped in ErrConnectorUnsent", err)
+	}
+	if got := fake.uidsIn(inbox); len(got) != 1 || fake.sent("UID MOVE") != 0 {
+		t.Fatalf("INBOX holds %v and MOVE was sent %d times, want the message in place and no command", got, fake.sent("UID MOVE"))
+	}
+}

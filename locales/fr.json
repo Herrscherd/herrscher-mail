@@ -1082,7 +1082,7 @@
   {
     "id": "mail.error.imap_folder_name",
     "description": "Error imap_folder_name",
-    "other": "un nom de dossier IMAP contient un saut de ligne ou un NUL : le dossier est ignoré"
+    "other": "un nom de dossier IMAP contient un saut de ligne ou un NUL : le dossier n'est pas utilisé"
   },
   {
     "id": "mail.error.imap_non_ascii",
@@ -1107,7 +1107,7 @@
   {
     "id": "mail.error.imap_no_label",
     "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
-    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, boîte de réception, archive, corbeille et spam sont écrits"
+    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori et les déplacements vers la boîte de réception, les archives, la corbeille ou le spam sont écrits"
   },
   {
     "id": "mail.error.imap_no_snooze",
