@@ -134,7 +134,7 @@ func (s *imapSync) applyMove(move imapMove) {
 	for _, state := range s.state.Folders {
 		maps.DeleteFunc(state.Known, func(_ uint32, identity string) bool { return identity == move.Identity })
 	}
-	if previous := folder.Known[move.UID]; previous != "" && previous != move.Identity {
+	if previous := folder.Known[move.UID]; previous != "" {
 		folder.Retired = append(folder.Retired, previous)
 	}
 	folder.Known[move.UID] = move.Identity
