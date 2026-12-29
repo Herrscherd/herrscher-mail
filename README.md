@@ -145,13 +145,14 @@ Writes:
   move (`ErrIMAPNoMove`). Archiving moves only what is in INBOX, and a message
   already in the target folder stays there. A move changes the UID, so the message
   shows as a removal plus an addition, as any move does.
-- Before the first write, every folder that holds a message of the change is
-  selected read-write in the same session; the target of a move is not. Nothing at all is written when one of them opens read only
-  (`ErrIMAPFolderReadOnly`), has another UIDVALIDITY than at the last sync
-  (`ErrIMAPValidity`) or does not keep a flag to write in PERMANENTFLAGS
-  (`ErrIMAPFlagNotKept`), or when a special folder is missing on the server, which
-  the error names. A target folder whose name holds a line break or a NUL is refused
-  too (`ErrIMAPFolderName`): no command ever carries one.
+- Before the first write, every folder where the change sets a flag or that a
+  message leaves is selected read-write in the same session. Nothing at all is
+  written when one of them opens read only (`ErrIMAPFolderReadOnly`), has
+  another UIDVALIDITY than at the last sync (`ErrIMAPValidity`) or does not keep
+  a flag to write in PERMANENTFLAGS (`ErrIMAPFlagNotKept`), or when a special
+  folder is missing on the server, which the error names. A target folder whose
+  name holds a line break or a NUL is refused too (`ErrIMAPFolderName`): no
+  command ever carries one.
 - A command the server answers with NO or BAD changes nothing, and the local label
   is kept. A connection cut after a command was sent is an unknown outcome: it is
   reported as such and never replayed silently.
