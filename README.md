@@ -145,8 +145,8 @@ Writes:
   move (`ErrIMAPNoMove`). Archiving moves only what is in INBOX, and a message
   already in the target folder stays there. A move changes the UID, so the message
   shows as a removal plus an addition, as any move does.
-- Before the first write, every folder of the change is selected read-write in the
-  same session. Nothing at all is written when one of them opens read only
+- Before the first write, every folder that holds a message of the change is
+  selected read-write in the same session; the target of a move is not. Nothing at all is written when one of them opens read only
   (`ErrIMAPFolderReadOnly`), has another UIDVALIDITY than at the last sync
   (`ErrIMAPValidity`) or does not keep a flag to write in PERMANENTFLAGS
   (`ErrIMAPFlagNotKept`), or when a special folder is missing on the server, which
