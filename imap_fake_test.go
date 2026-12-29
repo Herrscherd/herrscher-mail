@@ -62,6 +62,7 @@ type fakeIMAP struct {
 	echoPassword  bool
 	failSearch    bool
 	flagHook      func()
+	moveHook      func()
 	condstore     bool
 	modseq        uint64
 	folders       []*fakeIMAPFolder
@@ -77,6 +78,7 @@ type fakeIMAP struct {
 	move          bool
 	uidPlus       bool
 	copyUIDGone   bool
+	copyUIDLie    uint32
 	searchHook    func()
 	examineHook   func(name string)
 	refuseWrites  bool
@@ -230,6 +232,33 @@ func (f *fakeIMAP) setCopyUIDOmitted(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.copyUIDGone = on
+}
+
+func (f *fakeIMAP) setCopyUIDLie(uid uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copyUIDLie = uid
+}
+
+func (f *fakeIMAP) removeFolder(folder *fakeIMAPFolder) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folders = slices.DeleteFunc(f.folders, func(current *fakeIMAPFolder) bool { return current == folder })
+}
+
+func (f *fakeIMAP) setMoveHook(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moveHook = hook
+}
+
+func (f *fakeIMAP) runMoveHook() {
+	f.mu.Lock()
+	hook := f.moveHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 func (f *fakeIMAP) runFlagHook() {

@@ -30,7 +30,8 @@ func (l *library) appendIMAPMove(move imapMove) error {
 	if err != nil {
 		return err
 	}
-	return l.WriteJSON(imapMovesFile, append(moves, move))
+	kept := slices.DeleteFunc(moves, func(entry imapMove) bool { return entry.Identity == move.Identity })
+	return l.WriteJSON(imapMovesFile, append(kept, move))
 }
 
 func (l *library) dropIMAPMoves(applied []imapMove) error {

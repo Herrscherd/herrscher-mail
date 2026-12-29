@@ -21,7 +21,7 @@ func TestIMAPThreadDigestSurvivesAMoveByThePlugin(t *testing.T) {
 		t.Fatalf("digest = %v, want nil", err)
 	}
 
-	if err := box.archiveMessage(t, reply.ID); err != nil {
+	if err := box.archive(t, reply.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	syncIMAP(t, box.a)
@@ -45,13 +45,6 @@ func carryReply(t *testing.T, lib *library, original string) mailbox.Message {
 	}
 	t.Fatal("no reply in the library")
 	return mailbox.Message{}
-}
-
-func (b carryBox) archiveMessage(t *testing.T, id string) error {
-	t.Helper()
-	call := editCall(t, b.config, mailbox.FolderInbox, map[string]string{paramIDs: id, paramTo: mailbox.FolderArchive})
-	_, err := move(t.Context(), b.a, call)
-	return err
 }
 
 func carryThread(t *testing.T, box carryBox, id string) threadListing {

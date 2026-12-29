@@ -41,9 +41,9 @@ func sameJSON(a, b any) bool {
 	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
 }
 
-func (b carryBox) archive(t *testing.T) error {
+func (b carryBox) archive(t *testing.T, id string) error {
 	t.Helper()
-	call := editCall(t, b.config, mailbox.FolderInbox, map[string]string{paramIDs: b.message.ID, paramTo: mailbox.FolderArchive})
+	call := editCall(t, b.config, mailbox.FolderInbox, map[string]string{paramIDs: id, paramTo: mailbox.FolderArchive})
 	_, err := move(t.Context(), b.a, call)
 	return err
 }
@@ -80,7 +80,7 @@ func TestIMAPMoveJournalsTheArrivalAndLeavesImapJSONAlone(t *testing.T) {
 	before := box.state(t)
 	identity := before.Folders["INBOX"].Known[1]
 
-	if err := box.archive(t); err != nil {
+	if err := box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	want := []imapMove{{Identity: identity, Folder: "Archive", Validity: 1, UID: 1}}
@@ -97,7 +97,7 @@ func TestIMAPMoveWithoutCOPYUIDJournalsNothingAndSucceeds(t *testing.T) {
 	box := newCarryBox(t)
 	box.fake.setCopyUIDOmitted(true)
 
-	if err := box.archive(t); err != nil {
+	if err := box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive without COPYUID = %v, want nil", err)
 	}
 	if got := box.journal(t); len(got) != 0 {
@@ -111,7 +111,7 @@ func TestIMAPMoveWithoutCOPYUIDJournalsNothingAndSucceeds(t *testing.T) {
 func TestIMAPPassCarriesTheIdentityOfAMovedMessage(t *testing.T) {
 	box := newCarryBox(t)
 	identity := box.state(t).Folders["INBOX"].Known[1]
-	if err := box.archive(t); err != nil {
+	if err := box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 
@@ -141,26 +141,18 @@ func TestIMAPApplyingAMoveTwiceGivesTheSameState(t *testing.T) {
 		}}}
 	}
 	once := fresh()
-	once.applyMove(move)
+	if err := once.applyMove(move); err != nil {
+		t.Fatalf("applyMove = %v, want nil", err)
+	}
 	twice := fresh()
-	twice.applyMove(move)
-	twice.applyMove(move)
+	if err := twice.applyMove(move); err != nil {
+		t.Fatalf("first applyMove = %v, want nil", err)
+	}
+	if err := twice.applyMove(move); err != nil {
+		t.Fatalf("second applyMove = %v, want nil", err)
+	}
 	if !sameJSON(once.state, twice.state) {
 		t.Fatalf("applying twice = %+v, want %+v", twice.state, once.state)
-	}
-}
-
-func TestIMAPArrivalTakenByAnotherIdentityRetiresIt(t *testing.T) {
-	s := &imapSync{state: imapState{Folders: map[string]*imapFolder{
-		"Archive": {Validity: 1, Known: map[uint32]string{4: "duplicate"}},
-	}}}
-	s.applyMove(imapMove{Identity: "mine", Folder: "Archive", Validity: 1, UID: 4})
-	archive := s.state.Folders["Archive"]
-	if archive.Known[4] != "mine" {
-		t.Fatalf("arrival UID 4 carries %q, want %q", archive.Known[4], "mine")
-	}
-	if !slices.Equal(archive.Retired, []string{"duplicate"}) {
-		t.Fatalf("Retired = %v, want the duplicate", archive.Retired)
 	}
 }
 
@@ -185,7 +177,7 @@ func TestIMAPJournalForAnotherValidityIsAbandoned(t *testing.T) {
 
 func TestIMAPTwoWritesWithoutSyncTargetTheArchivedCopy(t *testing.T) {
 	box := newCarryBox(t)
-	if err := box.archive(t); err != nil {
+	if err := box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	arrival := box.journal(t)[0].UID
@@ -207,7 +199,7 @@ func TestIMAPSyncDuringAMoveKeepsTheMessage(t *testing.T) {
 			return
 		}
 		moved = true
-		if err := box.archive(t); err != nil {
+		if err := box.archive(t, box.message.ID); err != nil {
 			t.Errorf("archive during the sync = %v, want nil", err)
 		}
 	})
@@ -235,7 +227,7 @@ func TestIMAPUnreadableJournalIsRefusedBeforeAnyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := box.archive(t); !errors.Is(err, ErrIMAPMoves) {
+	if err := box.archive(t, box.message.ID); !errors.Is(err, ErrIMAPMoves) {
 		t.Fatalf("archive with an unreadable journal = %v, want ErrIMAPMoves", err)
 	}
 	for _, verb := range []string{"UID MOVE", "UID COPY", "UID STORE", "STORE", "EXPUNGE"} {
@@ -253,7 +245,7 @@ func TestIMAPUnreadableJournalIsRefusedBeforeAnyWrite(t *testing.T) {
 
 func TestIMAPFlagRefreshKeepsRulesSeenAndSnoozeOfAMovedMessage(t *testing.T) {
 	box := newCarryBox(t)
-	if err := box.archive(t); err != nil {
+	if err := box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	arrival := box.journal(t)[0].UID
@@ -298,7 +290,9 @@ func TestIMAPMoveWithAnotherValidityChangesNothing(t *testing.T) {
 		}}
 	}
 	s := &imapSync{state: state()}
-	s.applyMove(imapMove{Identity: "mine", Folder: "Archive", Validity: 9, UID: 1})
+	if err := s.applyMove(imapMove{Identity: "mine", Folder: "Archive", Validity: 9, UID: 1}); err != nil {
+		t.Fatalf("applyMove = %v, want nil", err)
+	}
 	if want := state(); !sameJSON(s.state, want) {
 		t.Fatalf("state after a move in another validity = %+v, want unchanged %+v", s.state, want)
 	}

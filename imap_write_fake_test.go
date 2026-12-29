@@ -52,7 +52,9 @@ func (s *fakeIMAPSession) mutate(tag, verb, args string) bool {
 	case verb == "COPY":
 		return s.transfer(tag, args, false)
 	case verb == "MOVE" && move:
-		return s.transfer(tag, args, true)
+		moved := s.transfer(tag, args, true)
+		s.fake.runMoveHook()
+		return moved
 	case verb == "EXPUNGE" && uidPlus:
 		s.expunge(args)
 	default:
@@ -157,7 +159,11 @@ func (s *fakeIMAPSession) copyUIDCode(target *fakeIMAPFolder, source, arrival ui
 	if !s.fake.uidPlus || s.fake.copyUIDGone {
 		return ""
 	}
-	return fmt.Sprintf("[COPYUID %d %d %d] ", target.validity, source, arrival)
+	reported := arrival
+	if s.fake.copyUIDLie != 0 {
+		reported = s.fake.copyUIDLie
+	}
+	return fmt.Sprintf("[COPYUID %d %d %d] ", target.validity, source, reported)
 }
 
 func nextUID(folder *fakeIMAPFolder) uint32 {
