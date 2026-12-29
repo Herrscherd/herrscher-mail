@@ -815,7 +815,9 @@ Nothing is sent to the mail server.
 
 A summary is stale when a visible message of its thread is not covered. It is hidden as
 soon as one message it covers is no longer visible: excluded, deleted, evicted, or, on an
-IMAP box, moved to another folder. An excluded message is answered like an absent one.
+IMAP box, moved to another folder by another client or without COPYUID (a move made by the
+plugin with COPYUID keeps the message visible). An excluded message is answered like an
+absent one.
 
 When an exclusion covers a message of a summary, the next pass that reads the server erases
 the summary from the disk, at the pace at which the excluded messages leave the store: at
