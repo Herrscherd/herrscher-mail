@@ -94,7 +94,8 @@ func (a *account) onThreadOf(call connector.OperationCall, change func(lib *libr
 		if err != nil {
 			return err
 		}
-		if err = a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
+		err = a.checkMembers(lib, layout, folder, []string{identifier})
+		if err != nil {
 			return err
 		}
 		message, err := lib.Get(identifier)

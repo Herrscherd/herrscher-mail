@@ -189,7 +189,7 @@ func TestAThreadHidesAMessageExcludedSinceTheLastPass(t *testing.T) {
 		t.Fatalf("thread = %+v, want both messages and the summary before the exclusion", listing)
 	}
 
-	hidden := excluding(config, "bank.example")
+	hidden := excludingTheBank(config)
 	listing := mustThreadOf(t, builtFrom(t, conn, hidden, fake), hidden, "d1")
 	if len(listing.Messages) != 1 || listing.Total != 1 || listing.Messages[0].ID != "d1" {
 		t.Fatalf("messages = %+v, total %d, want d1 alone", listing.Messages, listing.Total)
@@ -236,7 +236,7 @@ func TestAPassErasesASummaryCoveringAMessageThatBecomesExcluded(t *testing.T) {
 		t.Fatalf("entries = %+v, want the summary before the exclusion", listing.Entries)
 	}
 
-	hidden := excluding(config, "bank.example")
+	hidden := excludingTheBank(config)
 	excludingInstance := builtFrom(t, conn, hidden, fake)
 	syncOK(t, conn, hidden, fake)
 	if listing := digestListingOf(t, excludingInstance, hidden); len(listing.Entries) != 0 {
@@ -349,8 +349,8 @@ func TestAnUnreadableSummaryFileDoesNotBlockTheExclusion(t *testing.T) {
 	}
 }
 
-func excluding(config connector.Config, domain string) connector.Config {
-	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: domain}}
+func excludingTheBank(config connector.Config) connector.Config {
+	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}
 	return config
 }
 
@@ -385,7 +385,7 @@ func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
 	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 
-	hidden := excluding(config, "bank.example")
+	hidden := excludingTheBank(config)
 	if err := syncOnce(conn, hidden, fake); err == nil || refusals == 0 {
 		t.Fatalf("sync = %v after %d refused removals, want the failure of the erasure", err, refusals)
 	}
@@ -411,7 +411,7 @@ func TestASummaryIsErasedWhenThePassAlsoRemovesTheExcludedMessage(t *testing.T) 
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 
 	fake.remove("s1")
-	syncOK(t, conn, excluding(config, "bank.example"), fake)
+	syncOK(t, conn, excludingTheBank(config), fake)
 	if left := digestsOnDisk(t, config); left != "" {
 		t.Fatalf("summaries = %q, want none although the message left the service in the same pass", left)
 	}
