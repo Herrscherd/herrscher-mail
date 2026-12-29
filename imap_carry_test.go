@@ -280,3 +280,15 @@ func TestIMAPFlagRefreshKeepsRulesSeenAndSnoozeOfAMovedMessage(t *testing.T) {
 		t.Fatalf("snooze after the flag refresh = %v (%t), want %v kept", got, waiting, until)
 	}
 }
+
+func TestIMAPMoveWithAnotherValidityChangesNothing(t *testing.T) {
+	s := &imapSync{state: imapState{Folders: map[string]*imapFolder{
+		"INBOX":   {Validity: 1, Known: map[uint32]string{1: "mine"}},
+		"Archive": {Validity: 1, Known: map[uint32]string{}},
+	}}}
+	before := s.state
+	s.applyMove(imapMove{Identity: "mine", Folder: "Archive", Validity: 9, UID: 1})
+	if !reflect.DeepEqual(s.state, before) {
+		t.Fatalf("state after a move in another validity = %+v, want unchanged %+v", s.state, before)
+	}
+}
