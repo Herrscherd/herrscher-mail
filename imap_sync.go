@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -73,6 +74,9 @@ func (s *imapSync) run(ctx context.Context) error {
 	if err := s.loadState(); err != nil {
 		return err
 	}
+	if err := s.applyMoves(); err != nil {
+		return err
+	}
 	s.observed = s.guard.now()
 	listed, err := s.conn.list()
 	if err != nil {
@@ -94,6 +98,46 @@ func (s *imapSync) run(ctx context.Context) error {
 		return failure
 	}
 	return s.dropAbsent(listed)
+}
+
+func (s *imapSync) applyMoves() error {
+	var moves []imapMove
+	err := s.guard.hold(func() error {
+		read, err := s.lib.imapMoves()
+		moves = read
+		return err
+	})
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	for _, move := range moves {
+		s.applyMove(move)
+	}
+	if err := s.save(); err != nil {
+		return err
+	}
+	return s.guard.hold(func() error { return s.lib.dropIMAPMoves(moves) })
+}
+
+func (s *imapSync) applyMove(move imapMove) {
+	folder, found := s.state.Folders[move.Folder]
+	if found && folder.Validity != move.Validity {
+		return
+	}
+	if !found {
+		folder = &imapFolder{Validity: move.Validity}
+		s.state.Folders[move.Folder] = folder
+	}
+	if folder.Known == nil {
+		folder.Known = make(map[uint32]string)
+	}
+	for _, state := range s.state.Folders {
+		maps.DeleteFunc(state.Known, func(_ uint32, identity string) bool { return identity == move.Identity })
+	}
+	if previous := folder.Known[move.UID]; previous != "" && previous != move.Identity {
+		folder.Retired = append(folder.Retired, previous)
+	}
+	folder.Known[move.UID] = move.Identity
 }
 
 func (s *imapSync) readFolders(ctx context.Context, folders []imap.Folder) error {

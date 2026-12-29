@@ -76,6 +76,8 @@ type fakeIMAP struct {
 	silentOn      string
 	move          bool
 	uidPlus       bool
+	copyUIDGone   bool
+	searchHook    func()
 	refuseWrites  bool
 	refuseVerb    string
 	dropAfterSend bool
@@ -191,6 +193,27 @@ func (f *fakeIMAP) setFlagHook(hook func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.flagHook = hook
+}
+
+func (f *fakeIMAP) setSearchHook(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.searchHook = hook
+}
+
+func (f *fakeIMAP) runSearchHook() {
+	f.mu.Lock()
+	hook := f.searchHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+}
+
+func (f *fakeIMAP) setCopyUIDOmitted(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copyUIDGone = on
 }
 
 func (f *fakeIMAP) runFlagHook() {
@@ -516,6 +539,7 @@ func (s *fakeIMAPSession) uid(tag, rest string) bool {
 }
 
 func (s *fakeIMAPSession) search(tag string) {
+	s.fake.runSearchHook()
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
 	if s.fake.failSearch {
