@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
@@ -214,18 +215,18 @@ func (a *account) sentFromOwn(draft mailbox.Draft) (bool, error) {
 	return a.isOwn(address)
 }
 
-func aliasList(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func aliasList(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	found, err := box.visibleAliases()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if found == nil {
 		found = []Alias{}
 	}
-	return contracts.OperationOutput{Data: found}, nil
+	return connector.OperationOutput{Data: found}, nil
 }
 
-func aliasesText(view contracts.TextView) (string, error) {
+func aliasesText(view connector.TextView) (string, error) {
 	var found []Alias
 	if err := json.Unmarshal(view.Data, &found); err != nil {
 		return "", err
@@ -253,10 +254,10 @@ func aliasesText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func aliasOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func aliasOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationAliases, Help: "mail.op.aliases", Resource: resourceMailbox, Effect: contracts.EffectRead,
-		Params:       []contracts.OperationParam{mailboxParam()},
+		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
 	}, aliasList).WithText(aliasesText)
 }

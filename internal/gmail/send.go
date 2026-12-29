@@ -10,7 +10,7 @@ import (
 	"net/textproto"
 	"strings"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -72,11 +72,11 @@ func (c *Client) SendMessage(ctx context.Context, threadID string, raw []byte) e
 	}
 	body, contentType, err := sendBody(threadID, raw)
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	response, connected, err := c.post(ctx, sendURL(c.base), contentType, body)
 	if err != nil && !connected {
-		return errors.Join(contracts.ErrConnectorUnsent, ErrUnreachable)
+		return errors.Join(connector.ErrUnsent, ErrUnreachable)
 	}
 	if err != nil {
 		return ErrUnreachable

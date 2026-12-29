@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -54,7 +54,7 @@ func (s *agedSend) during(step func(run func() (bool, error)) (bool, error)) {
 
 func setAccountDelay(t *testing.T, a *account, delay string) {
 	t.Helper()
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -94,9 +94,9 @@ func refuseWritesOf(a *account, name string) func() {
 	return func() { a.files.Rename = rename }
 }
 
-func acknowledgeAll(t *testing.T, a *account) []contracts.OperatorNotice {
+func acknowledgeAll(t *testing.T, a *account) []connector.OperatorNotice {
 	t.Helper()
-	config := contracts.ConnectorConfig{Instance: mustName(t), Dir: filepath.Dir(a.root)}
+	config := connector.Config{Instance: mustName(t), Dir: filepath.Dir(a.root)}
 	notices, err := notifyOperator(a.guards)(t.Context(), config, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func acknowledgeAll(t *testing.T, a *account) []contracts.OperatorNotice {
 }
 
 func TestABoxThatWasNeverSyncedHasNoNotice(t *testing.T) {
-	config := contracts.ConnectorConfig{Instance: mustName(t), Dir: t.TempDir()}
+	config := connector.Config{Instance: mustName(t), Dir: t.TempDir()}
 	notices, err := notifyOperator(newGuardTable(0))(t.Context(), config, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -231,18 +231,18 @@ func TestADelayChangedBackBeforeTheAcknowledgementLeavesOneNotice(t *testing.T) 
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	first := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	first := pendingNotices(t, conn, config)
 	setFollowDelay(t, instance, config, "10d")
-	if notices := pendingNotices(t, connector, config); len(first) != 1 || len(notices) != 1 || !notices[0].Withdraw || notices[0].ID != first[0].ID {
+	if notices := pendingNotices(t, conn, config); len(first) != 1 || len(notices) != 1 || !notices[0].Withdraw || notices[0].ID != first[0].ID {
 		t.Fatalf("notices = %+v after 10d, want the withdrawal of %+v", notices, first)
 	}
 	setFollowDelay(t, instance, config, "3d")
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 || notices[0].Withdraw || notices[0].ID != first[0].ID {
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Withdraw || notices[0].ID != first[0].ID {
 		t.Fatalf("notices = %+v back at 3d, want only %+v", notices, first)
 	}
 }
@@ -345,7 +345,7 @@ func TestAnUnreadableFileOfNoticesIsReportedAndKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	aged.now = aged.sent.Add(4 * mailbox.Day)
-	config := contracts.ConnectorConfig{Instance: mustName(t), Dir: filepath.Dir(aged.account.root)}
+	config := connector.Config{Instance: mustName(t), Dir: filepath.Dir(aged.account.root)}
 	sync := func() error { return aged.account.sync(t.Context()) }
 	read := func() error {
 		_, err := notifyOperator(aged.account.guards)(t.Context(), config, nil)

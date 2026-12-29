@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -24,7 +24,7 @@ type account struct {
 	api         string
 	http        *http.Client
 	backoff     time.Duration
-	secrets     contracts.ConnectorSecrets
+	secrets     connector.Secrets
 	guards      *guardTable
 	files       disk.Files
 	clock       func() time.Time
@@ -41,7 +41,7 @@ func (a *account) openLibrary() (*library, error) {
 	return openLibraryWith(a.root, a.files)
 }
 
-func newAccount(config contracts.ConnectorConfig, api string, client *http.Client, backoff time.Duration, secrets contracts.ConnectorSecrets, guards *guardTable, files disk.Files, clock func() time.Time) (*account, error) {
+func newAccount(config connector.Config, api string, client *http.Client, backoff time.Duration, secrets connector.Secrets, guards *guardTable, files disk.Files, clock func() time.Time) (*account, error) {
 	if config.Dir == "" {
 		return nil, ErrNoStateDir
 	}
@@ -88,11 +88,11 @@ func (a *account) accessToken(ctx context.Context) (string, error) {
 	return accessTokenFrom(ctx, a.secrets)
 }
 
-func accessTokenFrom(ctx context.Context, secrets contracts.ConnectorSecrets) (string, error) {
+func accessTokenFrom(ctx context.Context, secrets connector.Secrets) (string, error) {
 	if secrets == nil {
 		return "", ErrSignInExpired
 	}
-	secret, err := secrets.Secret(ctx, contracts.ConnectorAccessToken)
+	secret, err := secrets.Secret(ctx, connector.AccessToken)
 	if err != nil {
 		return "", err
 	}

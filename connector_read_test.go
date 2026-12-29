@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.ConnectorConfig) {
+func syncedReadMailbox(t *testing.T) (*connector.Instance, connector.Config) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{
@@ -25,8 +25,8 @@ func syncedReadMailbox(t *testing.T) (*contracts.ConnectorInstance, contracts.Co
 	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen().Add(-time.Hour)))
 	fake.add(gmailMessage("0c3", "X <x@Sub.Bank.Example>", "Relevé", "Secret", []string{"INBOX"}, syncWhen().Add(-2*time.Hour)))
 	fake.add(gmailMessage("0d4", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"Label_1"}, syncWhen().Add(-3*time.Hour)))
-	instance, connector, config := builtMailbox(t, fake)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+	instance, conn, config := builtMailbox(t, fake)
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
 	return instance, config
@@ -41,7 +41,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 	if err = lib.Put(mailbox.Message{ID: "0e5", From: "x@bank.example"}.Bounded()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{
+	_, err = instance.Run(context.Background(), operationRead, connector.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramID: "0e5"},
 	})
 	if !errors.Is(err, ErrNoMessage) {
@@ -51,7 +51,7 @@ func TestAnExcludedMessageCannotBeReadEvenWhenItIsStored(t *testing.T) {
 
 func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
 	instance, config := syncedReadMailbox(t)
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{
+	output, err := instance.Run(context.Background(), operationLs, connector.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramFolder: mailbox.FolderAll, paramLabel: "Projets"},
 	})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestTheListingFiltersByLabelAndReadsABodyAndLabels(t *testing.T) {
 	if got := decoded[[]summary](t, output.Data); len(got) != 1 || got[0].ID != "0d4" {
 		t.Fatalf("listing by label Projets = %+v, want only 0d4", got)
 	}
-	output, err = instance.Run(context.Background(), operationRead, contracts.OperationCall{
+	output, err = instance.Run(context.Background(), operationRead, connector.OperationCall{
 		Target: config.Instance, Values: map[string]string{paramID: "0a1"},
 	})
 	if err != nil {
@@ -77,13 +77,13 @@ func TestAListingCutAtItsLimitSaysSo(t *testing.T) {
 	for index := range ListMessages + 1 {
 		fake.add(gmailMessage(fmt.Sprintf("%x", 0x1000+index), "a@shop.example", "s", "b", []string{"INBOX"}, syncWhen()))
 	}
-	instance, connector, config := builtMailbox(t, fake)
+	instance, conn, config := builtMailbox(t, fake)
 	for range 3 {
-		if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+		if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	output, err := instance.Run(context.Background(), operationLs, contracts.OperationCall{Target: config.Instance})
+	output, err := instance.Run(context.Background(), operationLs, connector.OperationCall{Target: config.Instance})
 	if err != nil {
 		t.Fatal(err)
 	}

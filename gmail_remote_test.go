@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 )
@@ -52,8 +52,8 @@ func TestRemoteErrorTranslatesEachCaseAndKeepsItsAnswers(t *testing.T) {
 		{name: "send too big alone", in: gmail.ErrSendTooBig, wantIs: []error{gmail.ErrSendTooBig}},
 		{
 			name:       "connector unsent joined with unreachable",
-			in:         errors.Join(contracts.ErrConnectorUnsent, gmail.ErrUnreachable),
-			wantIs:     []error{contracts.ErrConnectorUnsent, ErrUnreachable},
+			in:         errors.Join(connector.ErrUnsent, gmail.ErrUnreachable),
+			wantIs:     []error{connector.ErrUnsent, ErrUnreachable},
 			wantKey:    keyUnreachable,
 			notApplied: true,
 		},

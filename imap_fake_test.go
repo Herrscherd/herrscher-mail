@@ -24,6 +24,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -633,7 +634,7 @@ func unquoteIMAP(text string) string {
 	return text
 }
 
-func imapConfig(t *testing.T, fake *fakeIMAP, security string, extra map[string]string) contracts.ConnectorConfig {
+func imapConfig(t *testing.T, fake *fakeIMAP, security string, extra map[string]string) connector.Config {
 	t.Helper()
 	settings := map[string]string{
 		settingHost:     "127.0.0.1",
@@ -644,7 +645,7 @@ func imapConfig(t *testing.T, fake *fakeIMAP, security string, extra map[string]
 	for key, value := range extra {
 		settings[key] = value
 	}
-	return contracts.ConnectorConfig{
+	return connector.Config{
 		Instance: mustName(t),
 		Kind:     kindIMAP,
 		Settings: contracts.PluginConfig{Settings: settings},
@@ -656,14 +657,14 @@ type imapSecrets struct {
 	password string
 }
 
-func (s imapSecrets) Secret(_ context.Context, key string) (contracts.ConnectorSecret, error) {
+func (s imapSecrets) Secret(_ context.Context, key string) (connector.Secret, error) {
 	if key != settingPassword {
-		return contracts.ConnectorSecret{}, contracts.ErrConnectorSecretMissing
+		return connector.Secret{}, connector.ErrSecretMissing
 	}
-	return contracts.NewConnectorSecret(s.password)
+	return connector.NewSecret(s.password)
 }
 
-func (imapSecrets) Replace(context.Context, string, contracts.ConnectorSecret) error {
+func (imapSecrets) Replace(context.Context, string, connector.Secret) error {
 	return errors.New("the IMAP connector replaces no secret")
 }
 

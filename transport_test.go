@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -50,7 +50,7 @@ func (t recordingTransport) sendAs(context.Context) ([]Alias, error) {
 	return nil, nil
 }
 
-func departingAccount(t *testing.T, config contracts.ConnectorConfig, fake *fakeGmail, courier *recordingCourier) *account {
+func departingAccount(t *testing.T, config connector.Config, fake *fakeGmail, courier *recordingCourier) *account {
 	t.Helper()
 	server := httptest.NewServer(http.Handler(fake))
 	t.Cleanup(server.Close)
@@ -62,7 +62,7 @@ func departingAccount(t *testing.T, config contracts.ConnectorConfig, fake *fake
 	return box
 }
 
-func dueDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, attachment string) mailbox.Draft {
+func dueDraft(t *testing.T, instance *connector.Instance, config connector.Config, attachment string) mailbox.Draft {
 	t.Helper()
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps du message",
@@ -124,7 +124,7 @@ func TestAFailedDialLeavesTheMessageQueuedAndDefersTheNextDial(t *testing.T) {
 }
 
 func TestAPortRefusalReturnsTheDraftWithItsAttachmentsAndANotice(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	draft := dueDraft(t, instance, config, "hello")
 	courier := &recordingCourier{sendErr: errSendRefused}
 	box := departingAccount(t, config, fake, courier)
@@ -138,13 +138,13 @@ func TestAPortRefusalReturnsTheDraftWithItsAttachmentsAndANotice(t *testing.T) {
 	if got := decoded[mailbox.Draft](t, read.Data); len(got.Attachments) != 1 {
 		t.Fatalf("attachments = %+v, want the one attachment back", got.Attachments)
 	}
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
 		t.Fatalf("notices = %+v, want one refused notice", notices)
 	}
 }
 
 func TestASenderNoLongerVerifiedAtDepartureIsRefusedWithoutSending(t *testing.T) {
-	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	instance, conn, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: teamAlias, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps du message",
 	})
@@ -160,7 +160,7 @@ func TestASenderNoLongerVerifiedAtDepartureIsRefusedWithoutSending(t *testing.T)
 	if len(courier.sends) != 0 {
 		t.Fatalf("sends = %d, want none from a sender no longer verified", len(courier.sends))
 	}
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
 		t.Fatalf("notices = %+v, want one refused notice", notices)
 	}
 }

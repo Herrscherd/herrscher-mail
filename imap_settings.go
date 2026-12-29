@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 )
@@ -148,10 +149,10 @@ func plainToken(text string) bool {
 	return text != "" && !strings.ContainsAny(text, " \t\r\n\x00")
 }
 
-func imapKind() contracts.ConnectorKind {
-	return contracts.ConnectorKind{
-		Name: kindIMAP, Help: "mail.kind.imap", SignIn: contracts.SignInKeys,
-		Settings: []contracts.ConnectorSetting{
+func imapKind() connector.Kind {
+	return connector.Kind{
+		Name: kindIMAP, Help: "mail.kind.imap", SignIn: connector.SignInKeys,
+		Settings: []connector.Setting{
 			{Key: settingHost, Help: "mail.setting.imap_host", Required: true},
 			{Key: settingPort, Help: "mail.setting.imap_port"},
 			{Key: settingSecurity, Help: "mail.setting.imap_security"},

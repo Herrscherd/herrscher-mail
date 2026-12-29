@@ -7,25 +7,26 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type failingSecrets struct{}
 
-func (failingSecrets) Secret(context.Context, string) (contracts.ConnectorSecret, error) {
-	return contracts.ConnectorSecret{}, errors.New("sign-in expired")
+func (failingSecrets) Secret(context.Context, string) (connector.Secret, error) {
+	return connector.Secret{}, errors.New("sign-in expired")
 }
 
-func (failingSecrets) Replace(context.Context, string, contracts.ConnectorSecret) error {
+func (failingSecrets) Replace(context.Context, string, connector.Secret) error {
 	return nil
 }
 
 func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
 	backdate(t, config, late.ID, time.Now().Add(-(time.Hour + time.Minute)))
-	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
+	if err := conn.Sync(context.Background(), config, failingSecrets{}); err == nil {
 		t.Fatal("the token failure was not reported")
 	}
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: late.ID}); err != nil {
@@ -39,7 +40,7 @@ func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T)
 	backdate(t, config, excluded.ID, time.Now().Add(-time.Second))
 	excluding := config
 	excluding.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
-	if err := connector.Sync(context.Background(), excluding, failingSecrets{}); err == nil {
+	if err := conn.Sync(context.Background(), excluding, failingSecrets{}); err == nil {
 		t.Fatal("the token failure was not reported")
 	}
 	if got := recordOf(t, config, excluded.ID).State; got != mailbox.OutgoingBlocked {
@@ -48,7 +49,7 @@ func TestATokenFailureLeavesLateAndExcludedMessagesOnTheirOwnPaths(t *testing.T)
 
 	due := queuedDraft(t, instance, config)
 	backdate(t, config, due.ID, time.Now().Add(-time.Second))
-	if err := connector.Sync(context.Background(), config, failingSecrets{}); err == nil {
+	if err := conn.Sync(context.Background(), config, failingSecrets{}); err == nil {
 		t.Fatal("a due message departed without a token")
 	}
 	if got := recordOf(t, config, due.ID).State; got != mailbox.OutgoingQueued {

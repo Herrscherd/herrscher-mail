@@ -6,6 +6,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -30,10 +31,10 @@ func unsent(err error) error {
 	if err == nil || errors.As(err, &pending) {
 		return err
 	}
-	return errors.Join(contracts.ErrConnectorUnsent, err)
+	return errors.Join(connector.ErrUnsent, err)
 }
 
-func requireDraftsFolder(call contracts.OperationCall) error {
+func requireDraftsFolder(call connector.OperationCall) error {
 	if call.Path(paramFolder).String() != mailbox.FolderDrafts {
 		return ErrUnknownFolder
 	}
@@ -49,7 +50,7 @@ type draftEdit struct {
 	id, from, to, cc, bcc, subject, body, reply, all given
 }
 
-func readDraftEdit(call contracts.OperationCall) draftEdit {
+func readDraftEdit(call connector.OperationCall) draftEdit {
 	read := func(name string) given {
 		value, ok := call.Value(name)
 		return given{value: value, ok: ok}
@@ -60,25 +61,25 @@ func readDraftEdit(call contracts.OperationCall) draftEdit {
 	}
 }
 
-func draftWrite(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftWrite(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	draft, err := box.drafting().writeDraft(readDraftEdit(call))
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
-	return contracts.OperationOutput{Data: draft}, nil
+	return connector.OperationOutput{Data: draft}, nil
 }
 
 func (a *account) ownAddress() (string, error) {
 	return a.provider.ownAddress(a.draftStore())
 }
 
-func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func drafts(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	found, unreadable, err := box.drafting().visibleDrafts()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	truncated := len(found) > ListMessages
 	if truncated {
@@ -88,123 +89,123 @@ func drafts(_ context.Context, box *account, _ contracts.OperationCall) (contrac
 	for index := range found {
 		summaries = append(summaries, summaryOf(found[index]))
 	}
-	return contracts.OperationOutput{Data: summaries, Meta: draftListing{Truncated: truncated, Unreadable: unreadable}}, nil
+	return connector.OperationOutput{Data: summaries, Meta: draftListing{Truncated: truncated, Unreadable: unreadable}}, nil
 }
 
 func summaryOf(d mailbox.Draft) draftSummary {
 	return draftSummary{ID: d.ID, To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, Updated: d.Updated, Attachments: len(d.Attachments)}
 }
 
-func draftRead(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func draftRead(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	draft, err := box.drafting().visibleDraft(box.draftStore(), identifier)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: draft}, nil
+	return connector.OperationOutput{Data: draft}, nil
 }
 
-func attach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func attach(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	source, given := call.Source(paramFile)
 	if !given {
-		return contracts.OperationOutput{}, unsent(contracts.ErrMissingParam)
+		return connector.OperationOutput{}, unsent(connector.ErrMissingParam)
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
 	draft, err := box.drafting().attachFile(identifier, name, source)
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
-	return contracts.OperationOutput{Data: draft}, nil
+	return connector.OperationOutput{Data: draft}, nil
 }
 
-func detach(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func detach(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
 	draft, err := box.drafting().detachFile(identifier, name)
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
-	return contracts.OperationOutput{Data: draft}, nil
+	return connector.OperationOutput{Data: draft}, nil
 }
 
-func discard(open func(*account) *library) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func discard(open func(*account) *library) func(context.Context, *account, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 		if err := requireDraftsFolder(call); err != nil {
-			return contracts.OperationOutput{}, unsent(err)
+			return connector.OperationOutput{}, unsent(err)
 		}
 		identifier, _ := call.Value(paramID)
 		if err := box.drafting().discardDraft(open(box), identifier); err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
-		return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+		return connector.OperationOutput{Data: editResult{Changed: 1}}, nil
 	}
 }
 
-func draftOperations(probe forgeProbe) []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func draftOperations(probe forgeProbe) []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationDraft, Help: "mail.op.draft", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue},
-				{Name: paramReply, Help: "mail.param.reply", Role: contracts.ParamValue},
-				{Name: paramAll, Help: "mail.param.all", Role: contracts.ParamValue},
-				{Name: paramFrom, Help: "mail.param.from", Role: contracts.ParamValue},
-				{Name: paramRecipients, Help: "mail.param.recipients", Role: contracts.ParamValue},
-				{Name: paramCc, Help: "mail.param.cc", Role: contracts.ParamValue},
-				{Name: paramBcc, Help: "mail.param.bcc", Role: contracts.ParamValue},
-				{Name: paramSubject, Help: "mail.param.subject", Role: contracts.ParamValue},
-				{Name: paramBody, Help: "mail.param.body", Role: contracts.ParamValue},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue},
+				{Name: paramReply, Help: "mail.param.reply", Role: connector.ParamValue},
+				{Name: paramAll, Help: "mail.param.all", Role: connector.ParamValue},
+				{Name: paramFrom, Help: "mail.param.from", Role: connector.ParamValue},
+				{Name: paramRecipients, Help: "mail.param.recipients", Role: connector.ParamValue},
+				{Name: paramCc, Help: "mail.param.cc", Role: connector.ParamValue},
+				{Name: paramBcc, Help: "mail.param.bcc", Role: connector.ParamValue},
+				{Name: paramSubject, Help: "mail.param.subject", Role: connector.ParamValue},
+				{Name: paramBody, Help: "mail.param.body", Role: connector.ParamValue},
 			},
 			MaxDataBytes: listDataBytes,
 		}, draftWrite),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationDrafts, Help: "mail.op.drafts", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: draftListBytes,
 		}, drafts).WithText(draftsText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationDraftRead, Help: "mail.op.draft_read", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: listDataBytes,
 		}, draftRead).WithText(draftText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationAttach, Help: "mail.op.attach", Resource: resourceMailbox, Effect: contracts.EffectWrite,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
-				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: contracts.ParamValue, Required: true},
-				{Name: paramFile, Help: "mail.param.file", Role: contracts.ParamLocalSource, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
+				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: connector.ParamValue, Required: true},
+				{Name: paramFile, Help: "mail.param.file", Role: connector.ParamLocalSource, Required: true},
 			},
 			MaxBytes: mailbox.MaxAttachmentBytes, MaxDataBytes: listDataBytes,
 		}, attach),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationDetach, Help: "mail.op.detach", Resource: resourceMailbox, Effect: contracts.EffectWrite,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
-				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: contracts.ParamValue, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
+				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: connector.ParamValue, Required: true},
 			},
 			MaxDataBytes: listDataBytes,
 		}, detach),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationDiscard, Help: "mail.op.discard", Resource: resourceMailbox, Effect: contracts.EffectWrite,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
 		}, discard((*account).draftStore)),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, check(probe)).WithText(checkText),
 	}

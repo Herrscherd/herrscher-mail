@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -106,8 +106,8 @@ func (l *library) pruneSeen(unreadableNames []string) error {
 	return l.updateNotices(func(state *mailbox.NoticeState) bool { return state.PruneSeen(unreadableNames) })
 }
 
-func notifyOperator(guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
-	return func(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets) ([]contracts.OperatorNotice, error) {
+func notifyOperator(guards *guardTable) func(context.Context, connector.Config, connector.Secrets) ([]connector.OperatorNotice, error) {
+	return func(_ context.Context, config connector.Config, _ connector.Secrets) ([]connector.OperatorNotice, error) {
 		if config.Dir == "" {
 			return nil, nil
 		}
@@ -123,16 +123,16 @@ func notifyOperator(guards *guardTable) func(context.Context, contracts.Connecto
 		if err := store.recordDelivered(state.Pending); err != nil {
 			return nil, err
 		}
-		notices := make([]contracts.OperatorNotice, 0, len(state.Pending))
+		notices := make([]connector.OperatorNotice, 0, len(state.Pending))
 		for _, item := range state.Pending {
-			notices = append(notices, contracts.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params, Withdraw: item.Withdraw})
+			notices = append(notices, connector.OperatorNotice{ID: item.ID, Key: item.Key, Params: item.Params, Withdraw: item.Withdraw})
 		}
 		return notices, nil
 	}
 }
 
-func acknowledgeOperator(guards *guardTable) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets, []string) error {
-	return func(_ context.Context, config contracts.ConnectorConfig, _ contracts.ConnectorSecrets, ids []string) error {
+func acknowledgeOperator(guards *guardTable) func(context.Context, connector.Config, connector.Secrets, []string) error {
+	return func(_ context.Context, config connector.Config, _ connector.Secrets, ids []string) error {
 		if config.Dir == "" {
 			return nil
 		}

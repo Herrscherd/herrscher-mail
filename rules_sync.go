@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"slices"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -71,7 +71,7 @@ func (s *rulesPass) planRules(stored []mailbox.Rule, labels []mailbox.Label) ([]
 func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mailbox.RuleCheck, error) {
 	for index := range pending {
 		rule := pending[index]
-		request, err := parseSearch(contracts.OperationCall{Values: rule.Conditions})
+		request, err := parseSearch(connector.OperationCall{Values: rule.Conditions})
 		if err != nil {
 			return checks, err
 		}
@@ -120,7 +120,7 @@ func (s *rulesPass) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 }
 
 func stopsRules(ctx context.Context, err error) bool {
-	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorForbidden) || isServerError(err) {
+	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, connector.ErrForbidden) || isServerError(err) {
 		return true
 	}
 	status, found := errors.AsType[*apiError](err)
