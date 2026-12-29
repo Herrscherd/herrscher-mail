@@ -91,9 +91,11 @@ func copyUIDOf(reply commandReply, uid uint32) CopyUID {
 	return CopyUID{}
 }
 
+const copyUIDFields = 3
+
 func parseCopyUID(argument string, uid uint32) CopyUID {
 	fields := strings.Fields(argument)
-	if len(fields) != 3 {
+	if len(fields) != copyUIDFields {
 		return CopyUID{}
 	}
 	validity, validityErr := parseUint32(fields[0])

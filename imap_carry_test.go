@@ -1,16 +1,19 @@
 package mail
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"testing"
 	"time"
 
-	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 type carryBox struct {
@@ -30,6 +33,12 @@ func newCarryBox(t *testing.T) carryBox {
 	archive := fake.addFolder("Archive", imapFolderArchive)
 	syncIMAP(t, a)
 	return carryBox{fake: fake, config: config, a: a, inbox: inbox, archived: archive, message: message}
+}
+
+func sameJSON(a, b any) bool {
+	left, errLeft := json.Marshal(a)
+	right, errRight := json.Marshal(b)
+	return errLeft == nil && errRight == nil && bytes.Equal(left, right)
 }
 
 func (b carryBox) archive(t *testing.T) error {
@@ -75,11 +84,11 @@ func TestIMAPMoveJournalsTheArrivalAndLeavesImapJSONAlone(t *testing.T) {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	want := []imapMove{{Identity: identity, Folder: "Archive", Validity: 1, UID: 1}}
-	if got := box.journal(t); !reflect.DeepEqual(got, want) {
+	if got := box.journal(t); !slices.Equal(got, want) {
 		t.Fatalf("journal = %+v, want %+v", got, want)
 	}
 	after := box.state(t)
-	if !reflect.DeepEqual(before, after) {
+	if !sameJSON(before, after) {
 		t.Fatalf("imap.json changed by the writer: before %+v, after %+v", before, after)
 	}
 }
@@ -128,7 +137,7 @@ func TestIMAPApplyingAMoveTwiceGivesTheSameState(t *testing.T) {
 	fresh := func() *imapSync {
 		return &imapSync{state: imapState{Folders: map[string]*imapFolder{
 			"INBOX":   {Validity: 1, Known: map[uint32]string{1: "mine"}},
-			"Archive": {Validity: 1, Known: map[uint32]string{}},
+			"Archive": {Validity: 1, Known: make(map[uint32]string)},
 		}}}
 	}
 	once := fresh()
@@ -136,7 +145,7 @@ func TestIMAPApplyingAMoveTwiceGivesTheSameState(t *testing.T) {
 	twice := fresh()
 	twice.applyMove(move)
 	twice.applyMove(move)
-	if !reflect.DeepEqual(once.state, twice.state) {
+	if !sameJSON(once.state, twice.state) {
 		t.Fatalf("applying twice = %+v, want %+v", twice.state, once.state)
 	}
 }
@@ -150,7 +159,7 @@ func TestIMAPArrivalTakenByAnotherIdentityRetiresIt(t *testing.T) {
 	if archive.Known[4] != "mine" {
 		t.Fatalf("arrival UID 4 carries %q, want %q", archive.Known[4], "mine")
 	}
-	if !reflect.DeepEqual(archive.Retired, []string{"duplicate"}) {
+	if !slices.Equal(archive.Retired, []string{"duplicate"}) {
 		t.Fatalf("Retired = %v, want the duplicate", archive.Retired)
 	}
 }
@@ -237,7 +246,7 @@ func TestIMAPUnreadableJournalIsRefusedBeforeAnyWrite(t *testing.T) {
 	if _, err := passIMAP(t, box.a); !errors.Is(err, ErrIMAPMoves) {
 		t.Fatalf("pass with an unreadable journal = %v, want ErrIMAPMoves", err)
 	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != string(garbage) {
+	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, garbage) {
 		t.Fatalf("journal = %q (%v), want the unreadable file kept untouched", got, err)
 	}
 }
@@ -254,11 +263,11 @@ func TestIMAPFlagRefreshKeepsRulesSeenAndSnoozeOfAMovedMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	message.RulesSeen = []string{"rule-a"}
-	if err := lib.Put(message); err != nil {
+	if err = lib.Put(message); err != nil {
 		t.Fatal(err)
 	}
 	until := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := lib.SaveSnoozes(mailbox.Snoozes{box.message.ID: until}); err != nil {
+	if err = lib.SaveSnoozes(mailbox.Snoozes{box.message.ID: until}); err != nil {
 		t.Fatal(err)
 	}
 	box.fake.setFlags(box.archived, arrival, imap.FlagSeen)
@@ -269,7 +278,7 @@ func TestIMAPFlagRefreshKeepsRulesSeenAndSnoozeOfAMovedMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(kept.RulesSeen, []string{"rule-a"}) {
+	if !slices.Equal(kept.RulesSeen, []string{"rule-a"}) {
 		t.Fatalf("RulesSeen after the flag refresh = %v, want [rule-a]", kept.RulesSeen)
 	}
 	snoozes, err := lib.Snoozes()
@@ -285,12 +294,12 @@ func TestIMAPMoveWithAnotherValidityChangesNothing(t *testing.T) {
 	state := func() imapState {
 		return imapState{Folders: map[string]*imapFolder{
 			"INBOX":   {Validity: 1, Known: map[uint32]string{1: "mine"}},
-			"Archive": {Validity: 1, Known: map[uint32]string{}},
+			"Archive": {Validity: 1, Known: make(map[uint32]string)},
 		}}
 	}
 	s := &imapSync{state: state()}
 	s.applyMove(imapMove{Identity: "mine", Folder: "Archive", Validity: 9, UID: 1})
-	if want := state(); !reflect.DeepEqual(s.state, want) {
+	if want := state(); !sameJSON(s.state, want) {
 		t.Fatalf("state after a move in another validity = %+v, want unchanged %+v", s.state, want)
 	}
 }
