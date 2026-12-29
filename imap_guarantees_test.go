@@ -234,7 +234,7 @@ func TestIMAPNonASCIIUserIsRefusedBeforeAnyConnection(t *testing.T) {
 }
 
 func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
-	allowed := []string{operationDraft, operationAttach, operationDetach, operationDiscard, operationFollowup, operationDigest, operationDigestRemove}
+	allowed := []string{operationDraft, operationAttach, operationDetach, operationDiscard, operationFollowup, operationDigest, operationDigestRemove, operationMark, operationLabel, operationMove, operationSnooze}
 	fake := newFakeIMAP(t, true, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})

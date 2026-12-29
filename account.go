@@ -21,9 +21,6 @@ type account struct {
 	root        string
 	capacity    int
 	exclusions  mailbox.Exclusions
-	api         string
-	http        *http.Client
-	backoff     time.Duration
 	secrets     connector.Secrets
 	guards      *guardTable
 	files       disk.Files
@@ -71,9 +68,6 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		root:        root,
 		capacity:    maxStoredMessages,
 		exclusions:  excluded,
-		api:         api,
-		http:        client,
-		backoff:     backoff,
 		secrets:     secrets,
 		guards:      guards,
 		files:       files,

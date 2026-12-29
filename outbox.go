@@ -45,7 +45,7 @@ func outgoingRefusal(err error) error {
 }
 
 func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call connector.OperationCall, departs time.Time) (connector.OperationOutput, error) {
-	if err := o.box.refuseWrites(); err != nil {
+	if err := o.box.refuseSends(); err != nil {
 		return connector.OperationOutput{}, err
 	}
 	if err := requireDraftsFolder(call); err != nil {
@@ -151,7 +151,7 @@ func outgoingAddresses(record mailbox.Outgoing) string {
 }
 
 func (o *outbox) cancelOutgoing(identifier string, now time.Time) error {
-	if err := o.box.refuseWrites(); err != nil {
+	if err := o.box.refuseSends(); err != nil {
 		return err
 	}
 	if !mailbox.ValidMessageID(identifier) {
@@ -182,7 +182,7 @@ func (o *outbox) cancelWith(identifier string, now time.Time) error {
 }
 
 func (o *outbox) resolveOutgoing(identifier, choice string) error {
-	if err := o.box.refuseWrites(); err != nil {
+	if err := o.box.refuseSends(); err != nil {
 		return err
 	}
 	if !mailbox.ValidMessageID(identifier) {

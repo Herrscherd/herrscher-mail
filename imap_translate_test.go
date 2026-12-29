@@ -25,6 +25,7 @@ func TestEachIMAPErrorBecomesItsKeyedError(t *testing.T) {
 		{name: "plaintext", in: imap.ErrPlaintext, wantIs: []error{ErrIMAPPlaintext}, wantKey: keyIMAPPlaintext, text: ErrIMAPPlaintext.Error()},
 		{name: "not ASCII", in: imap.ErrNonASCII, wantIs: []error{ErrIMAPNonASCII}, wantKey: keyIMAPNonASCII, text: ErrIMAPNonASCII.Error()},
 		{name: "credential", in: imap.ErrCredential, wantIs: []error{ErrIMAPSetting}, wantKey: keyIMAPSetting, text: ErrIMAPSetting.Error()},
+		{name: "line break", in: imap.ErrLineBreak, wantIs: []error{ErrIMAPFolderName}, wantKey: keyIMAPFolderName, text: ErrIMAPFolderName.Error()},
 		{name: "wrapped", in: fmt.Errorf("examine: %w", imap.ErrRefused), wantIs: []error{ErrIMAPRefused}, wantKey: keyIMAPRefused, text: ErrIMAPRefused.Error()},
 		{name: "network", in: &imap.NetworkError{Cause: cause}, wantIs: []error{ErrIMAPNetwork, cause}, wantKey: keyIMAPNetwork, text: ErrIMAPNetwork.Error() + ": connection reset"},
 		{name: "certificate", in: &imap.CertificateError{Seen: "ab12", Cause: cause}, wantIs: []error{cause}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
