@@ -37,9 +37,10 @@ func TestIMAPThreadDigestSurvivesAMoveByThePlugin(t *testing.T) {
 
 func carryReply(t *testing.T, lib *library, original string) mailbox.Message {
 	t.Helper()
-	for _, message := range lib.List() {
-		if message.ID != original {
-			return message
+	listed := lib.List()
+	for index := range listed {
+		if listed[index].ID != original {
+			return listed[index]
 		}
 	}
 	t.Fatal("no reply in the library")
