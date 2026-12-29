@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -35,18 +36,18 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 	t.Cleanup(server.Close)
 	var attempts atomic.Int32
 	client := &http.Client{Transport: refusedSends{next: server.Client().Transport, attempts: &attempts}}
-	connector := newConnector(client, server.Client(), server.URL+"/users/me", time.Millisecond, time.Hour)
-	config := contracts.ConnectorConfig{
+	conn := newConnector(client, server.Client(), server.URL+"/users/me", time.Millisecond, time.Hour)
+	config := connector.Config{
 		Instance: mustName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	instance, err := connector.Build(t.Context(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(t.Context(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 
 	first := queuedDraft(t, instance, config)
 	backdate(t, config, first.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := attempts.Load(); got != 1 {
@@ -68,7 +69,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 		t.Fatalf("state = %s, want queued after an unsent refusal", record.State)
 	}
 
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := attempts.Load(); got != 1 {
@@ -77,7 +78,7 @@ func TestAnUnsentRefusalWaitsBeforeItsNextAttempt(t *testing.T) {
 
 	second := queuedDraft(t, instance, config)
 	backdate(t, config, second.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := attempts.Load(); got != 2 {

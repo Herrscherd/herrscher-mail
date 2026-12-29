@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func draftsText(view contracts.TextView) (string, error) {
+func draftsText(view connector.TextView) (string, error) {
 	var items []draftSummary
 	if err := json.Unmarshal(view.Data, &items); err != nil {
 		return "", err
@@ -38,7 +38,7 @@ func draftsText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func draftText(view contracts.TextView) (string, error) {
+func draftText(view connector.TextView) (string, error) {
 	var draft mailbox.Draft
 	if err := json.Unmarshal(view.Data, &draft); err != nil {
 		return "", err

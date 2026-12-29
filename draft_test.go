@@ -17,6 +17,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -45,29 +46,29 @@ func (g *gatedReader) Read(p []byte) (int, error) {
 	return g.data.Read(p)
 }
 
-func mustPath(t *testing.T, value string) contracts.ScopedPath {
+func mustPath(t *testing.T, value string) connector.ScopedPath {
 	t.Helper()
-	path, err := contracts.ParseScopedPath(value)
+	path, err := connector.ParseScopedPath(value)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return path
 }
 
-func draftCall(t *testing.T, config contracts.ConnectorConfig, values map[string]string) contracts.OperationCall {
+func draftCall(t *testing.T, config connector.Config, values map[string]string) connector.OperationCall {
 	t.Helper()
 	if values == nil {
 		values = make(map[string]string)
 	}
 	values[paramMailbox] = "INBOX"
-	return contracts.OperationCall{
+	return connector.OperationCall{
 		Target: config.Instance,
 		Values: values,
-		Paths:  map[string]contracts.ScopedPath{paramFolder: mustPath(t, mailbox.FolderDrafts)},
+		Paths:  map[string]connector.ScopedPath{paramFolder: mustPath(t, mailbox.FolderDrafts)},
 	}
 }
 
-func writeDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) (mailbox.Draft, error) {
+func writeDraft(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string) (mailbox.Draft, error) {
 	t.Helper()
 	output, err := instance.Run(context.Background(), operationDraft, draftCall(t, config, values))
 	if err != nil {
@@ -76,12 +77,12 @@ func writeDraft(t *testing.T, instance *contracts.ConnectorInstance, config cont
 	return decoded[mailbox.Draft](t, output.Data), nil
 }
 
-func runDraftOp(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, name string, values map[string]string) (contracts.OperationOutput, error) {
+func runDraftOp(t *testing.T, instance *connector.Instance, config connector.Config, name string, values map[string]string) (connector.OperationOutput, error) {
 	t.Helper()
 	return instance.Run(context.Background(), name, draftCall(t, config, values))
 }
 
-func attachTo(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id, name string, source io.Reader) (mailbox.Draft, error) {
+func attachTo(t *testing.T, instance *connector.Instance, config connector.Config, id, name string, source io.Reader) (mailbox.Draft, error) {
 	t.Helper()
 	call := draftCall(t, config, map[string]string{paramID: id, paramAttachmentName: name})
 	call.Sources = map[string]io.Reader{paramFile: source}
@@ -93,7 +94,7 @@ func attachTo(t *testing.T, instance *contracts.ConnectorInstance, config contra
 	return decoded[mailbox.Draft](t, output.Data), nil
 }
 
-func draftListingOf(t *testing.T, output contracts.OperationOutput) draftListing {
+func draftListingOf(t *testing.T, output connector.OperationOutput) draftListing {
 	t.Helper()
 	raw, err := json.Marshal(output.Meta)
 	if err != nil {
@@ -114,29 +115,29 @@ func longRecipients(count int) string {
 	return strings.Join(addresses, ", ")
 }
 
-func seededMailbox(t *testing.T, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func seededMailbox(t *testing.T, excluded ...string) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.add(gmailMessage("m1", "Alice <alice@partner.test>", "Hello", "body", []string{"INBOX"}, syncWhen()))
 	return mailboxWith(t, fake, excluded...)
 }
 
-func mailboxWith(t *testing.T, fake *fakeGmail, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func mailboxWith(t *testing.T, fake *fakeGmail, excluded ...string) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
 	return mailboxWithFiles(t, fake, disk.OSFiles(), excluded...)
 }
 
-func mailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, excluded ...string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func mailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, excluded ...string) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
 	setting := "bank.example"
 	if len(excluded) > 0 {
 		setting = excluded[0]
 	}
-	connector, config := mailboxConfigWith(t, fake, setting, files, time.Now)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfigWith(t, fake, setting, files, time.Now)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +146,10 @@ func mailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, excluded 
 			t.Error(err)
 		}
 	})
-	return instance, connector, config, fake
+	return instance, conn, config, fake
 }
 
-func createDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) mailbox.Draft {
+func createDraft(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string) mailbox.Draft {
 	t.Helper()
 	created, err := writeDraft(t, instance, config, values)
 	if err != nil {
@@ -197,7 +198,7 @@ func TestAnExplicitIdNeedsAnExistingDraft(t *testing.T) {
 }
 
 func TestAnUnreadableDraftIsKeptByReadsWritesAndSync(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	path := filepath.Join(instanceRoot(config), draftFile("d2"))
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
@@ -212,7 +213,7 @@ func TestAnUnreadableDraftIsKeptByReadsWritesAndSync(t *testing.T) {
 	if _, err := writeDraft(t, instance, config, map[string]string{paramID: "d2", paramSubject: "new"}); !errors.Is(err, ErrUnreadableDraft) {
 		t.Errorf("write over a corrupt draft = %v, want ErrUnreadableDraft", err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := os.ReadFile(path)
@@ -305,13 +306,13 @@ func TestAFullListingOfTheLargestDraftsFitsItsDataCap(t *testing.T) {
 }
 
 func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramSubject: "keep"})
 	attached, err := attachTo(t, instance, config, created.ID, "notes.txt", strings.NewReader("hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syncOnce(connector, config, fake); err != nil {
+	if err = syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	root := instanceRoot(config)
@@ -337,11 +338,11 @@ func TestSyncAndEvictionLeaveDraftsAndTheirAttachmentsAlone(t *testing.T) {
 }
 
 func TestAnExcludedDraftIsHiddenExceptFromDiscard(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	created := createDraft(t, instance, config, map[string]string{paramRecipients: "alice@partner.test"})
 	narrowed := config
 	narrowed.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
-	hidden, err := connector.Build(context.Background(), narrowed, tokenSecrets{token: fake.token})
+	hidden, err := conn.Build(context.Background(), narrowed, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,11 +502,11 @@ func TestAllCopiesOnlyWithTheTrueValueAndAReply(t *testing.T) {
 }
 
 func TestACutRecipientListIsNeverCopiedPartially(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	long := gmailMessage("m2", "Alice <alice@partner.test>", "Long", "body", []string{"INBOX"}, syncWhen())
 	long.Payload.Headers[1].Value = longRecipients(200)
 	fake.add(long)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	refused := []map[string]string{
@@ -592,8 +593,8 @@ func TestHeaderBreaksAndBadAddressesAreRefusedAsUnsent(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("write = %v, want %v", err, tc.want)
 			}
-			if !errors.Is(err, contracts.ErrConnectorUnsent) {
-				t.Errorf("write = %v, want it marked ErrConnectorUnsent", err)
+			if !errors.Is(err, connector.ErrUnsent) {
+				t.Errorf("write = %v, want it marked connector.ErrUnsent", err)
 			}
 		})
 	}
@@ -608,8 +609,8 @@ func TestAttachmentsAreSanitizedCountedAndCapped(t *testing.T) {
 		}
 	}
 	oversized := io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1)
-	if _, err := attachTo(t, instance, config, id, "big.bin", oversized); !errors.Is(err, contracts.ErrConnectorTooLarge) {
-		t.Fatalf("oversized attach = %v, want ErrConnectorTooLarge", err)
+	if _, err := attachTo(t, instance, config, id, "big.bin", oversized); !errors.Is(err, connector.ErrTooLarge) {
+		t.Fatalf("oversized attach = %v, want connector.ErrTooLarge", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(id)))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -778,8 +779,8 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	}
 	const identifier = "0123abcd"
 	_, stageErr := lib.StageAttachment(identifier, io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
-	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) {
-		t.Fatalf("stageAttachment over the cap = %v, want ErrConnectorTooLarge", stageErr)
+	if !errors.Is(stageErr, connector.ErrTooLarge) {
+		t.Fatalf("stageAttachment over the cap = %v, want connector.ErrTooLarge", stageErr)
 	}
 	entries, readErr := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(identifier)))
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -800,8 +801,8 @@ func TestAnOversizedCopyThatCannotBeRemovedReportsBothErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, stageErr := lib.StageAttachment("0123abcd", io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
-	if !errors.Is(stageErr, contracts.ErrConnectorTooLarge) || !errors.Is(stageErr, removeErr) {
-		t.Fatalf("StageAttachment = %v, want ErrConnectorTooLarge joined with the failed removal", stageErr)
+	if !errors.Is(stageErr, connector.ErrTooLarge) || !errors.Is(stageErr, removeErr) {
+		t.Fatalf("StageAttachment = %v, want connector.ErrTooLarge joined with the failed removal", stageErr)
 	}
 }
 
@@ -848,7 +849,7 @@ func TestADiscardStoppedAfterTheAttachmentsNeverClaimsNothingChanged(t *testing.
 	if _, statErr := os.Stat(filepath.Join(root, draftFilesDir(draft.ID))); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("the attachments are still there, the test proves nothing: %v", statErr)
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Errorf("discard stopped after the attachments were removed = %v, want no claim that nothing changed", err)
 	}
 }
@@ -869,15 +870,15 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	if err == nil {
 		t.Fatal("discard succeeded although the attachments could not be removed")
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Errorf("discard stopped while removing the attachments = %v, want no claim that nothing changed", err)
 	}
 	if _, err := draftStore(root).Draft(draft.ID); err != nil {
 		t.Fatalf("draft after a failed discard = %v, want it kept", err)
 	}
 	for _, identifier := range []string{"absent", "../absent"} {
-		if _, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, contracts.ErrConnectorUnsent) {
-			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
+		if _, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, connector.ErrUnsent) {
+			t.Errorf("discard of %q refused before the removal = %v, want it marked connector.ErrUnsent", identifier, err)
 		}
 	}
 	if err := draftStore(root).DiscardDraft(draft.ID); err != nil {
@@ -997,11 +998,11 @@ func TestAnEncodedDisplayNameReplyKeepsOneValidRecipient(t *testing.T) {
 }
 
 func TestAnUnparsableCopyListIsRefusedAsCopyRecipients(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	broken := gmailMessage("m9", "Alice <alice@partner.test>", "Broken", "body", []string{"INBOX"}, syncWhen())
 	broken.Payload.Headers[1].Value = "not an address <<<"
 	fake.add(broken)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	_, err := writeDraft(t, instance, config, map[string]string{paramReply: "m9", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})
@@ -1033,12 +1034,12 @@ func TestAGivenEmptyFieldClearsAndAnAbsentOneKeeps(t *testing.T) {
 }
 
 func TestReplyToAllNeverCopiesTheOperatorOrTheSender(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	crowd := gmailMessage("m8", "Alice <alice@partner.test>", "Crowd", "body", []string{"INBOX"}, syncWhen())
 	crowd.Payload.Headers[1].Value = "me@example.test, bob@partner.test"
 	crowd.Payload.Headers = append(crowd.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test"})
 	fake.add(crowd)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "m8", paramAll: allRecipientsValue})
@@ -1048,11 +1049,11 @@ func TestReplyToAllNeverCopiesTheOperatorOrTheSender(t *testing.T) {
 }
 
 func TestAReplyToAMessageWeSentTargetsItsRecipients(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	sent := gmailMessage("m6", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
 	sent.Payload.Headers[1].Value = "bob@partner.test"
 	fake.add(sent)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "m6"})
@@ -1062,11 +1063,11 @@ func TestAReplyToAMessageWeSentTargetsItsRecipients(t *testing.T) {
 }
 
 func TestReplyToAllToTheRecipientOfAMessageWeSentDoesNotCopyIt(t *testing.T) {
-	instance, connector, config, fake := seededMailbox(t)
+	instance, conn, config, fake := seededMailbox(t)
 	sent := gmailMessage("m5", "Me <me@example.test>", "Sent", "body", []string{"SENT"}, syncWhen())
 	sent.Payload.Headers[1].Value = "bob@partner.test, carol@partner.test"
 	fake.add(sent)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	reply := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue, paramRecipients: "bob@partner.test"})

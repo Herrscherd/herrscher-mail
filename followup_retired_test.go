@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -182,7 +182,7 @@ func TestIMAPDelayChangedOnARetiredCopyRaisesItsNoticeOnceTheSendIsReadAgain(t *
 	syncIMAP(t, box.account)
 	before := standingNotices(t, box.account)
 	box.leaveOnlyARetiredCopy(t)
-	change := editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: box.questions(t)[0].ID, paramDelay: "2d"})
+	change := editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: box.questions(t)[0].ID, paramDelay: "2d"})
 	if _, err := followupSet(t.Context(), box.account, change); err != nil {
 		t.Fatal(err)
 	}
@@ -216,10 +216,10 @@ func TestIMAPUnreadableStateRaisesWithdrawsAndEvictsNothing(t *testing.T) {
 	if len(copies) != 1 {
 		t.Fatalf("stored copies of the send = %+v, want it kept", copies)
 	}
-	if _, err := followups(t.Context(), box.account, contracts.OperationCall{}); !errors.Is(err, ErrIMAPState) {
+	if _, err := followups(t.Context(), box.account, connector.OperationCall{}); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followups = %v, want ErrIMAPState", err)
 	}
-	if _, err := followupSet(t.Context(), box.account, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: copies[0].ID, paramDelay: mailbox.OffValue})); !errors.Is(err, ErrIMAPState) {
+	if _, err := followupSet(t.Context(), box.account, editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: copies[0].ID, paramDelay: mailbox.OffValue})); !errors.Is(err, ErrIMAPState) {
 		t.Fatalf("followup = %v, want ErrIMAPState", err)
 	}
 	if rules := followStateOf(t, box.account).Rules; len(rules) != 0 {

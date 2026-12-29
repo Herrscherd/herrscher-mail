@@ -14,11 +14,12 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func setDate(t *testing.T, config contracts.ConnectorConfig, id string, until time.Time) {
+func setDate(t *testing.T, config connector.Config, id string, until time.Time) {
 	t.Helper()
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
@@ -29,7 +30,7 @@ func setDate(t *testing.T, config contracts.ConnectorConfig, id string, until ti
 	}
 }
 
-func dateOf(t *testing.T, config contracts.ConnectorConfig, id string) (time.Time, bool) {
+func dateOf(t *testing.T, config connector.Config, id string) (time.Time, bool) {
 	t.Helper()
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
@@ -56,14 +57,14 @@ func TestADueReminderComesBackWhateverTheLocalCopySays(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fake, _, connector, config := writeMailbox(t)
+			fake, _, conn, config := writeMailbox(t)
 			config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: tc.excluded}}
 			if tc.unstored {
 				discardStored(t, config, tc.id)
 			}
 			setDate(t, config, tc.id, time.Now().Add(-time.Minute))
 			before := modifyCount(fake)
-			if err := syncOnce(connector, config, fake); err != nil {
+			if err := syncOnce(conn, config, fake); err != nil {
 				t.Fatal(err)
 			}
 			if got := modifyCount(fake) - before; got != 1 {
@@ -74,7 +75,7 @@ func TestADueReminderComesBackWhateverTheLocalCopySays(t *testing.T) {
 	}
 }
 
-func discardStored(t *testing.T, config contracts.ConnectorConfig, id string) {
+func discardStored(t *testing.T, config connector.Config, id string) {
 	t.Helper()
 	lib, err := openLibrary(instanceRoot(config))
 	if err != nil {
@@ -85,7 +86,7 @@ func discardStored(t *testing.T, config contracts.ConnectorConfig, id string) {
 	}
 }
 
-func assertReleased(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, id string) {
+func assertReleased(t *testing.T, fake *fakeGmail, config connector.Config, id string) {
 	t.Helper()
 	if !slices.Contains(fake.labelsOf(id), mailbox.InboxLabel) {
 		t.Errorf("labels of %s = %v, want INBOX", id, fake.labelsOf(id))
@@ -96,15 +97,15 @@ func assertReleased(t *testing.T, fake *fakeGmail, config contracts.ConnectorCon
 }
 
 func TestAnExcludedMessageKeepsItsReminderUntilItsDate(t *testing.T) {
-	fake, _, connector, config := writeMailbox(t)
+	fake, _, conn, config := writeMailbox(t)
 	until := time.Now().Add(time.Hour).UTC()
 	setDate(t, config, "0d4", until)
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "mail.example"}}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.expireCursors()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(storedIDs(t, config), "0d4") {
@@ -126,7 +127,7 @@ func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 		operationFolders: {},
 	}
 	for operation, values := range reads {
-		_, err := instance.Run(context.Background(), operation, contracts.OperationCall{Target: config.Instance, Values: values})
+		_, err := instance.Run(context.Background(), operation, connector.OperationCall{Target: config.Instance, Values: values})
 		if !errors.Is(err, ErrSnoozesUnreadable) {
 			t.Errorf("%s with an unreadable dates file = %v, want ErrSnoozesUnreadable", operation, err)
 		}
@@ -134,11 +135,11 @@ func TestEveryReadReportsAnUnreadableDatesFile(t *testing.T) {
 }
 
 func TestAReminderOfATrashedMessageIsDropped(t *testing.T) {
-	fake, _, connector, config := writeMailbox(t)
+	fake, _, conn, config := writeMailbox(t)
 	fake.relabel("0d4", []string{mailbox.TrashLabel})
 	setDate(t, config, "0d4", time.Now().Add(-time.Minute))
 	before := modifyCount(fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if modifyCount(fake) != before {
@@ -174,13 +175,13 @@ func (h *heldAnswer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func heldMailbox(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig, suffix string) (*heldAnswer, *contracts.Connector, *contracts.ConnectorInstance) {
+func heldMailbox(t *testing.T, fake *fakeGmail, config connector.Config, suffix string) (*heldAnswer, *connector.Connector, *connector.Instance) {
 	t.Helper()
 	held := &heldAnswer{inner: fake, suffix: suffix, reached: make(chan struct{}), resume: make(chan struct{})}
 	server := httptest.NewServer(held)
 	t.Cleanup(server.Close)
-	connector := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	conn := newConnector(server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,15 +190,15 @@ func heldMailbox(t *testing.T, fake *fakeGmail, config contracts.ConnectorConfig
 			t.Error(err)
 		}
 	})
-	return held, connector, instance
+	return held, conn, instance
 }
 
 func TestADateSetWhileASyncHoldsAStaleAnswerSurvives(t *testing.T) {
 	fake, _, _, config := writeMailbox(t)
 	fake.expireCursors()
-	held, connector, instance := heldMailbox(t, fake, config, "/messages/0a1")
+	held, conn, instance := heldMailbox(t, fake, config, "/messages/0a1")
 	done := make(chan error, 1)
-	go func() { done <- syncOnce(connector, config, fake) }()
+	go func() { done <- syncOnce(conn, config, fake) }()
 	<-held.reached
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, snoozeErr := instance.Run(context.Background(), operationSnooze, call)

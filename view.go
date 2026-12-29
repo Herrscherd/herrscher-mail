@@ -7,6 +7,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -93,7 +94,7 @@ func namesOf(message mailbox.Message, names map[string]string) []string {
 	return labels
 }
 
-func listText(view contracts.TextView) (string, error) {
+func listText(view connector.TextView) (string, error) {
 	var items []summary
 	if err := json.Unmarshal(view.Data, &items); err != nil {
 		return "", err
@@ -129,7 +130,7 @@ func summaryLine(item *summary) string {
 	return line
 }
 
-func foldersText(view contracts.TextView) (string, error) {
+func foldersText(view connector.TextView) (string, error) {
 	var counts []mailbox.FolderCount
 	if err := json.Unmarshal(view.Data, &counts); err != nil {
 		return "", err
@@ -141,7 +142,7 @@ func foldersText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func readText(view contracts.TextView) (string, error) {
+func readText(view connector.TextView) (string, error) {
 	var message fullMessage
 	if err := json.Unmarshal(view.Data, &message); err != nil {
 		return "", err
@@ -164,7 +165,7 @@ func readText(view contracts.TextView) (string, error) {
 	return text, nil
 }
 
-func labelsText(view contracts.TextView) (string, error) {
+func labelsText(view connector.TextView) (string, error) {
 	var found []mailbox.Label
 	if err := json.Unmarshal(view.Data, &found); err != nil {
 		return "", err
@@ -179,15 +180,15 @@ func labelsText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func listingOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func listingOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationLs, Help: "mail.op.ls", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(),
-				{Name: paramFolder, Help: "mail.param.list_folder", Role: contracts.ParamValue},
-				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue},
-				{Name: paramGroup, Help: "mail.param.group", Role: contracts.ParamValue},
+				{Name: paramFolder, Help: "mail.param.list_folder", Role: connector.ParamValue},
+				{Name: paramLabel, Help: "mail.param.label", Role: connector.ParamValue},
+				{Name: paramGroup, Help: "mail.param.group", Role: connector.ParamValue},
 			},
 			MaxDataBytes: listDataBytes,
 		}, list).WithText(listText),
@@ -195,22 +196,22 @@ func listingOperations() []contracts.Operation[*account] {
 	}
 }
 
-func readingOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func readingOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true}},
+			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: "mail.param.id", Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, read).WithText(readText),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationLabels, Help: "mail.op.labels", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		aliasOperation(),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, folders).WithText(foldersText),
 	}

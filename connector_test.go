@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 	"github.com/Herrscherd/herrscher-contracts/connectortest"
 )
 
@@ -15,14 +16,14 @@ type tokenSecrets struct {
 	token string
 }
 
-func (s tokenSecrets) Secret(_ context.Context, key string) (contracts.ConnectorSecret, error) {
-	if key != contracts.ConnectorAccessToken {
-		return contracts.ConnectorSecret{}, contracts.ErrConnectorSecretMissing
+func (s tokenSecrets) Secret(_ context.Context, key string) (connector.Secret, error) {
+	if key != connector.AccessToken {
+		return connector.Secret{}, connector.ErrSecretMissing
 	}
-	return contracts.NewConnectorSecret(s.token)
+	return connector.NewSecret(s.token)
 }
 
-func (tokenSecrets) Replace(context.Context, string, contracts.ConnectorSecret) error {
+func (tokenSecrets) Replace(context.Context, string, connector.Secret) error {
 	return errors.New("the mail connector replaces no secret")
 }
 
@@ -35,7 +36,7 @@ func mustName(tb testing.TB) contracts.ConnectorName {
 	return name
 }
 
-func testConnector(api string, client *http.Client) *contracts.Connector {
+func testConnector(api string, client *http.Client) *connector.Connector {
 	return newConnector(client, client, api, defaultBackoff, 0)
 }
 
@@ -44,9 +45,9 @@ func TestTheConnectorPassesItsDeclarationCheck(t *testing.T) {
 }
 
 func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T) {
-	connector := testConnector("http://unused.invalid", http.DefaultClient)
+	conn := testConnector("http://unused.invalid", http.DefaultClient)
 	effects := make(map[string]contracts.Effect)
-	for _, spec := range connector.Operations() {
+	for _, spec := range conn.Operations() {
 		effects[spec.Name] = spec.Effect
 	}
 	wantEffects := map[string]contracts.Effect{
@@ -105,7 +106,7 @@ func TestTheKindsAreExactlyGmailAndIMAP(t *testing.T) {
 }
 
 func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
-	var gmail contracts.ConnectorKind
+	var gmail connector.Kind
 	for _, kind := range kinds() {
 		if kind.Name == kindGmail {
 			gmail = kind
@@ -125,11 +126,11 @@ func TestTheGmailKindAsksForTheModifyScopeOnly(t *testing.T) {
 
 func TestDraftOutsideTheDraftsFolderIsRefused(t *testing.T) {
 	instance, _, config := builtMailbox(t, newFakeGmail())
-	folder, err := contracts.ParseScopedPath("Brouillons")
+	folder, err := connector.ParseScopedPath("Brouillons")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = instance.Run(context.Background(), operationDraft, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]contracts.ScopedPath{paramFolder: folder}})
+	_, err = instance.Run(context.Background(), operationDraft, connector.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}, Paths: map[string]connector.ScopedPath{paramFolder: folder}})
 	var keyed interface{ MessageKey() string }
 	if !errors.As(err, &keyed) || keyed.MessageKey() != keyUnknownFolder {
 		t.Fatalf("draft outside drafts = %v, want message key %q", err, keyUnknownFolder)

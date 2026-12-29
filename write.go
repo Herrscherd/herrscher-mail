@@ -8,6 +8,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -27,25 +28,25 @@ type editResult struct {
 	Changed int `json:"changed"`
 }
 
-type editPlan func(lib *library, call contracts.OperationCall) (mailbox.Change, error)
+type editPlan func(lib *library, call connector.OperationCall) (mailbox.Change, error)
 
-func mark(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func mark(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	return box.edit(ctx, call, markEdit)
 }
 
-func labelEditOp(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func labelEditOp(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	return box.edit(ctx, call, labelEdit)
 }
 
-func move(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func move(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	return box.edit(ctx, call, moveEdit)
 }
 
-func snooze(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func snooze(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	return box.edit(ctx, call, snoozeEdit(box.clock))
 }
 
-func markEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
+func markEdit(_ *library, call connector.OperationCall) (mailbox.Change, error) {
 	choice, _ := call.Value(paramTo)
 	switch choice {
 	case choiceRead:
@@ -60,7 +61,7 @@ func markEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) 
 	return mailbox.Change{}, ErrBadChoice
 }
 
-func labelEdit(lib *library, call contracts.OperationCall) (mailbox.Change, error) {
+func labelEdit(lib *library, call connector.OperationCall) (mailbox.Change, error) {
 	wanted, _ := call.Value(paramLabel)
 	labels, err := lib.Labels()
 	if err != nil {
@@ -89,7 +90,7 @@ func labelIDOf(labels []mailbox.Label, wanted string) (string, bool) {
 	return "", false
 }
 
-func moveEdit(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
+func moveEdit(_ *library, call connector.OperationCall) (mailbox.Change, error) {
 	destination, _ := call.Value(paramTo)
 	edit, known := moveChange(destination)
 	if !known {
@@ -113,7 +114,7 @@ func moveChange(destination string) (mailbox.Change, bool) {
 }
 
 func snoozeEdit(now func() time.Time) editPlan {
-	return func(_ *library, call contracts.OperationCall) (mailbox.Change, error) {
+	return func(_ *library, call connector.OperationCall) (mailbox.Change, error) {
 		raw, _ := call.Value(paramUntil)
 		until, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
@@ -127,7 +128,7 @@ func snoozeEdit(now func() time.Time) editPlan {
 	}
 }
 
-func requestedIDs(call contracts.OperationCall) ([]string, error) {
+func requestedIDs(call connector.OperationCall) ([]string, error) {
 	raw, _ := call.Value(paramIDs)
 	var ids []string
 	for _, field := range strings.Split(raw, ",") {
@@ -167,19 +168,19 @@ func (a *account) checkMembers(lib *library, layout placement, folder string, id
 	return nil
 }
 
-func (a *account) edit(ctx context.Context, call contracts.OperationCall, plan editPlan) (contracts.OperationOutput, error) {
+func (a *account) edit(ctx context.Context, call connector.OperationCall, plan editPlan) (connector.OperationOutput, error) {
 	ids, err := requestedIDs(call)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	err = a.guards.of(a.root).writeRemote(ctx, func() error { return a.editNow(ctx, call, ids, plan) })
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: editResult{Changed: len(ids)}}, nil
+	return connector.OperationOutput{Data: editResult{Changed: len(ids)}}, nil
 }
 
-func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids []string, plan editPlan) error {
+func (a *account) editNow(ctx context.Context, call connector.OperationCall, ids []string, plan editPlan) error {
 	folder := call.Path(paramFolder).String()
 	lib, err := a.openLibrary()
 	if err != nil {
@@ -205,7 +206,7 @@ func (a *account) editNow(ctx context.Context, call contracts.OperationCall, ids
 	}
 	if edit.TouchesSnoozes() {
 		if _, snoozeErr := lib.Snoozes(); snoozeErr != nil {
-			return errors.Join(contracts.ErrConnectorUnsent, snoozeErr)
+			return errors.Join(connector.ErrUnsent, snoozeErr)
 		}
 	}
 	writer, done, err := a.provider.writer(ctx, lib, edit)
@@ -241,7 +242,7 @@ func (a *account) snooze(ctx context.Context, writer labelWriter, lib *library, 
 		})
 	})
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	remoteErr := writer.relabel(ctx, ids, edit)
 	if remoteErr != nil {
@@ -311,44 +312,44 @@ func settleDates(lib *library, ids []string, edit mailbox.Change) error {
 	return nil
 }
 
-func folders(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func folders(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	messages, err := box.visible()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	layout, err := box.placement()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: mailbox.FolderCounts(messages, layout.Placement)}, nil
+	return connector.OperationOutput{Data: mailbox.FolderCounts(messages, layout.Placement)}, nil
 }
 
-func writeOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func writeOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationMark, Help: "mail.op.mark", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			Params:       []connector.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
 			MaxDataBytes: messageDataBytes,
 		}, mark),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationLabel, Help: "mail.op.label", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(), idsParam(),
-				{Name: paramLabel, Help: "mail.param.label", Role: contracts.ParamValue, Required: true},
+				{Name: paramLabel, Help: "mail.param.label", Role: connector.ParamValue, Required: true},
 				choiceParam(paramAction, "mail.param.action", true),
 			},
 			MaxDataBytes: messageDataBytes,
 		}, labelEditOp),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationMove, Help: "mail.op.move", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-			Params:       []contracts.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
+			Params:       []connector.OperationParam{mailboxParam(), folderParam(), idsParam(), choiceParam(paramTo, "mail.param.to", true)},
 			MaxDataBytes: messageDataBytes,
 		}, move),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationSnooze, Help: "mail.op.snooze", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(), idsParam(),
-				{Name: paramUntil, Help: "mail.param.until", Role: contracts.ParamValue, Required: true},
+				{Name: paramUntil, Help: "mail.param.until", Role: connector.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
 		}, snooze),

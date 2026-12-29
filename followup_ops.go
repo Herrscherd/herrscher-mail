@@ -7,6 +7,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -29,32 +30,32 @@ type followupsListing struct {
 	Total     int           `json:"total"`
 }
 
-func followupSet(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func followupSet(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	raw, _ := call.Value(paramDelay)
 	folder := call.Path(paramFolder).String()
 	if !mailbox.ValidMessageID(identifier) {
-		return contracts.OperationOutput{}, ErrNoMessage
+		return connector.OperationOutput{}, ErrNoMessage
 	}
 	rule, err := followupRuleOf(raw)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	layout, err := box.placement()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if !layout.Known(folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
+		return connector.OperationOutput{}, ErrUnknownFolder
 	}
 	guard := box.guards.of(box.root)
 	err = guard.hold(func() error {
 		return box.setFollowRule(guard, layout, folder, identifier, rule)
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: followChange{ID: identifier, Delay: mailbox.RuleLabel(rule)}}, nil
+	return connector.OperationOutput{Data: followChange{ID: identifier, Delay: mailbox.RuleLabel(rule)}}, nil
 }
 
 func (a *account) setFollowRule(guard *mailboxGuard, layout placement, folder, identifier string, rule mailbox.FollowRule) error {
@@ -95,18 +96,18 @@ func (a *account) sentByBoxTarget(lib *library, identifier string) (mailbox.Mess
 	return message, nil
 }
 
-func followups(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func followups(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	state, err := lib.Followups()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	scope, err := box.followScope(lib)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	plan := mailbox.PlanFollowups(lib.List(), state, scope)
 	now := box.clock()
@@ -118,10 +119,10 @@ func followups(_ context.Context, box *account, _ contracts.OperationCall) (cont
 		}
 		listing.Entries = append(listing.Entries, followEntryOf(plan.Open[position], now, state))
 	}
-	return contracts.OperationOutput{Data: listing}, nil
+	return connector.OperationOutput{Data: listing}, nil
 }
 
-func followupsText(view contracts.TextView) (string, error) {
+func followupsText(view connector.TextView) (string, error) {
 	var listing followupsListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
 		return "", err
@@ -139,7 +140,7 @@ func followupsText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func followupLine(view contracts.TextView, entry followEntry) string {
+func followupLine(view connector.TextView, entry followEntry) string {
 	line := entry.ID + "  " + view.Text(followStateKey(entry.State), nil) + "  " + entry.Due.UTC().Format(time.RFC3339)
 	if entry.Recipients != "" {
 		line += "  " + entry.Recipients
@@ -154,28 +155,28 @@ func followStateKey(state string) string {
 	return "mail.followup.state." + state
 }
 
-func followupOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func followupOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationFollowup, Help: "mail.op.followup", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-		Params: []contracts.OperationParam{
+		Params: []connector.OperationParam{
 			mailboxParam(), folderParam(),
-			{Name: paramID, Help: "mail.param.id", Role: contracts.ParamValue, Required: true},
-			{Name: paramDelay, Help: "mail.param.delay", Role: contracts.ParamValue, Required: true},
+			{Name: paramID, Help: "mail.param.id", Role: connector.ParamValue, Required: true},
+			{Name: paramDelay, Help: "mail.param.delay", Role: connector.ParamValue, Required: true},
 		},
 		MaxDataBytes: messageDataBytes,
 	}, followupSet)
 }
 
-func followupsOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func followupsOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationFollowups, Help: "mail.op.followups", Resource: resourceMailbox, Effect: contracts.EffectRead,
-		Params:       []contracts.OperationParam{mailboxParam()},
+		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
 	}, followups).WithText(followupsText)
 }
 
-func followupOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
+func followupOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
 		followupOperation(),
 		followupsOperation(),
 	}

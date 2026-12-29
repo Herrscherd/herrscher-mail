@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
-
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const imapFolderArchive = `\Archive`
@@ -19,7 +19,7 @@ func hasFlag(flags []string, wanted string) bool {
 	return slices.ContainsFunc(flags, func(flag string) bool { return strings.EqualFold(flag, wanted) })
 }
 
-func imapWriteMailbox(t *testing.T, fake *fakeIMAP) (contracts.ConnectorConfig, *account, mailbox.Message, *fakeIMAPFolder) {
+func imapWriteMailbox(t *testing.T, fake *fakeIMAP) (connector.Config, *account, mailbox.Message, *fakeIMAPFolder) {
 	t.Helper()
 	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
 	fake.add(inbox, fakeRawFrom("alice@example.test", "Target", "body"))
@@ -103,8 +103,8 @@ func TestIMAPMoveWithoutMoveOrUIDPLUSIsRefusedBeforeAnyChange(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: mailbox.FolderArchive})
 	_, err := move(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPNoMove) || !errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("archive = %v, want ErrIMAPNoMove wrapped in ErrConnectorUnsent", err)
+	if !errors.Is(err, ErrIMAPNoMove) || !errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("archive = %v, want ErrIMAPNoMove wrapped in connector.ErrUnsent", err)
 	}
 	if fake.sent("UID STORE") != before || len(fake.flagsOf(inbox, uid)) != 0 {
 		t.Fatal("a refused move still changed the server")
@@ -135,7 +135,7 @@ func TestIMAPReadOnlyFolderIsRefusedBeforeAnyChange(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
 	_, err := mark(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPFolderReadOnly) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if !errors.Is(err, ErrIMAPFolderReadOnly) || !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("mark read on a read-only folder = %v, want ErrIMAPFolderReadOnly", err)
 	}
 	if fake.sent("UID STORE") != 0 {
@@ -150,7 +150,7 @@ func TestIMAPUIDValidityChangeWritesNothing(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
 	_, err := mark(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPValidity) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if !errors.Is(err, ErrIMAPValidity) || !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("mark after a UIDVALIDITY change = %v, want ErrIMAPValidity", err)
 	}
 	if fake.sent("UID STORE") != 0 {
@@ -165,7 +165,7 @@ func TestIMAPFlagTheFolderDoesNotKeepIsRefusedBeforeAnyChange(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
 	_, err := mark(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPFlagNotKept) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if !errors.Is(err, ErrIMAPFlagNotKept) || !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("mark read on a folder without \\Seen = %v, want ErrIMAPFlagNotKept", err)
 	}
 	if fake.sent("UID STORE") != 0 {
@@ -181,7 +181,7 @@ func TestIMAPServerRefusalIsNotAppliedAndKeepsTheLocalLabel(t *testing.T) {
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
 	_, err := mark(t.Context(), a, call)
 	var unknown *unknownOutcomeError
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || errors.As(err, &unknown) {
+	if !errors.Is(err, connector.ErrUnsent) || errors.As(err, &unknown) {
 		t.Fatalf("refused STORE = %v, want a not-applied error", err)
 	}
 	if !slices.Contains(bySubject(t, syncIMAP(t, a))["Target"].LabelIDs, mailbox.UnreadLabel) {
@@ -205,7 +205,7 @@ func TestIMAPRefusedExpungeAfterTheCopyIsAnUnknownOutcome(t *testing.T) {
 	if !errors.As(err, &unknown) {
 		t.Fatalf("refused EXPUNGE after the COPY = %v, want an unknown outcome", err)
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Fatal("a refusal after the COPY was reported as not applied")
 	}
 	if got := fake.uidsIn(archive); len(got) != 1 {
@@ -224,7 +224,7 @@ func TestIMAPCutAfterTheCommandIsSentIsAnUnknownOutcome(t *testing.T) {
 	if !errors.As(err, &unknown) {
 		t.Fatalf("cut after the STORE = %v, want an unknown outcome", err)
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Fatal("a cut connection was reported as not applied")
 	}
 }
@@ -237,7 +237,7 @@ func TestIMAPSnoozeIsRefusedBeforeAnyConnection(t *testing.T) {
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
 	_, err := snooze(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPNoSnooze) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if !errors.Is(err, ErrIMAPNoSnooze) || !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("snooze = %v, want ErrIMAPNoSnooze", err)
 	}
 	if fake.connected() != before {
@@ -283,8 +283,8 @@ func TestIMAPFailureBeforeAnyWriteIsReportedAsNotSent(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: choiceRead})
 	_, err := mark(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPRefused) || !errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("mark in a folder the server lost = %v, want ErrIMAPRefused wrapped in ErrConnectorUnsent", err)
+	if !errors.Is(err, ErrIMAPRefused) || !errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("mark in a folder the server lost = %v, want ErrIMAPRefused wrapped in connector.ErrUnsent", err)
 	}
 }
 
@@ -341,8 +341,8 @@ func TestIMAPNothingIsWrittenWhenOneFolderOfTheChangeIsRefused(t *testing.T) {
 			ids := messages["First"].ID + "," + messages["Second"].ID
 			call := editCall(t, config, mailbox.FolderAll, map[string]string{paramIDs: ids, paramTo: choiceRead})
 			_, err := mark(t.Context(), a, call)
-			if !errors.Is(err, tc.want) || !errors.Is(err, contracts.ErrConnectorUnsent) {
-				t.Fatalf("mark = %v, want %v wrapped in ErrConnectorUnsent", err, tc.want)
+			if !errors.Is(err, tc.want) || !errors.Is(err, connector.ErrUnsent) {
+				t.Fatalf("mark = %v, want %v wrapped in connector.ErrUnsent", err, tc.want)
 			}
 			if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); fake.sent("UID STORE") != 0 || len(got) != 0 {
 				t.Fatalf("the accepted folder was written before the refusal: flags = %v", got)
@@ -359,8 +359,8 @@ func TestIMAPTargetFolderWithALineBreakReceivesNoCommand(t *testing.T) {
 
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramTo: mailbox.FolderTrash})
 	_, err := move(t.Context(), a, call)
-	if !errors.Is(err, ErrIMAPFolderName) || !errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("trash = %v, want ErrIMAPFolderName wrapped in ErrConnectorUnsent", err)
+	if !errors.Is(err, ErrIMAPFolderName) || !errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("trash = %v, want ErrIMAPFolderName wrapped in connector.ErrUnsent", err)
 	}
 	if got := fake.uidsIn(inbox); len(got) != 1 || fake.sent("UID MOVE") != 0 {
 		t.Fatalf("INBOX holds %v and MOVE was sent %d times, want the message in place and no command", got, fake.sent("UID MOVE"))

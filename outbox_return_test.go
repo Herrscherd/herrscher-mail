@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -64,11 +64,11 @@ func (f *faults) files() disk.Files {
 	return files
 }
 
-func faultyFixture(t *testing.T) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail, *faults) {
+func faultyFixture(t *testing.T) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail, *faults) {
 	t.Helper()
 	fault := &faults{}
-	instance, connector, config, fake := mailboxWithFiles(t, newFakeGmail(), fault.files())
-	return instance, connector, config, fake, fault
+	instance, conn, config, fake := mailboxWithFiles(t, newFakeGmail(), fault.files())
+	return instance, conn, config, fake, fault
 }
 
 func onFile(op, name string) func(string, string) bool {
@@ -77,19 +77,19 @@ func onFile(op, name string) func(string, string) bool {
 	}
 }
 
-func cancelDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string) error {
+func cancelDraft(t *testing.T, instance *connector.Instance, config connector.Config, id string) error {
 	t.Helper()
 	_, err := runDraftOp(t, instance, config, operationCancel, map[string]string{paramID: id})
 	return err
 }
 
-func sendDraft(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, draft mailbox.Draft) error {
+func sendDraft(t *testing.T, instance *connector.Instance, config connector.Config, draft mailbox.Draft) error {
 	t.Helper()
 	_, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)})
 	return err
 }
 
-func assertDraftReadable(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string) {
+func assertDraftReadable(t *testing.T, instance *connector.Instance, config connector.Config, id string) {
 	t.Helper()
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: id}); err != nil {
 		t.Fatalf("draft read = %v, want the draft back", err)
@@ -104,10 +104,10 @@ func assertNoSend(t *testing.T, fake *fakeGmail) {
 }
 
 func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fault.fail(onFile("write", outboxFile(draft.ID)))
-	if err := cancelDraft(t, instance, config, draft.ID); !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := cancelDraft(t, instance, config, draft.ID); !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("cancel = %v, want unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingQueued {
@@ -118,28 +118,28 @@ func TestCancelWhenTheOutboxWriteFailsLeavesTheMessageQueued(t *testing.T) {
 		t.Fatalf("second cancel = %v", err)
 	}
 	assertDraftReadable(t, instance, config, draft.ID)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertNoSend(t, fake)
 }
 
 func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fault.fail(onFile("write", draftFile(draft.ID)))
 	var pending returnPendingError
 	if err := cancelDraft(t, instance, config, draft.ID); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
 	}
-	if errors.Is(pending, contracts.ErrConnectorUnsent) {
+	if errors.Is(pending, connector.ErrUnsent) {
 		t.Fatal("a return begun on disk must not be reported as unsent")
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if states := outboxStates(t, instance, config); len(states) != 0 {
@@ -150,7 +150,7 @@ func TestCancelWhenTheDraftWriteFailsReturnsItAtTheNextPass(t *testing.T) {
 }
 
 func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
@@ -162,7 +162,7 @@ func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if states := outboxStates(t, instance, config); len(states) != 0 {
@@ -172,7 +172,7 @@ func TestCancelWhenTheRecordRemovalFailsIsCompletedByTheNextPass(t *testing.T) {
 }
 
 func TestAnEditAfterAFailedReturnIsKeptAndNeverSent(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fault.fail(onFile("write", draftFile(draft.ID)))
 	if err := cancelDraft(t, instance, config, draft.ID); err == nil {
@@ -185,7 +185,7 @@ func TestAnEditAfterAFailedReturnIsKeptAndNeverSent(t *testing.T) {
 	if states := outboxStates(t, instance, config); len(states) != 0 {
 		t.Fatalf("outbox = %v, want empty once the edit completed the return", states)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertNoSend(t, fake)
@@ -207,25 +207,25 @@ func TestAQueuedDraftCannotBeEdited(t *testing.T) {
 }
 
 func TestALateReturnWhoseNoticeFailsIsFinishedByTheNextPass(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-2*time.Hour))
 	fault.fail(onFile("write", "notices.json"))
-	if err := syncOnce(connector, config, fake); err == nil {
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("sync with a failing notice write must report it")
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
 		t.Fatalf("state = %s, want returning", state)
 	}
 	fault.clear()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if states := outboxStates(t, instance, config); len(states) != 0 {
 		t.Fatalf("outbox = %v, want empty", states)
 	}
 	assertDraftReadable(t, instance, config, draft.ID)
-	if notices := pendingNotices(t, connector, config); len(notices) == 0 {
+	if notices := pendingNotices(t, conn, config); len(notices) == 0 {
 		t.Fatal("the late notice must be raised once the return completes")
 	}
 	assertNoSend(t, fake)
@@ -237,7 +237,7 @@ func TestAQueueWhoseRecordWriteFailsIsUnsentAndKeepsTheDraft(t *testing.T) {
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
 	fault.fail(onFile("write", outboxFile(draft.ID)))
-	if err := sendDraft(t, instance, config, draft); !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := sendDraft(t, instance, config, draft); !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("send = %v, want unsent", err)
 	}
 	fault.clear()
@@ -253,7 +253,7 @@ func TestAQueueWhoseDraftRemovalFailsRollsBackToUnsent(t *testing.T) {
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
 	fault.fail(onFile("remove", draftFile(draft.ID)))
-	if err := sendDraft(t, instance, config, draft); !errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := sendDraft(t, instance, config, draft); !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("send = %v, want unsent", err)
 	}
 	fault.clear()
@@ -264,7 +264,7 @@ func TestAQueueWhoseDraftRemovalFailsRollsBackToUnsent(t *testing.T) {
 }
 
 func TestAQueueWhoseRollbackFailsIsNotReportedAsUnsentAndSendsOnce(t *testing.T) {
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
@@ -272,12 +272,12 @@ func TestAQueueWhoseRollbackFailsIsNotReportedAsUnsentAndSendsOnce(t *testing.T)
 		return onFile("remove", draftFile(draft.ID))(op, path) || onFile("remove", outboxFile(draft.ID))(op, path)
 	})
 	err := sendDraft(t, instance, config, draft)
-	if err == nil || errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err == nil || errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("send = %v, want a failure that is not unsent", err)
 	}
 	fault.clear()
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.sendAttempts(); got != 1 {
@@ -347,7 +347,7 @@ func TestAClaimAfterACancelThatLeftTheRecordReturningDoesNotSend(t *testing.T) {
 }
 
 func TestAHeldSendIsNotMarkedUncertainByAConcurrentPass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
 	fake.held = make(chan struct{})
@@ -357,10 +357,10 @@ func TestAHeldSendIsNotMarkedUncertainByAConcurrentPass(t *testing.T) {
 	releaseSend := func() { once.Do(func() { close(fake.release) }) }
 	t.Cleanup(releaseSend)
 	first := make(chan error, 1)
-	go func() { first <- syncOnce(connector, config, fake) }()
+	go func() { first <- syncOnce(conn, config, fake) }()
 	<-fake.held
 	second := make(chan error, 1)
-	go func() { second <- syncOnce(connector, config, fake) }()
+	go func() { second <- syncOnce(conn, config, fake) }()
 	time.Sleep(300 * time.Millisecond)
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingSending {
 		t.Fatalf("state = %s while the send is in flight, want sending", state)
@@ -381,7 +381,7 @@ func TestAHeldSendIsNotMarkedUncertainByAConcurrentPass(t *testing.T) {
 }
 
 func TestAnAttachmentNameOf255BytesIsSentAndOf256IsRefused(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps",
 	})
@@ -397,7 +397,7 @@ func TestAnAttachmentNameOf255BytesIsSentAndOf256IsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.sendAttempts(); got != 1 {
@@ -482,14 +482,14 @@ func TestARepeatedDepartureFailureIsReportedOncePerWindowAndOthersStillLeave(t *
 }
 
 func TestAnUnreadableNoticesFileDoesNotStopTheRemotePass(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	late := queuedDraft(t, instance, config)
 	backdate(t, config, late.ID, time.Now().Add(-2*time.Hour))
 	if err := os.WriteFile(filepath.Join(instanceRoot(config), "notices.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(gmailMessage("arrived", "Alice <alice@partner.test>", "Sujet", "corps", []string{"INBOX"}, syncWhen()))
-	if err := syncOnce(connector, config, fake); err == nil {
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("sync = nil, want the unreadable notices reported")
 	}
 	if ids := storedIDs(t, config); !slices.Contains(ids, "arrived") {
@@ -527,7 +527,7 @@ func TestAnOperationStoppedByAPendingReturnNeverClaimsNothingChanged(t *testing.
 	}
 	for name, attempt := range attempts {
 		var pending returnPendingError
-		if err := attempt(); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+		if err := attempt(); !errors.As(err, &pending) || errors.Is(err, connector.ErrUnsent) {
 			t.Errorf("%s = %v, want a pending return that is not unsent", name, err)
 		}
 	}
@@ -542,7 +542,7 @@ func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) 
 	ob := box.outbox()
 	ob.store = newLibrary(instanceRoot(config), failingDirectorySync())
 	var pending returnPendingError
-	if err := ob.cancelWith(draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, contracts.ErrConnectorUnsent) {
+	if err := ob.cancelWith(draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {
@@ -572,7 +572,7 @@ func TestAReturnKeepsTheDraftAlreadyOnDisk(t *testing.T) {
 }
 
 func TestAHeaderThatCannotBeFoldedIsRefusedBeforeTheQueue(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	unbroken := strings.Repeat("a", messageLineLimit)
 	for name, values := range map[string]map[string]string{
 		mimetext.HeaderSubject: {paramSubject: unbroken, paramRecipients: "alice@partner.test"},
@@ -581,12 +581,12 @@ func TestAHeaderThatCannotBeFoldedIsRefusedBeforeTheQueue(t *testing.T) {
 		values[paramFrom] = fakeAddress
 		values[paramBody] = "Corps"
 		draft := createDraft(t, instance, config, values)
-		if err := sendDraft(t, instance, config, draft); !errors.Is(err, ErrFieldTooLarge) || !errors.Is(err, contracts.ErrConnectorUnsent) {
+		if err := sendDraft(t, instance, config, draft); !errors.Is(err, ErrFieldTooLarge) || !errors.Is(err, connector.ErrUnsent) {
 			t.Errorf("send with an unbroken %s = %v, want ErrFieldTooLarge marked unsent", name, err)
 		}
 		assertDraftReadable(t, instance, config, draft.ID)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	assertNoSend(t, fake)

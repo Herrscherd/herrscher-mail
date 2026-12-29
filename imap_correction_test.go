@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
@@ -338,7 +339,7 @@ func TestIMAPOwnAddressIsTheConfiguredOneWithoutAStateFile(t *testing.T) {
 func TestIMAPRulesAreRefusedWithoutAnyLocalWrite(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	if _, err := ruleSet(t.Context(), a, contracts.OperationCall{}); !errors.Is(err, ErrIMAPReadOnly) {
+	if _, err := ruleSet(t.Context(), a, connector.OperationCall{}); !errors.Is(err, ErrIMAPReadOnly) {
 		t.Fatalf("ruleSet = %v, want ErrIMAPReadOnly", err)
 	}
 	if _, err := os.Stat(filepath.Join(a.root, "rules.json")); !errors.Is(err, os.ErrNotExist) {
@@ -347,14 +348,14 @@ func TestIMAPRulesAreRefusedWithoutAnyLocalWrite(t *testing.T) {
 }
 
 func TestIMAPPeerAddressSearchIsRefused(t *testing.T) {
-	config := contracts.ConnectorConfig{Kind: kindIMAP}
+	config := connector.Config{Kind: kindIMAP}
 	if _, err := (metadataSearch{}).peer(t.Context(), config, imapSecrets{}); !errors.Is(err, ErrIMAPSearch) {
 		t.Fatalf("peer = %v, want ErrIMAPSearch", err)
 	}
 }
 
 func TestIMAPKindDeclaresTheSecretPassword(t *testing.T) {
-	var password, user *contracts.ConnectorSetting
+	var password, user *connector.Setting
 	kind := imapKind()
 	for index := range kind.Settings {
 		switch kind.Settings[index].Key {

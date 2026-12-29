@@ -8,12 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
-
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 var errVault = errors.New("vault unavailable")
@@ -22,24 +21,24 @@ type failingVault struct {
 	noSecrets
 }
 
-func (failingVault) Secret(context.Context, string) (contracts.ConnectorSecret, error) {
-	return contracts.ConnectorSecret{}, errVault
+func (failingVault) Secret(context.Context, string) (connector.Secret, error) {
+	return connector.Secret{}, errVault
 }
 
 func TestAMissingOrFailingAccessTokenIsNeverPresentedAsAnUnsentWrite(t *testing.T) {
 	missing := &account{files: disk.OSFiles()}
-	if _, err := missing.accessToken(context.Background()); !errors.Is(err, ErrSignInExpired) || errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("no secrets: %v, want ErrSignInExpired and no ErrConnectorUnsent", err)
+	if _, err := missing.accessToken(context.Background()); !errors.Is(err, ErrSignInExpired) || errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("no secrets: %v, want ErrSignInExpired and no connector.ErrUnsent", err)
 	}
 	failing := &account{secrets: failingVault{}, files: disk.OSFiles()}
-	if _, err := failing.accessToken(context.Background()); !errors.Is(err, errVault) || errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Fatalf("vault failure: %v, want the vault error and no ErrConnectorUnsent", err)
+	if _, err := failing.accessToken(context.Background()); !errors.Is(err, errVault) || errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("vault failure: %v, want the vault error and no connector.ErrUnsent", err)
 	}
 }
 
 func TestAWriteWithoutAnAccessTokenIsReportedAsUnsent(t *testing.T) {
-	fake, _, connector, config := writeMailbox(t)
-	instance, err := connector.Build(context.Background(), config, failingVault{})
+	fake, _, conn, config := writeMailbox(t)
+	instance, err := conn.Build(context.Background(), config, failingVault{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +49,8 @@ func TestAWriteWithoutAnAccessTokenIsReportedAsUnsent(t *testing.T) {
 	})
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramTo: choiceRead})
 	_, err = instance.Run(context.Background(), operationMark, call)
-	if !errors.Is(err, errVault) || !errors.Is(err, contracts.ErrConnectorUnsent) {
-		t.Errorf("a write without a token = %v, want the vault error and ErrConnectorUnsent", err)
+	if !errors.Is(err, errVault) || !errors.Is(err, connector.ErrUnsent) {
+		t.Errorf("a write without a token = %v, want the vault error and connector.ErrUnsent", err)
 	}
 	if got := modifyCount(fake); got != 0 {
 		t.Errorf("%d remote writes sent without a token", got)

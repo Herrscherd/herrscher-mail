@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -28,16 +29,16 @@ func followClock(now *time.Time) func() time.Time {
 	return func() time.Time { return *now }
 }
 
-func followMailbox(t *testing.T, fake *fakeGmail, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
+func followMailbox(t *testing.T, fake *fakeGmail, clock func() time.Time) (*connector.Connector, connector.Config, *connector.Instance) {
 	t.Helper()
 	return followMailboxWithFiles(t, fake, disk.OSFiles(), clock)
 }
 
-func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
+func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, clock func() time.Time) (*connector.Connector, connector.Config, *connector.Instance) {
 	t.Helper()
-	connector, config := mailboxConfigWith(t, fake, "bank.example", files, clock)
+	conn, config := mailboxConfigWith(t, fake, "bank.example", files, clock)
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example", settingFollowup: "3d"}}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,16 +47,16 @@ func followMailboxWithFiles(t *testing.T, fake *fakeGmail, files disk.Files, clo
 			t.Error(err)
 		}
 	})
-	return connector, config, instance
+	return conn, config, instance
 }
 
-func syncWith(connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) error {
-	return connector.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+func syncWith(conn *connector.Connector, config connector.Config, fake *fakeGmail) error {
+	return conn.Sync(context.Background(), config, tokenSecrets{token: fake.token})
 }
 
-func syncOK(t *testing.T, connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) {
+func syncOK(t *testing.T, conn *connector.Connector, config connector.Config, fake *fakeGmail) {
 	t.Helper()
-	if err := syncWith(connector, config, fake); err != nil {
+	if err := syncWith(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,9 +100,9 @@ func threeDayScope() mailbox.FollowScope {
 	}
 }
 
-func followupListing(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) followupsListing {
+func followupListing(t *testing.T, instance *connector.Instance, config connector.Config) followupsListing {
 	t.Helper()
-	output, err := instance.Run(context.Background(), operationFollowups, contracts.OperationCall{Target: config.Instance})
+	output, err := instance.Run(context.Background(), operationFollowups, connector.OperationCall{Target: config.Instance})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func evictionAccount(t *testing.T, fake *fakeGmail, clock func() time.Time, capa
 	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	config := contracts.ConnectorConfig{
+	config := connector.Config{
 		Instance: mustName(t), Kind: kindGmail, Dir: t.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingFollowup: "3d"}},
 	}
@@ -149,32 +150,32 @@ func TestAFollowedMessageRaisesOneNoticeWhenItsDelayPassesWithoutReply(t *testin
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour)
-	syncOK(t, connector, config, fake)
-	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
+	syncOK(t, conn, config, fake)
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
 		t.Fatalf("notices before the delay = %+v, want none", notices)
 	}
 	now = base.Add(time.Hour + 3*mailbox.Day + time.Minute)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	if len(notices) != 1 || notices[0].Key != keyNoticeFollowup || notices[0].Params[paramDelay] != "3d" || notices[0].Params[paramTo] != friendAddress {
 		t.Fatalf("notices after the delay = %+v, want one follow-up notice", notices)
 	}
 	now = now.Add(5 * time.Minute)
-	syncOK(t, connector, config, fake)
-	again := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	again := pendingNotices(t, conn, config)
 	if len(again) != 1 || again[0].ID != notices[0].ID {
 		t.Fatalf("notices on the next pass = %+v, want the same single notice", again)
 	}
-	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
+	if err := conn.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(5 * time.Minute)
-	syncOK(t, connector, config, fake)
-	if reraised := pendingNotices(t, connector, config); len(reraised) != 0 {
+	syncOK(t, conn, config, fake)
+	if reraised := pendingNotices(t, conn, config); len(reraised) != 0 {
 		t.Fatalf("notices after the acknowledgement = %+v, want none reposted", reraised)
 	}
 }
@@ -183,31 +184,31 @@ func TestAReplyAfterTheNoticeWithdrawsIt(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	if len(notices) != 1 || notices[0].Withdraw {
 		t.Fatalf("notices = %+v, want the follow-up notice, not a withdrawal", notices)
 	}
 	now = base.Add(time.Hour + 4*mailbox.Day + 5*time.Minute)
-	syncOK(t, connector, config, fake)
-	if again := pendingNotices(t, connector, config); len(again) != 1 || again[0].Withdraw || again[0].ID != notices[0].ID {
+	syncOK(t, conn, config, fake)
+	if again := pendingNotices(t, conn, config); len(again) != 1 || again[0].Withdraw || again[0].ID != notices[0].ID {
 		t.Fatalf("notices after a second sync without reply = %+v, want the same notice unchanged", again)
 	}
 	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+3*mailbox.Day+time.Minute)))
 	now = base.Add(time.Hour + 4*mailbox.Day + 10*time.Minute)
-	syncOK(t, connector, config, fake)
-	withdrawn := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	withdrawn := pendingNotices(t, conn, config)
 	if len(withdrawn) != 1 || !withdrawn[0].Withdraw || withdrawn[0].ID != notices[0].ID {
 		t.Fatalf("notices after the reply = %+v, want the same notice withdrawn", withdrawn)
 	}
-	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
+	if err := conn.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	if left := pendingNotices(t, connector, config); len(left) != 0 {
+	if left := pendingNotices(t, conn, config); len(left) != 0 {
 		t.Fatalf("notices after the acknowledgement = %+v, want none", left)
 	}
 }
@@ -216,25 +217,25 @@ func TestAWithdrawalAfterAcknowledgementIsReturnedWithTheSameID(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	if len(notices) != 1 {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
-	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
+	if err := conn.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	if left := pendingNotices(t, connector, config); len(left) != 0 {
+	if left := pendingNotices(t, conn, config); len(left) != 0 {
 		t.Fatalf("notices after the acknowledgement = %+v, want none", left)
 	}
 	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*mailbox.Day+time.Minute)))
 	now = now.Add(10 * time.Minute)
-	syncOK(t, connector, config, fake)
-	withdrawn := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	withdrawn := pendingNotices(t, conn, config)
 	if len(withdrawn) != 1 || !withdrawn[0].Withdraw || withdrawn[0].ID != notices[0].ID {
 		t.Fatalf("notices after the reply = %+v, want the withdrawal returned with the same ID %s", withdrawn, notices[0].ID)
 	}
@@ -244,22 +245,22 @@ func TestAnAcknowledgeClearsOnlyWhatNotifyGave(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	if len(notices) != 1 || notices[0].Withdraw {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
 	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour+4*mailbox.Day+time.Minute)))
 	now = now.Add(time.Minute)
-	syncOK(t, connector, config, fake)
-	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
+	syncOK(t, conn, config, fake)
+	if err := conn.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	pending := pendingNotices(t, connector, config)
+	pending := pendingNotices(t, conn, config)
 	if len(pending) != 1 || !pending[0].Withdraw || pending[0].ID != notices[0].ID {
 		t.Fatalf("notices after acknowledging the notice = %+v, want the withdrawal still returned", pending)
 	}
@@ -269,28 +270,28 @@ func TestAReraisedNoticeIsNotClearedByAckOfItsWithdrawal(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	if len(notices) != 1 {
 		t.Fatalf("notices = %+v, want the raised notice", notices)
 	}
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
-	if withdrawn := pendingNotices(t, connector, config); len(withdrawn) != 1 || !withdrawn[0].Withdraw {
+	if withdrawn := pendingNotices(t, conn, config); len(withdrawn) != 1 || !withdrawn[0].Withdraw {
 		t.Fatalf("notices after off = %+v, want the withdrawal", withdrawn)
 	}
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "3d"})); err != nil {
 		t.Fatal(err)
 	}
-	if err := connector.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
+	if err := conn.Acknowledge(context.Background(), config, tokenSecrets{token: fake.token}, []string{notices[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	again := pendingNotices(t, connector, config)
+	again := pendingNotices(t, conn, config)
 	if len(again) != 1 || again[0].Withdraw || again[0].ID != notices[0].ID {
 		t.Fatalf("notices after the re-raise and the acknowledgement = %+v, want the re-raised notice returned", again)
 	}
@@ -300,20 +301,20 @@ func TestAFailedSyncRaisesNoNoticeUntilASyncSucceeds(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour)
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: "wrong"}); err == nil {
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: "wrong"}); err == nil {
 		t.Fatal("a sync with a refused token succeeded")
 	}
-	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
 		t.Fatalf("notices after a failed sync = %+v, want none", notices)
 	}
-	syncOK(t, connector, config, fake)
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 {
+	syncOK(t, conn, config, fake)
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 {
 		t.Fatalf("notices after a successful sync = %+v, want one", notices)
 	}
 }
@@ -322,12 +323,12 @@ func TestAMessageSentBeforeTheSettingIsNotFollowedSoOldMessagesCauseNoBurst(t *t
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
 	fake.add(sentMail("old", friendAddress, "thread-old", base.Add(-10*mailbox.Day)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	now = base.Add(mailbox.Day)
-	syncOK(t, connector, config, fake)
-	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
+	syncOK(t, conn, config, fake)
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
 		t.Fatalf("notices = %+v, want none for a message sent before the setting", notices)
 	}
 	if listing := followupListing(t, instance, config); len(listing.Entries) != 0 {
@@ -339,16 +340,16 @@ func TestASelfOnlyOrExcludedMessageIsNeitherListedNorNoticed(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("self", fakeAddress, "thread-self", base.Add(time.Hour)))
 	fake.add(sentMail("bank", bankAddress, "thread-bank", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	if listing := followupListing(t, instance, config); len(listing.Entries) != 0 {
 		t.Fatalf("follow-ups = %+v, want none", listing.Entries)
 	}
-	if notices := pendingNotices(t, connector, config); len(notices) != 0 {
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
 		t.Fatalf("notices = %+v, want none", notices)
 	}
 }
@@ -357,9 +358,9 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config := mailboxConfigWith(t, fake, "", disk.OSFiles(), followClock(&now))
+	conn, config := mailboxConfigWith(t, fake, "", disk.OSFiles(), followClock(&now))
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingFollowup: "3d"}}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,21 +369,21 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 			t.Error(closeErr)
 		}
 	})
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("b1", bankAddress, "thread-bank", base.Add(time.Hour)))
 	fake.add(sentMail("m2", friendAddress, "thread-friend", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	notices := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	notices := pendingNotices(t, conn, config)
 	bankNotice, found := noticeFor(notices, bankAddress)
 	if len(notices) != 2 || !found {
 		t.Fatalf("notices = %+v, want the notices for the bank send and the friend send", notices)
 	}
-	excluding := contracts.ConnectorConfig{
+	excluding := connector.Config{
 		Instance: config.Instance, Kind: config.Kind, Dir: config.Dir,
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example", settingFollowup: "3d"}},
 	}
-	excludingInstance, err := connector.Build(context.Background(), excluding, tokenSecrets{token: fake.token})
+	excludingInstance, err := conn.Build(context.Background(), excluding, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +395,7 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 	if _, err := excludingInstance.Run(context.Background(), operationFollowup, editCall(t, excluding, mailbox.FolderAll, map[string]string{paramID: "m2", paramDelay: "3d"})); err != nil {
 		t.Fatal(err)
 	}
-	after := pendingNotices(t, connector, excluding)
+	after := pendingNotices(t, conn, excluding)
 	if !hasWithdrawal(after, bankNotice.ID) {
 		t.Fatalf("notices after the exclusion = %+v, want the bank notice withdrawn", after)
 	}
@@ -403,17 +404,17 @@ func TestAnExclusionAddedAfterANoticeWithdrawsItOnTheNextFollowUp(t *testing.T) 
 	}
 }
 
-func noticeFor(notices []contracts.OperatorNotice, recipient string) (contracts.OperatorNotice, bool) {
+func noticeFor(notices []connector.OperatorNotice, recipient string) (connector.OperatorNotice, bool) {
 	for index := range notices {
 		if !notices[index].Withdraw && notices[index].Params[paramTo] == recipient {
 			return notices[index], true
 		}
 	}
-	return contracts.OperatorNotice{}, false
+	return connector.OperatorNotice{}, false
 }
 
-func hasWithdrawal(notices []contracts.OperatorNotice, id string) bool {
-	return slices.ContainsFunc(notices, func(notice contracts.OperatorNotice) bool {
+func hasWithdrawal(notices []connector.OperatorNotice, id string) bool {
+	return slices.ContainsFunc(notices, func(notice connector.OperatorNotice) bool {
 		return notice.Withdraw && notice.ID == id
 	})
 }
@@ -422,8 +423,8 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	total := ListMessages + 5
 	for index := range total {
 		id := fmt.Sprintf("s%03d", index)
@@ -431,7 +432,7 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 	}
 	now = base.Add(mailbox.Day)
 	for range 10 {
-		syncOK(t, connector, config, fake)
+		syncOK(t, conn, config, fake)
 	}
 	listing := followupListing(t, instance, config)
 	if listing.Total != total || !listing.Truncated || len(listing.Entries) != ListMessages {
@@ -442,7 +443,7 @@ func TestFollowupsListsOnlyOpenFollowUpsWithinItsBound(t *testing.T) {
 	}
 	fake.add(replyMail("r0", "thread-s000", friendAddress, base.Add(mailbox.Day+time.Minute)))
 	now = base.Add(mailbox.Day + 2*time.Minute)
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	after := followupListing(t, instance, config)
 	if after.Total != total-1 || after.Entries[0].ID != "s001" {
 		t.Fatalf("after the reply: total %d, first %s, want total %d and s001 first", after.Total, after.Entries[0].ID, total-1)
@@ -535,12 +536,12 @@ func TestTheFollowupOperationSetsAnOwnDelayAndOffWithdrawsTheNotice(t *testing.T
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 {
+	syncOK(t, conn, config, fake)
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 {
 		t.Fatalf("notices = %+v, want one", notices)
 	}
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "0d"})); !errors.Is(err, ErrBadFollowupDelay) {
@@ -549,7 +550,7 @@ func TestTheFollowupOperationSetsAnOwnDelayAndOffWithdrawsTheNotice(t *testing.T
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
-	withdrawn := pendingNotices(t, connector, config)
+	withdrawn := pendingNotices(t, conn, config)
 	if len(withdrawn) != 1 || !withdrawn[0].Withdraw {
 		t.Fatalf("notices after off = %+v, want the notice withdrawn", withdrawn)
 	}
@@ -562,9 +563,9 @@ func TestTheFollowupOperationRefusesAMessageTheBoxDidNotSend(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
 	fake.add(replyMail("r1", "thread-1", friendAddress, base.Add(time.Hour)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	_, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "r1", paramDelay: "1d"}))
 	if !errors.Is(err, ErrNotSentByBox) {
 		t.Fatalf("error = %v, want ErrNotSentByBox", err)
@@ -574,12 +575,12 @@ func TestTheFollowupOperationRefusesAMessageTheBoxDidNotSend(t *testing.T) {
 func TestAnUnreadableFollowupsFileIsReportedAndKept(t *testing.T) {
 	now := syncWhen()
 	fake := newFakeGmail()
-	connector, config, _ := followMailbox(t, fake, followClock(&now))
+	conn, config, _ := followMailbox(t, fake, followClock(&now))
 	path := filepath.Join(instanceRoot(config), "followups.json")
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := syncWith(connector, config, fake)
+	err := syncWith(conn, config, fake)
 	if !errors.Is(err, ErrFollowupsUnreadable) {
 		t.Fatalf("sync error = %v, want ErrFollowupsUnreadable", err)
 	}
@@ -593,8 +594,8 @@ func TestAnExcludedMessageAlreadyStoredIsHiddenFromTheListing(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
 		t.Fatal(err)
@@ -621,17 +622,17 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 			base := syncWhen()
 			now := base
 			fake := newFakeGmail()
-			connector, config, instance := followMailbox(t, fake, followClock(&now))
-			syncOK(t, connector, config, fake)
+			conn, config, instance := followMailbox(t, fake, followClock(&now))
+			syncOK(t, conn, config, fake)
 			fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 			fake.add(sentMail("s3", "other@mail.example", "thread-2", base.Add(time.Hour)))
 			now = base.Add(time.Hour)
-			syncOK(t, connector, config, fake)
+			syncOK(t, conn, config, fake)
 			setFollowDelay(t, instance, config, tc.first)
 			setFollowDelay(t, instance, config, tc.last)
 			now = base.Add(time.Hour + 4*mailbox.Day)
-			syncOK(t, connector, config, fake)
-			notices := pendingNotices(t, connector, config)
+			syncOK(t, conn, config, fake)
+			notices := pendingNotices(t, conn, config)
 			if _, found := noticeFor(notices, "other@mail.example"); !found {
 				t.Fatalf("notices at 4d = %+v, want the other thread still followed at 3d", notices)
 			}
@@ -639,8 +640,8 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 				t.Fatalf("notices at 4d = %+v, want no notice for the friend thread before 5d", notices)
 			}
 			now = base.Add(time.Hour + 6*mailbox.Day)
-			syncOK(t, connector, config, fake)
-			_, raised := noticeFor(pendingNotices(t, connector, config), friendAddress)
+			syncOK(t, conn, config, fake)
+			_, raised := noticeFor(pendingNotices(t, conn, config), friendAddress)
 			if raised != tc.raisedAtSix {
 				t.Fatalf("friend notice at 6d raised = %v, want %v", raised, tc.raisedAtSix)
 			}
@@ -648,7 +649,7 @@ func TestTheLastRuleSetOnAThreadWinsAndOtherThreadsKeepTheirDelay(t *testing.T) 
 	}
 }
 
-func setFollowDelay(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, delay string) {
+func setFollowDelay(t *testing.T, instance *connector.Instance, config connector.Config, delay string) {
 	t.Helper()
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: delay})); err != nil {
 		t.Fatal(err)
@@ -679,7 +680,7 @@ func assertRuleSurvivesEviction(t *testing.T, rule string, delay time.Duration, 
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	a := evictionAccount(t, fake, followClock(&now), 10)
 	syncAt(t, a, &now, base)
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: rule})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: rule})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(2*time.Hour)))
@@ -718,7 +719,7 @@ func TestAThreadRuleStillAppliesAfterAllItsMessagesAreEvicted(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := followupSet(t.Context(), a, editCall(t, contracts.ConnectorConfig{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
+	if _, err := followupSet(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(sentMail("s2", friendAddress, "thread-1", base.Add(time.Hour)))
@@ -764,7 +765,7 @@ func followStateOf(t *testing.T, a *account) mailbox.FollowState {
 
 func followupsOf(t *testing.T, a *account) followupsListing {
 	t.Helper()
-	output, err := followups(t.Context(), a, contracts.OperationCall{})
+	output, err := followups(t.Context(), a, connector.OperationCall{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -821,19 +822,19 @@ func assertReplyKeepsNotice(t *testing.T, tc replyCase) {
 	now := base
 	fake := newFakeGmail()
 	tc.prepare(fake)
-	connector, config, instance := followMailbox(t, fake, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailbox(t, fake, followClock(&now))
+	syncOK(t, conn, config, fake)
 	fake.add(sentMail("s1", friendAddress, "thread-1", base.Add(time.Hour)))
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	raised, found := noticeFor(pendingNotices(t, connector, config), friendAddress)
+	syncOK(t, conn, config, fake)
+	raised, found := noticeFor(pendingNotices(t, conn, config), friendAddress)
 	if !found {
 		t.Fatal("no follow-up notice raised at the delay")
 	}
 	fake.add(tc.mutate(replyMail("r1", "thread-1", tc.from, base.Add(time.Hour+4*mailbox.Day+time.Minute))))
 	now = base.Add(time.Hour + 4*mailbox.Day + 2*time.Minute)
-	syncOK(t, connector, config, fake)
-	after := pendingNotices(t, connector, config)
+	syncOK(t, conn, config, fake)
+	after := pendingNotices(t, conn, config)
 	if kept, ok := noticeFor(after, friendAddress); !ok || kept.ID != raised.ID {
 		t.Fatalf("notices after the reply = %+v, want the notice %s still raised", after, raised.ID)
 	}
@@ -870,8 +871,8 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 		}
 		return rename(store, oldpath, newpath)
 	}
-	connector, config, instance := followMailboxWithFiles(t, fake, files, followClock(&now))
-	syncOK(t, connector, config, fake)
+	conn, config, instance := followMailboxWithFiles(t, fake, files, followClock(&now))
+	syncOK(t, conn, config, fake)
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: "5d"})); err != nil {
 		t.Fatal(err)
 	}
@@ -880,20 +881,20 @@ func TestAFailedFollowupWriteKeepsThePreviousRuleAndARetrySucceeds(t *testing.T)
 		t.Fatal("a follow-up whose only write was refused once returned no error")
 	}
 	now = base.Add(time.Hour + 4*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
+	syncOK(t, conn, config, fake)
+	if notice, raised := noticeFor(pendingNotices(t, conn, config), friendAddress); raised {
 		t.Fatalf("notice %+v at 4d after a refused off, want none: the 5d rule of the thread must still apply", notice)
 	}
 	now = base.Add(time.Hour + 6*mailbox.Day)
-	syncOK(t, connector, config, fake)
-	if _, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); !raised {
+	syncOK(t, conn, config, fake)
+	if _, raised := noticeFor(pendingNotices(t, conn, config), friendAddress); !raised {
 		t.Fatal("no notice at 6d after a refused off, want one: the 5d rule of the thread was lost")
 	}
 	if _, err := instance.Run(context.Background(), operationFollowup, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramDelay: mailbox.OffValue})); err != nil {
 		t.Fatalf("retried follow-up returned %v, want success", err)
 	}
-	syncOK(t, connector, config, fake)
-	if notice, raised := noticeFor(pendingNotices(t, connector, config), friendAddress); raised {
+	syncOK(t, conn, config, fake)
+	if notice, raised := noticeFor(pendingNotices(t, conn, config), friendAddress); raised {
 		t.Fatalf("notice %+v after the retried off, want none", notice)
 	}
 }

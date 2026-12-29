@@ -15,20 +15,21 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func syncedMailbox(t *testing.T, count int) (*fakeGmail, *contracts.Connector, contracts.ConnectorConfig, []string) {
+func syncedMailbox(t *testing.T, count int) (*fakeGmail, *connector.Connector, connector.Config, []string) {
 	t.Helper()
 	fake := newFakeGmail()
 	ids := seedMessages(fake, count)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	return fake, connector, config, ids
+	return fake, conn, config, ids
 }
 
 func maxFetches(fetched []string) int {
@@ -42,13 +43,13 @@ func maxFetches(fetched []string) int {
 }
 
 func TestAnUnreadableMinimalAnswerDoesNotStopTheOtherMessages(t *testing.T) {
-	fake, connector, config, ids := syncedMailbox(t, 4)
+	fake, conn, config, ids := syncedMailbox(t, 4)
 	fake.poisoned[ids[0]] = "minimal"
 	fake.relabel(ids[0], []string{"INBOX", mailbox.StarredLabel})
 	fake.vanish(ids[1])
 	fake.relabel(ids[2], []string{"INBOX", mailbox.StarredLabel})
 	fake.expireCursors()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(storedIDs(t, config), ids[1]) {
@@ -58,16 +59,16 @@ func TestAnUnreadableMinimalAnswerDoesNotStopTheOtherMessages(t *testing.T) {
 		t.Fatal("the label change of a message after an unreadable one was not applied")
 	}
 	delete(fake.poisoned, ids[0])
-	convergeWithin(t, fake, connector, config, 3)
+	convergeWithin(t, fake, conn, config, 3)
 	assertConverged(t, fake, config)
 }
 
 func TestAMetadataUnreadableAtListingArrivesOnceReadable(t *testing.T) {
-	fake, connector, config, _ := syncedMailbox(t, 2)
+	fake, conn, config, _ := syncedMailbox(t, 2)
 	fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 	fake.poisoned["c01"] = "metadata"
 	fake.expireCursors()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.keepCursors()
@@ -76,7 +77,7 @@ func TestAMetadataUnreadableAtListingArrivesOnceReadable(t *testing.T) {
 	}
 	delete(fake.poisoned, "c01")
 	mark := len(fake.paths)
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(storedIDs(t, config), "c01") {
@@ -89,81 +90,81 @@ func TestAMetadataUnreadableAtListingArrivesOnceReadable(t *testing.T) {
 
 func TestAPersistentServerErrorOnOneMessageNeverBlocksTheOthers(t *testing.T) {
 	t.Run("during the listing", func(t *testing.T) {
-		fake, connector, config, _ := syncedMailbox(t, 2)
+		fake, conn, config, _ := syncedMailbox(t, 2)
 		fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 		fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(2*time.Hour)))
 		fake.unavailable["c01"] = true
 		fake.expireCursors()
-		assertOthersLandWhileBlocked(t, fake, connector, config, "c01", "c02")
+		assertOthersLandWhileBlocked(t, fake, conn, config, "c01", "c02")
 	})
 	t.Run("during the history", func(t *testing.T) {
-		fake, connector, config, _ := syncedMailbox(t, 2)
+		fake, conn, config, _ := syncedMailbox(t, 2)
 		fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 		fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(2*time.Hour)))
 		fake.unavailable["c01"] = true
-		assertOthersLandWhileBlocked(t, fake, connector, config, "c01", "c02")
+		assertOthersLandWhileBlocked(t, fake, conn, config, "c01", "c02")
 	})
 	t.Run("during the verification", func(t *testing.T) {
-		fake, connector, config, ids := syncedMailbox(t, 2)
+		fake, conn, config, ids := syncedMailbox(t, 2)
 		fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 		fake.unavailable[ids[0]] = true
 		fake.relabel(ids[1], []string{"INBOX", mailbox.StarredLabel})
 		fake.expireCursors()
-		if err := syncOnce(connector, config, fake); err == nil {
+		if err := syncOnce(conn, config, fake); err == nil {
 			t.Fatalf("the pass completed although %s answered 500 during verification", ids[0])
 		}
 		fake.keepCursors()
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 		if !storedMessage(t, config, ids[1]).Starred {
 			t.Fatalf("the label change of %s, verified after the failing %s, was not applied", ids[1], ids[0])
 		}
 		delete(fake.unavailable, ids[0])
-		convergeWithin(t, fake, connector, config, 5)
+		convergeWithin(t, fake, conn, config, 5)
 		assertConverged(t, fake, config)
 	})
 }
 
-func assertOthersLandWhileBlocked(t *testing.T, fake *fakeGmail, connector *contracts.Connector, config contracts.ConnectorConfig, blocked, other string) {
+func assertOthersLandWhileBlocked(t *testing.T, fake *fakeGmail, conn *connector.Connector, config connector.Config, blocked, other string) {
 	t.Helper()
-	if err := syncOnce(connector, config, fake); err == nil {
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatalf("the pass completed although %s answered 500", blocked)
 	}
 	fake.keepCursors()
-	passLoggingFailure(t, connector, config, fake)
+	passLoggingFailure(t, conn, config, fake)
 	if !slices.Contains(storedIDs(t, config), other) {
 		t.Fatalf("while %s answers 500, %s is not stored", blocked, other)
 	}
 	delete(fake.unavailable, blocked)
-	convergeWithin(t, fake, connector, config, 5)
+	convergeWithin(t, fake, conn, config, 5)
 	assertConverged(t, fake, config)
 }
 
 func TestABrokenLocalCopyAnsweringServerErrorDoesNotBlockNewMail(t *testing.T) {
-	fake, connector, config, ids := syncedMailbox(t, 3)
+	fake, conn, config, ids := syncedMailbox(t, 3)
 	damaged := filepath.Join(instanceRoot(config), storedMessagesDir, ids[0]+".json")
 	if err := os.WriteFile(damaged, []byte("{nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fake.unavailable[ids[0]] = true
 	fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
-	passLoggingFailure(t, connector, config, fake)
+	passLoggingFailure(t, conn, config, fake)
 	if !slices.Contains(storedIDs(t, config), "c01") {
 		t.Fatal("a new message does not arrive while a broken local copy answers 500")
 	}
 }
 
 func TestAMessageRecoveringWhileAnotherKeepsFailingIsCaught(t *testing.T) {
-	fake, connector, config, _ := syncedMailbox(t, 2)
+	fake, conn, config, _ := syncedMailbox(t, 2)
 	fake.add(gmailMessage("c01", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(time.Hour)))
 	fake.add(gmailMessage("c02", "Shop <a@shop.example>", "Colis", "x", []string{"INBOX"}, syncWhen().Add(2*time.Hour)))
 	fake.unavailable["c01"] = true
 	fake.unavailable["c02"] = true
 	for range 2 {
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 	}
 	delete(fake.unavailable, "c02")
 	for range 3 {
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 	}
 	stored := storedIDs(t, config)
 	if !slices.Contains(stored, "c02") {
@@ -180,15 +181,15 @@ func TestAListingSplitByTheBudgetNeverFetchesAnExaminedMessageAgain(t *testing.T
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("b%03d", index), "Banque <x@bank.example>", "Relevé", "x", []string{"INBOX"}, syncWhen().Add(time.Duration(index)*time.Minute)))
 	}
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfig(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(storedIDs(t, config)); got >= 240 {
 		t.Fatalf("the first pass stored %d messages, the listing was meant to outgrow its budget", got)
 	}
 	for range 10 {
-		passLoggingFailure(t, connector, config, fake)
+		passLoggingFailure(t, conn, config, fake)
 	}
 	if got := len(storedIDs(t, config)); got != 240 {
 		t.Fatalf("stored %d messages, want 240", got)
@@ -204,8 +205,8 @@ func TestAListingSplitByTheBudgetNeverFetchesAnExaminedMessageAgain(t *testing.T
 func TestAnExclusionAddedLaterRemovesTheMessageEvenWhenThePassFails(t *testing.T) {
 	fake := newFakeGmail()
 	fake.add(gmailMessage("b01", "Banque <x@bank.example>", "Relevé", "x", []string{"INBOX"}, syncWhen()))
-	connector, config := mailboxConfigExcluding(t, fake, "other.example")
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfigExcluding(t, fake, "other.example")
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(storedIDs(t, config), "b01") {
@@ -213,7 +214,7 @@ func TestAnExclusionAddedLaterRemovesTheMessageEvenWhenThePassFails(t *testing.T
 	}
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}
 	fake.failNext(1)
-	if err := syncOnce(connector, config, fake); err == nil {
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("the pass completed although its first request was refused")
 	}
 	if slices.Contains(storedIDs(t, config), "b01") {
@@ -224,12 +225,12 @@ func TestAnExclusionAddedLaterRemovesTheMessageEvenWhenThePassFails(t *testing.T
 func TestAnExclusionAddedLaterRemovesTheMessageAfterASuccessfulPass(t *testing.T) {
 	fake := newFakeGmail()
 	fake.add(gmailMessage("b01", "Banque <x@bank.example>", "Relevé", "x", []string{"INBOX"}, syncWhen()))
-	connector, config := mailboxConfigExcluding(t, fake, "other.example")
-	if err := syncOnce(connector, config, fake); err != nil {
+	conn, config := mailboxConfigExcluding(t, fake, "other.example")
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "bank.example"}}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(storedIDs(t, config), "b01") {

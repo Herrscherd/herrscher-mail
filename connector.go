@@ -11,6 +11,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -61,15 +62,15 @@ const (
 )
 
 // Connector declares the mail connector.
-func Connector() *contracts.Connector {
+func Connector() *connector.Connector {
 	return newConnector(defaultClient(), defaultForgeClient(), gmailAPI, defaultBackoff, remoteInterval)
 }
 
-func newConnector(client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+func newConnector(client, forge *http.Client, api string, backoff, remote time.Duration) *connector.Connector {
 	return newConnectorWith(disk.OSFiles(), time.Now, client, forge, api, backoff, remote)
 }
 
-func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *http.Client, api string, backoff, remote time.Duration) *contracts.Connector {
+func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *http.Client, api string, backoff, remote time.Duration) *connector.Connector {
 	guards := newGuardTable(remote)
 	probe := forgeProbe{client: forge}
 	operations := slices.Concat(
@@ -81,14 +82,14 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 		sendOperations(probe),
 		followupOperations(),
 	)
-	return contracts.NewConnector(
+	return connector.New(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),
 		operations...,
 	).WithHooks(connectorHooks(client, api, backoff, guards, files, clock))
 }
 
-func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) contracts.ConnectorHooks {
-	return contracts.ConnectorHooks{
+func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) connector.Hooks {
+	return connector.Hooks{
 		Holds:       holds,
 		Forget:      forget,
 		Sync:        syncMailbox(client, api, backoff, guards, files, clock),
@@ -100,38 +101,38 @@ func connectorHooks(client *http.Client, api string, backoff time.Duration, guar
 	}
 }
 
-func mailboxParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramMailbox, Help: "mail.param.mailbox", Role: contracts.ParamTarget, Required: true}
+func mailboxParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramMailbox, Help: "mail.param.mailbox", Role: connector.ParamTarget, Required: true}
 }
 
-func folderParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramFolder, Help: "mail.param.folder", Role: contracts.ParamScopedPath, Required: true}
+func folderParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramFolder, Help: "mail.param.folder", Role: connector.ParamScopedPath, Required: true}
 }
 
-func idsParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramIDs, Help: "mail.param.ids", Role: contracts.ParamValue, Required: true}
+func idsParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramIDs, Help: "mail.param.ids", Role: connector.ParamValue, Required: true}
 }
 
-func choiceParam(name, help string, required bool) contracts.OperationParam {
-	return contracts.OperationParam{Name: name, Help: help, Role: contracts.ParamValue, Required: required}
+func choiceParam(name, help string, required bool) connector.OperationParam {
+	return connector.OperationParam{Name: name, Help: help, Role: connector.ParamValue, Required: required}
 }
 
-func acceptParam() contracts.OperationParam {
-	return contracts.OperationParam{Name: paramAccept, Help: "mail.param.accept", Role: contracts.ParamValue, OperatorOnly: true}
+func acceptParam() connector.OperationParam {
+	return connector.OperationParam{Name: paramAccept, Help: "mail.param.accept", Role: connector.ParamValue, OperatorOnly: true}
 }
 
-func kinds() []contracts.ConnectorKind {
-	return []contracts.ConnectorKind{
+func kinds() []connector.Kind {
+	return []connector.Kind{
 		imapKind(),
 		{
-			Name: kindGmail, Help: "mail.kind.gmail", SignIn: contracts.SignInOAuth,
-			OAuth: contracts.OAuthEndpoint{
+			Name: kindGmail, Help: "mail.kind.gmail", SignIn: connector.SignInOAuth,
+			OAuth: connector.OAuthEndpoint{
 				AuthURL:         googleAuthURL,
 				TokenURL:        googleExchangeURL,
 				ClientIDSetting: settingClientID,
 				Scopes:          []string{gmailModifyScope},
 			},
-			Settings: []contracts.ConnectorSetting{
+			Settings: []connector.Setting{
 				{Key: settingClientID, Help: "mail.setting.client_id", Required: true},
 				{Key: settingExclude, Help: "mail.setting.exclude"},
 				{Key: settingFollowup, Help: "mail.setting.followup"},
@@ -140,8 +141,8 @@ func kinds() []contracts.ConnectorKind {
 	}
 }
 
-func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) contracts.ConnectorFactory[*account] {
-	return func(_ context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) (*account, error) {
+func buildFactory(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) connector.Factory[*account] {
+	return func(_ context.Context, config connector.Config, secrets connector.Secrets) (*account, error) {
 		return newAccount(config, api, client, backoff, secrets, guards, files, clock)
 	}
 }
@@ -154,26 +155,26 @@ func checkGroup(box *account, group string, grouped bool) error {
 	return err
 }
 
-func list(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func list(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	folder, given := call.Value(paramFolder)
 	if !given {
 		folder = mailbox.DefaultFolder
 	}
 	layout, err := box.placement()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if !layout.Known(folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
+		return connector.OperationOutput{}, ErrUnknownFolder
 	}
 	messages, err := box.visible()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	wanted, filtered := call.Value(paramLabel)
 	group, grouped := call.Value(paramGroup)
 	if groupErr := checkGroup(box, group, grouped); groupErr != nil {
-		return contracts.OperationOutput{}, groupErr
+		return connector.OperationOutput{}, groupErr
 	}
 	summaries := make([]summary, 0, len(messages))
 	for index := range messages {
@@ -192,31 +193,31 @@ func list(_ context.Context, box *account, call contracts.OperationCall) (contra
 	if truncated {
 		summaries = summaries[:ListMessages]
 	}
-	return contracts.OperationOutput{Data: summaries, Meta: listing{Truncated: truncated}}, nil
+	return connector.OperationOutput{Data: summaries, Meta: listing{Truncated: truncated}}, nil
 }
 
-func read(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func read(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	id, _ := call.Value(paramID)
 	message, err := box.message(id)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	layout, err := box.placement()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: full(message, layout)}, nil
+	return connector.OperationOutput{Data: full(message, layout)}, nil
 }
 
-func labels(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func labels(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	found, err := box.labelList()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if found == nil {
 		found = []mailbox.Label{}
 	}
-	return contracts.OperationOutput{Data: found}, nil
+	return connector.OperationOutput{Data: found}, nil
 }
 
 func holds(_ context.Context, dir string, instance contracts.ConnectorName) (bool, error) {
@@ -227,15 +228,15 @@ func holds(_ context.Context, dir string, instance contracts.ConnectorName) (boo
 	return err == nil, err
 }
 
-func forget(_ context.Context, config contracts.ConnectorConfig) error {
+func forget(_ context.Context, config connector.Config) error {
 	if config.Dir == "" {
 		return nil
 	}
 	return os.RemoveAll(filepath.Join(config.Dir, config.Instance.String()))
 }
 
-func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) func(context.Context, contracts.ConnectorConfig, contracts.ConnectorSecrets) error {
-	return func(ctx context.Context, config contracts.ConnectorConfig, secrets contracts.ConnectorSecrets) error {
+func syncMailbox(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) func(context.Context, connector.Config, connector.Secrets) error {
+	return func(ctx context.Context, config connector.Config, secrets connector.Secrets) error {
 		box, err := newAccount(config, api, client, backoff, secrets, guards, files, clock)
 		if err != nil {
 			return err

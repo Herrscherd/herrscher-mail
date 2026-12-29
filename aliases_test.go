@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -40,24 +40,24 @@ func messageTo(raw rawMessage, to string) rawMessage {
 	return raw
 }
 
-func aliasedMailbox(t *testing.T, entries ...map[string]any) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func aliasedMailbox(t *testing.T, entries ...map[string]any) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.sendAs = entries
-	instance, connector, config, fake := mailboxWith(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
-	return instance, connector, config, fake
+	return instance, conn, config, fake
 }
 
 func TestTheSyncKeepsKnownAliasesWhenTheAliasReadFails(t *testing.T) {
-	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	instance, conn, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	fake.mu.Lock()
 	fake.sendAsFailing = true
 	fake.mu.Unlock()
 	fake.add(gmailMessage("m9", "Alice <alice@partner.test>", "Nouveau", "body", []string{"INBOX"}, syncWhen()))
-	if err := syncOnce(connector, config, fake); err == nil {
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("a failed alias read is not visible in the pass result")
 	}
 	listed, err := runDraftOp(t, instance, config, operationAliases, nil)
@@ -75,8 +75,8 @@ func TestTheSyncKeepsKnownAliasesWhenTheAliasReadFails(t *testing.T) {
 func TestTheAliasesOperationHidesExcludedDomains(t *testing.T) {
 	fake := newFakeGmail()
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "accepted", false), aliasEntry(salesAlias, "", "accepted", false))
-	instance, connector, config, fake := mailboxWith(t, fake, "other.test")
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake, "other.test")
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := runDraftOp(t, instance, config, operationAliases, nil)
@@ -135,8 +135,8 @@ func TestAnUnverifiedOrUnknownSenderIsRefused(t *testing.T) {
 func TestAnExcludedAliasIsNotChoosable(t *testing.T) {
 	fake := newFakeGmail()
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(salesAlias, "", "accepted", false))
-	instance, connector, config, fake := mailboxWith(t, fake, "other.test")
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake, "other.test")
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := writeDraft(t, instance, config, map[string]string{paramFrom: salesAlias, paramRecipients: "alice@partner.test"}); !errors.Is(err, ErrUnknownSender) {
@@ -156,8 +156,8 @@ func TestAReplyIsSentFromTheAliasThatReceivedTheMessage(t *testing.T) {
 	fake := newFakeGmail()
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	fake.add(messageTo(gmailMessage("m2", "Alice <alice@partner.test>", "Question", "body", []string{"INBOX"}, syncWhen()), "Team <"+teamAlias+">"))
-	instance, connector, config, fake := mailboxWith(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m2", paramBody: "réponse"})
@@ -181,8 +181,8 @@ func TestAReplyToAllNeverCopiesTheAliasOrTheMailbox(t *testing.T) {
 	}
 	raw.Payload.Headers = append(raw.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test, Carol <Carol@partner.test>"})
 	fake.add(raw)
-	instance, connector, config, fake := mailboxWith(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m3", paramAll: allRecipientsValue})
@@ -192,7 +192,7 @@ func TestAReplyToAllNeverCopiesTheAliasOrTheMailbox(t *testing.T) {
 }
 
 func TestAScheduledMessageWhoseAliasIsNoLongerVerifiedReturnsToTheDrafts(t *testing.T) {
-	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	instance, conn, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: teamAlias, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "corps"})
 	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}); err != nil {
 		t.Fatalf("send = %v", err)
@@ -201,13 +201,13 @@ func TestAScheduledMessageWhoseAliasIsNoLongerVerifiedReturnsToTheDrafts(t *test
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "rejected", false))
 	fake.mu.Unlock()
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if fake.sendAttempts() != 0 {
 		t.Fatalf("sends = %d, want no message sent from an unverified alias", fake.sendAttempts())
 	}
-	if notices := pendingNotices(t, connector, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeRefused {
 		t.Fatalf("notices = %+v, want one refused notice", notices)
 	}
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
@@ -219,8 +219,8 @@ func TestAReplyNeverAddressesAnOwnAlias(t *testing.T) {
 	fake := newFakeGmail()
 	fake.sendAs = sendAsEntries(primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	fake.add(gmailMessage("m4", "Team <"+teamAlias+">", "Suivi", "body", []string{"INBOX"}, syncWhen()))
-	instance, connector, config, fake := mailboxWith(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	created, err := writeDraft(t, instance, config, map[string]string{paramReply: "m4"})
@@ -232,9 +232,9 @@ func TestAReplyNeverAddressesAnOwnAlias(t *testing.T) {
 	}
 }
 
-func queuedFrom(t *testing.T, sender string) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig, *fakeGmail) {
+func queuedFrom(t *testing.T, sender string) (*connector.Instance, *connector.Connector, connector.Config, *fakeGmail) {
 	t.Helper()
-	instance, connector, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
+	instance, conn, config, fake := aliasedMailbox(t, primaryEntry(), aliasEntry(teamAlias, "", "accepted", false))
 	draft := createDraft(t, instance, config, map[string]string{paramFrom: sender, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "corps"})
 	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}); err != nil {
 		t.Fatalf("send = %v", err)
@@ -243,12 +243,12 @@ func queuedFrom(t *testing.T, sender string) (*contracts.ConnectorInstance, *con
 	fake.mu.Lock()
 	fake.sendAsFailing = true
 	fake.mu.Unlock()
-	return instance, connector, config, fake
+	return instance, conn, config, fake
 }
 
 func TestAMessageFromTheMailboxAddressLeavesWithoutReadingTheAliases(t *testing.T) {
-	_, connector, config, fake := queuedFrom(t, fakeAddress)
-	if err := syncOnce(connector, config, fake); err == nil {
+	_, conn, config, fake := queuedFrom(t, fakeAddress)
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("the failed alias read of the pass is not visible")
 	}
 	if fake.sendAttempts() != 1 {
@@ -257,8 +257,8 @@ func TestAMessageFromTheMailboxAddressLeavesWithoutReadingTheAliases(t *testing.
 }
 
 func TestAMessageFromAnAliasStaysQueuedWhenTheAliasesCannotBeRead(t *testing.T) {
-	instance, connector, config, fake := queuedFrom(t, teamAlias)
-	if err := syncOnce(connector, config, fake); err == nil {
+	instance, conn, config, fake := queuedFrom(t, teamAlias)
+	if err := syncOnce(conn, config, fake); err == nil {
 		t.Fatal("the failed alias read is not visible")
 	}
 	if fake.sendAttempts() != 0 {
@@ -279,8 +279,8 @@ func TestAReplyToAMessageYouSentGoesToItsRecipientsFromTheSameAlias(t *testing.T
 	raw := messageTo(gmailMessage("m5", "Team <"+teamAlias+">", "Devis", "body", []string{"SENT"}, syncWhen()), "alice@partner.test")
 	raw.Payload.Headers = append(raw.Payload.Headers, header{Name: "Cc", Value: "carol@partner.test, " + fakeAddress})
 	fake.add(raw)
-	instance, connector, config, fake := mailboxWith(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	instance, conn, config, fake := mailboxWith(t, fake)
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	created := createDraft(t, instance, config, map[string]string{paramReply: "m5", paramAll: allRecipientsValue})

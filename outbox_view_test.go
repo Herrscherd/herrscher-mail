@@ -6,13 +6,14 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func outboxListingOf(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) mailbox.OutgoingListing {
+func outboxListingOf(t *testing.T, instance *connector.Instance, config connector.Config) mailbox.OutgoingListing {
 	t.Helper()
-	output, err := instance.Run(t.Context(), operationOutbox, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
+	output, err := instance.Run(t.Context(), operationOutbox, connector.OperationCall{Target: config.Instance, Values: map[string]string{paramMailbox: "INBOX"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestTheOutboxShowsEveryRecipientIncludingBcc(t *testing.T) {
 }
 
 func TestAnExcludedMessageShowsOnlyItsIDAndState(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	draft := createDraft(t, instance, config, map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramBcc: "carol@partner.test", paramSubject: "Secret", paramBody: "Corps",
 	})
@@ -65,7 +66,7 @@ func TestAnExcludedMessageShowsOnlyItsIDAndState(t *testing.T) {
 	}
 	excluding := config
 	excluding.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "partner.test"}}
-	excluded, err := connector.Build(t.Context(), excluding, tokenSecrets{token: fake.token})
+	excluded, err := conn.Build(t.Context(), excluding, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}

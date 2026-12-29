@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -22,18 +22,18 @@ type checkResult struct {
 	Alerts []mailbox.Alert `json:"alerts"`
 }
 
-func check(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func check(probe forgeProbe) func(context.Context, *account, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 		identifier, _ := call.Value(paramID)
 		draft, err := box.drafting().visibleDraft(box.draftStore(), identifier)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		own, err := box.ownAddress()
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
-		return contracts.OperationOutput{Data: checkResult{Alerts: draftAlerts(ctx, probe, draft, own)}}, nil
+		return connector.OperationOutput{Data: checkResult{Alerts: draftAlerts(ctx, probe, draft, own)}}, nil
 	}
 }
 
@@ -79,7 +79,7 @@ func visibilityAlert(visibility repoVisibility, repo mailbox.Repository) (mailbo
 	return mailbox.Alert{}, false
 }
 
-func checkText(view contracts.TextView) (string, error) {
+func checkText(view connector.TextView) (string, error) {
 	var result checkResult
 	if err := json.Unmarshal(view.Data, &result); err != nil {
 		return "", err

@@ -12,26 +12,27 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func searchInstance(t *testing.T, fake *fakeGmail, excluded string) (*contracts.ConnectorInstance, contracts.ConnectorConfig) {
+func searchInstance(t *testing.T, fake *fakeGmail, excluded string) (*connector.Instance, connector.Config) {
 	t.Helper()
-	connector, config := mailboxConfigExcluding(t, fake, "")
-	stored, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	conn, config := mailboxConfigExcluding(t, fake, "")
+	stored, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syncOnce(connector, config, fake); err != nil {
+	if err = syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if err = stored.Close(); err != nil {
 		t.Fatal(err)
 	}
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}}
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func searchInstance(t *testing.T, fake *fakeGmail, excluded string) (*contracts.
 	return instance, config
 }
 
-func localSearchMailbox(t *testing.T, excluded string) (*contracts.ConnectorInstance, contracts.ConnectorConfig, *fakeGmail) {
+func localSearchMailbox(t *testing.T, excluded string) (*connector.Instance, connector.Config, *fakeGmail) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{
@@ -63,12 +64,12 @@ func localSearchMailbox(t *testing.T, excluded string) (*contracts.ConnectorInst
 	return instance, config, fake
 }
 
-func runSearch(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) (contracts.OperationOutput, error) {
+func runSearch(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string) (connector.OperationOutput, error) {
 	t.Helper()
-	return instance.Run(context.Background(), operationSearch, contracts.OperationCall{Target: config.Instance, Values: values})
+	return instance.Run(context.Background(), operationSearch, connector.OperationCall{Target: config.Instance, Values: values})
 }
 
-func searchIDs(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) []string {
+func searchIDs(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string) []string {
 	t.Helper()
 	output, err := runSearch(t, instance, config, values)
 	if err != nil {
@@ -94,14 +95,14 @@ func sameIDs(got, want []string) bool {
 	return true
 }
 
-func expectIDs(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string, want ...string) {
+func expectIDs(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string, want ...string) {
 	t.Helper()
 	if got := searchIDs(t, instance, config, values); !sameIDs(got, want) {
 		t.Fatalf("search %v = %v, want %v", values, got, want)
 	}
 }
 
-func expectBadParam(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string, name string) {
+func expectBadParam(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string, name string) {
 	t.Helper()
 	_, err := runSearch(t, instance, config, values)
 	var bad badParamError
@@ -110,7 +111,7 @@ func expectBadParam(t *testing.T, instance *contracts.ConnectorInstance, config 
 	}
 }
 
-func metaOf(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, values map[string]string) searchMeta {
+func metaOf(t *testing.T, instance *connector.Instance, config connector.Config, values map[string]string) searchMeta {
 	t.Helper()
 	output, err := runSearch(t, instance, config, values)
 	if err != nil {
@@ -275,12 +276,12 @@ func TestSearchAppliesAnExclusionAddedAfterStorage(t *testing.T) {
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{{ID: "INBOX", Name: "INBOX", Type: "system"}}
 	fake.add(gmailMessage("p1", "Dana <dana@secret.example>", "Rapport annuel", "Chiffres", []string{"INBOX"}, syncWhen()))
-	connector, config := mailboxConfigExcluding(t, fake, "")
-	first, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	conn, config := mailboxConfigExcluding(t, fake, "")
+	first, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = syncOnce(connector, config, fake); err != nil {
+	if err = syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	expectIDs(t, first, config, map[string]string{paramQuery: "rapport"}, "p1")
@@ -288,7 +289,7 @@ func TestSearchAppliesAnExclusionAddedAfterStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: "secret.example"}}
-	second, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	second, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +305,7 @@ func TestSearchStopsWhenTheCallIsCancelled(t *testing.T) {
 	instance, config, _ := localSearchMailbox(t, "")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := instance.Run(ctx, operationSearch, contracts.OperationCall{Target: config.Instance, Values: map[string]string{paramQuery: "budget"}})
+	_, err := instance.Run(ctx, operationSearch, connector.OperationCall{Target: config.Instance, Values: map[string]string{paramQuery: "budget"}})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want the cancellation", err)
 	}

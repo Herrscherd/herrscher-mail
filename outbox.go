@@ -7,6 +7,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -43,30 +44,30 @@ func outgoingRefusal(err error) error {
 	return err
 }
 
-func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, departs time.Time) (contracts.OperationOutput, error) {
+func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call connector.OperationCall, departs time.Time) (connector.OperationOutput, error) {
 	if err := o.box.refuseSends(); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	if err := requireDraftsFolder(call); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
 	if !mailbox.ValidMessageID(identifier) {
-		return contracts.OperationOutput{}, unsent(ErrNoDraft)
+		return connector.OperationOutput{}, unsent(ErrNoDraft)
 	}
 	if err := o.completeReturn(identifier); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	draft, err := o.box.drafting().visibleDraft(o.store, identifier)
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	if err = o.checkAlerts(ctx, probe, call, draft); err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	messageID, err := newMessageID(draft.From)
 	if err != nil {
-		return contracts.OperationOutput{}, unsent(err)
+		return connector.OperationOutput{}, unsent(err)
 	}
 	var record mailbox.Outgoing
 	err = o.guard.mutate([]string{identifier}, func() error {
@@ -75,12 +76,12 @@ func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call contracts.Op
 		return queueErr
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: outboxEntryOf(record)}, nil
+	return connector.OperationOutput{Data: outboxEntryOf(record)}, nil
 }
 
-func (o *outbox) checkAlerts(ctx context.Context, probe *forgeProbe, call contracts.OperationCall, draft mailbox.Draft) error {
+func (o *outbox) checkAlerts(ctx context.Context, probe *forgeProbe, call connector.OperationCall, draft mailbox.Draft) error {
 	if probe == nil {
 		return nil
 	}
@@ -249,52 +250,52 @@ func (o *outbox) entries() (mailbox.OutgoingListing, error) {
 	return mailbox.ListOutgoing(entries), nil
 }
 
-func send(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func send(probe forgeProbe) func(context.Context, *account, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 		return box.outbox().queue(ctx, &probe, call, time.Now().Add(mailbox.DepartDelay))
 	}
 }
 
-func schedule(probe forgeProbe) func(context.Context, *account, contracts.OperationCall) (contracts.OperationOutput, error) {
-	return func(ctx context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func schedule(probe forgeProbe) func(context.Context, *account, connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 		raw, _ := call.Value(paramUntil)
 		scheduled, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return contracts.OperationOutput{}, unsent(ErrBadSnoozeDate)
+			return connector.OperationOutput{}, unsent(ErrBadSnoozeDate)
 		}
 		if !scheduled.After(time.Now()) {
-			return contracts.OperationOutput{}, unsent(ErrScheduleNotFuture)
+			return connector.OperationOutput{}, unsent(ErrScheduleNotFuture)
 		}
 		return box.outbox().queue(ctx, &probe, call, scheduled.Add(mailbox.DepartDelay))
 	}
 }
 
-func cancel(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func cancel(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	if err := box.outbox().cancelOutgoing(identifier, time.Now()); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+	return connector.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func resolve(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func resolve(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	choice, _ := call.Value(paramAs)
 	if err := box.outbox().resolveOutgoing(identifier, choice); err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: editResult{Changed: 1}}, nil
+	return connector.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func listOutbox(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func listOutbox(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	listing, err := box.outbox().entries()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: listing}, nil
+	return connector.OperationOutput{Data: listing}, nil
 }
 
-func acceptedAlerts(call contracts.OperationCall) ([]mailbox.AlertCode, error) {
+func acceptedAlerts(call connector.OperationCall) ([]mailbox.AlertCode, error) {
 	raw, given := call.Value(paramAccept)
 	if !given || raw == "" {
 		return nil, nil
@@ -334,44 +335,44 @@ func alertCodesText(codes []mailbox.AlertCode) string {
 	return strings.Join(texts, ", ")
 }
 
-func sendOperations(probe forgeProbe) []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
-		contracts.NewOperation(contracts.OperationSpec{
+func sendOperations(probe forgeProbe) []connector.Operation[*account] {
+	return []connector.Operation[*account]{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationSend, Help: "mail.op.send", Resource: resourceMailbox, Effect: contracts.EffectSend,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
 				acceptParam(),
 			},
 			MaxDataBytes: messageDataBytes,
 		}, send(probe)),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationSchedule, Help: "mail.op.schedule", Resource: resourceMailbox, Effect: contracts.EffectSend,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(), folderParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
-				{Name: paramUntil, Help: "mail.param.schedule_until", Role: contracts.ParamValue, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
+				{Name: paramUntil, Help: "mail.param.schedule_until", Role: connector.ParamValue, Required: true},
 				acceptParam(),
 			},
 			MaxDataBytes: messageDataBytes,
 		}, schedule(probe)),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationCancel, Help: "mail.op.cancel", Resource: resourceMailbox, Effect: contracts.EffectSend,
-			Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true}},
+			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, cancel),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationResolve, Help: "mail.op.resolve", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
-			Params: []contracts.OperationParam{
+			Params: []connector.OperationParam{
 				mailboxParam(),
-				{Name: paramID, Help: helpDraftID, Role: contracts.ParamValue, Required: true},
-				{Name: paramAs, Help: "mail.param.as", Role: contracts.ParamValue, Required: true},
+				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
+				{Name: paramAs, Help: "mail.param.as", Role: connector.ParamValue, Required: true},
 			},
 			MaxDataBytes: messageDataBytes,
 		}, resolve),
-		contracts.NewOperation(contracts.OperationSpec{
+		connector.NewOperation(connector.OperationSpec{
 			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
-			Params:       []contracts.OperationParam{mailboxParam()},
+			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
 		}, listOutbox).WithText(outboxText),
 	}

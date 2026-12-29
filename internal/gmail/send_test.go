@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 func TestTheSendURLUsesTheUploadPath(t *testing.T) {
@@ -36,7 +36,7 @@ func TestARedirectIsNeverFollowed(t *testing.T) {
 	if err == nil {
 		t.Fatal("a redirect was taken as a success")
 	}
-	if errors.Is(err, contracts.ErrConnectorUnsent) {
+	if errors.Is(err, connector.ErrUnsent) {
 		t.Errorf("a redirect after the request left is reported as never sent: %v", err)
 	}
 	if got := elsewhere.Load(); got != 0 {

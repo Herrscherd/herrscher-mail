@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -62,10 +62,10 @@ func benchmarkPlainReads(b *testing.B, lib *library) {
 	}
 }
 
-func benchmarkSearch(b *testing.B, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, query string) {
+func benchmarkSearch(b *testing.B, instance *connector.Instance, config connector.Config, query string) {
 	b.Helper()
 	for range b.N {
-		if _, err := instance.Run(context.Background(), operationSearch, contracts.OperationCall{
+		if _, err := instance.Run(context.Background(), operationSearch, connector.OperationCall{
 			Target: config.Instance, Values: map[string]string{paramQuery: query, paramLimit: "50"},
 		}); err != nil {
 			b.Fatal(err)
@@ -75,8 +75,8 @@ func benchmarkSearch(b *testing.B, instance *contracts.ConnectorInstance, config
 
 func BenchmarkSearchOverFiveThousandMessages(b *testing.B) {
 	fake := newFakeGmail()
-	connector, config := mailboxConfigExcluding(b, fake, "")
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	conn, config := mailboxConfigExcluding(b, fake, "")
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		b.Fatal(err)
 	}
