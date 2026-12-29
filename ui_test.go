@@ -9,33 +9,35 @@ import (
 	"testing/fstest"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/plugin"
+	"github.com/Herrscherd/herrscher-contracts/ui"
 )
 
 const mailboxRefreshSeconds = 300
 
 func declaredVerbs() []contracts.UIVerb {
-	plugin := pluginDeclaration()
-	family := plugin.Connector.Family()
-	owner := plugin.Manifest.Kind
+	declared := pluginDeclaration()
+	family := declared.Connector.Family()
+	owner := declared.Manifest.Kind
 	verbs := []contracts.UIVerb{{Path: []string{family, "list"}, Owner: owner, ReadOnly: true}}
-	for _, spec := range plugin.Connector.Operations() {
+	for _, spec := range declared.Connector.Operations() {
 		verbs = append(verbs, contracts.UIVerb{Path: []string{family, spec.Name}, Owner: owner, ReadOnly: spec.Effect == contracts.EffectRead})
 	}
 	return verbs
 }
 
-func loadInterface(plugin contracts.Plugin) (contracts.UIBundle, error) {
-	bundle, err := contracts.LoadUI(&plugin)
+func loadInterface(declared plugin.Plugin) (ui.Bundle, error) {
+	bundle, err := plugin.LoadUI(&declared)
 	if err != nil {
-		return contracts.UIBundle{}, err
+		return ui.Bundle{}, err
 	}
 	if err := bundle.CheckVerbs(declaredVerbs()); err != nil {
-		return contracts.UIBundle{}, err
+		return ui.Bundle{}, err
 	}
 	return bundle, nil
 }
 
-func mustLoad(t *testing.T) contracts.UIBundle {
+func mustLoad(t *testing.T) ui.Bundle {
 	t.Helper()
 	bundle, err := loadInterface(pluginDeclaration())
 	if err != nil {
@@ -44,13 +46,13 @@ func mustLoad(t *testing.T) contracts.UIBundle {
 	return bundle
 }
 
-func mutatedUI(t *testing.T, mutate func(*contracts.UIDeclaration)) fs.FS {
+func mutatedUI(t *testing.T, mutate func(*ui.Declaration)) fs.FS {
 	t.Helper()
-	data, err := fs.ReadFile(uiRoot{}, contracts.UIDeclarationFile)
+	data, err := fs.ReadFile(uiRoot{}, ui.DeclarationFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var declaration contracts.UIDeclaration
+	var declaration ui.Declaration
 	if err = json.Unmarshal(data, &declaration); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +70,7 @@ func mutatedUI(t *testing.T, mutate func(*contracts.UIDeclaration)) fs.FS {
 		if err != nil {
 			return err
 		}
-		if name == contracts.UIDeclarationFile {
+		if name == ui.DeclarationFile {
 			data = mutated
 		}
 		files[name] = &fstest.MapFile{Data: data}
@@ -80,15 +82,15 @@ func mutatedUI(t *testing.T, mutate func(*contracts.UIDeclaration)) fs.FS {
 	return files
 }
 
-func declaredBindings(declaration *contracts.UIDeclaration) []*contracts.UIBinding {
-	var found []*contracts.UIBinding
+func declaredBindings(declaration *ui.Declaration) []*ui.Binding {
+	var found []*ui.Binding
 	for index := range declaration.Views {
 		collectBindings(&declaration.Views[index].Root, &found)
 	}
 	return found
 }
 
-func collectBindings(block *contracts.UIBlock, found *[]*contracts.UIBinding) {
+func collectBindings(block *ui.Block, found *[]*ui.Binding) {
 	if block.Bind != nil {
 		*found = append(*found, block.Bind)
 	}
@@ -97,7 +99,7 @@ func collectBindings(block *contracts.UIBlock, found *[]*contracts.UIBinding) {
 	}
 }
 
-func bindingOf(declaration *contracts.UIDeclaration, verb string) *contracts.UIBinding {
+func bindingOf(declaration *ui.Declaration, verb string) *ui.Binding {
 	for _, binding := range declaredBindings(declaration) {
 		if slices.Equal(binding.Verb, []string{"mail", verb}) {
 			return binding
@@ -107,8 +109,8 @@ func bindingOf(declaration *contracts.UIDeclaration, verb string) *contracts.UIB
 }
 
 func TestTheInterfaceLoadsAndItsVerbsAreDeclared(t *testing.T) {
-	plugin := pluginDeclaration()
-	if err := contracts.ValidateUI(&plugin); err != nil {
+	declared := pluginDeclaration()
+	if err := plugin.ValidateUI(&declared); err != nil {
 		t.Fatal(err)
 	}
 	mustLoad(t)
@@ -130,35 +132,35 @@ func TestTheMailboxesAndTheirMessagesRefreshEveryFiveMinutes(t *testing.T) {
 func TestTheInterfaceRefusesWhatThisConnectorDoesNotDeclare(t *testing.T) {
 	cases := []struct {
 		name   string
-		mutate func(*contracts.UIDeclaration)
+		mutate func(*ui.Declaration)
 		want   error
 	}{
 		{
 			name:   "a text key the catalog lacks",
-			mutate: func(d *contracts.UIDeclaration) { d.Rail[0].Label = "mail.ui.rail.missing" },
-			want:   contracts.ErrUIText,
+			mutate: func(d *ui.Declaration) { d.Rail[0].Label = "mail.ui.rail.missing" },
+			want:   ui.ErrText,
 		},
 		{
 			name:   "a binding reads the draft verb, which writes",
-			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "draft"} },
-			want:   contracts.ErrUIWrite,
+			mutate: func(d *ui.Declaration) { bindingOf(d, "ls").Verb = []string{"mail", "draft"} },
+			want:   ui.ErrWrite,
 		},
 		{
 			name:   "a binding reads the send verb, which sends",
-			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "send"} },
-			want:   contracts.ErrUIWrite,
+			mutate: func(d *ui.Declaration) { bindingOf(d, "ls").Verb = []string{"mail", "send"} },
+			want:   ui.ErrWrite,
 		},
 		{
 			name:   "a binding reads a verb mail does not have",
-			mutate: func(d *contracts.UIDeclaration) { bindingOf(d, "ls").Verb = []string{"mail", "nope"} },
-			want:   contracts.ErrUIVerb,
+			mutate: func(d *ui.Declaration) { bindingOf(d, "ls").Verb = []string{"mail", "nope"} },
+			want:   ui.ErrVerb,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plugin := pluginDeclaration()
-			plugin.UI = mutatedUI(t, tc.mutate)
-			if _, err := loadInterface(plugin); !errors.Is(err, tc.want) {
+			declared := pluginDeclaration()
+			declared.UI = mutatedUI(t, tc.mutate)
+			if _, err := loadInterface(declared); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
@@ -23,26 +23,26 @@ func TestRuleErrorSurvivesAnImportInProgress(t *testing.T) {
 	for index := range 600 {
 		fake.add(gmailMessage(fmt.Sprintf("c%03d", index), "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture().Add(time.Duration(index)*time.Minute)))
 	}
-	instance, connector, config := builtMailbox(t, fake)
+	instance, conn, config := builtMailbox(t, fake)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
 	corruptFile(t, config, "rules.json")
-	err := syncOnce(connector, config, fake)
+	err := syncOnce(conn, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {
 		t.Fatalf("sync during an import returned %v, want the unreadable rules file reported", err)
 	}
 }
 
 func TestCorruptRulesFileDoesNotBlockArrival(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	corruptFile(t, config, "rules.json")
 	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
-	err := syncOnce(connector, config, fake)
+	err := syncOnce(conn, config, fake)
 	if !errors.Is(err, ErrRulesUnreadable) {
 		t.Errorf("sync returned %v, want the unreadable rules file reported", err)
 	}
@@ -52,14 +52,14 @@ func TestCorruptRulesFileDoesNotBlockArrival(t *testing.T) {
 }
 
 func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	corruptFile(t, config, storedHorizonFile)
 	fake.add(gmailMessage("m9", "Shop <a@shop.example>", "Colis", "Il arrive", []string{mailbox.InboxLabel}, ruleFuture()))
-	err := syncOnce(connector, config, fake)
+	err := syncOnce(conn, config, fake)
 	if !errors.Is(err, ErrHorizonUnreadable) || errors.Is(err, disk.ErrCorrupt) {
 		t.Errorf("sync with an unreadable horizon while the box has rules = %v, want only ErrHorizonUnreadable", err)
 	}
@@ -75,10 +75,10 @@ func TestCorruptHorizonClosesArrivingMessagesAndIsReported(t *testing.T) {
 }
 
 func TestCorruptHorizonWithoutRulesIsSilent(t *testing.T) {
-	fake, _, connector, config := ruleMailbox(t)
+	fake, _, conn, config := ruleMailbox(t)
 	corruptFile(t, config, storedHorizonFile)
 	fake.add(gmailMessage("m9", "Friend <friend@mail.example>", "Plan", "On se voit", []string{mailbox.InboxLabel}, ruleFuture()))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Errorf("sync of a box without rules reported %v", err)
 	}
 	if !slices.Contains(storedIDs(t, config), "m9") {
@@ -156,18 +156,18 @@ func TestWithoutBudgetSpentKeepsOtherErrors(t *testing.T) {
 }
 
 func TestRuleSetDocumentedExample(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	_, err := instance.Run(context.Background(), operationRuleSet, ruleCall(config, map[string]string{"name": "shop", "query": "Colis", "actions": "star"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the documented rule-set call must star it", got)
 	}
 }
 
-func corruptFile(t *testing.T, config contracts.ConnectorConfig, name string) {
+func corruptFile(t *testing.T, config connector.Config, name string) {
 	t.Helper()
 	path := filepath.Join(config.Dir, config.Instance.String(), name)
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -444,36 +445,36 @@ func gmailMessage(id, from, subject, body string, labels []string, when time.Tim
 	}
 }
 
-func mailboxConfig(tb testing.TB, fake *fakeGmail) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfig(tb testing.TB, fake *fakeGmail) (*connector.Connector, connector.Config) {
 	tb.Helper()
 	return mailboxConfigExcluding(tb, fake, "bank.example")
 }
 
-func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfigExcluding(tb testing.TB, fake *fakeGmail, excluded string) (*connector.Connector, connector.Config) {
 	tb.Helper()
 	return mailboxConfigWith(tb, fake, excluded, disk.OSFiles(), time.Now)
 }
 
-func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files disk.Files, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig) {
+func mailboxConfigWith(tb testing.TB, fake *fakeGmail, excluded string, files disk.Files, clock func() time.Time) (*connector.Connector, connector.Config) {
 	tb.Helper()
 	server := httptest.NewServer(fake)
 	tb.Cleanup(server.Close)
-	connector := newConnectorWith(files, clock, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
-	config := contracts.ConnectorConfig{
+	liveConnector := newConnectorWith(files, clock, server.Client(), server.Client(), server.URL+"/users/me", time.Millisecond, 0)
+	config := connector.Config{
 		Instance: mustName(tb), Kind: kindGmail, Dir: tb.TempDir(),
 		Settings: contracts.PluginConfig{Settings: map[string]string{settingExclude: excluded}},
 	}
 	if err := os.MkdirAll(filepath.Join(config.Dir, config.Instance.String()), 0o700); err != nil {
 		tb.Fatal(err)
 	}
-	return connector, config
+	return liveConnector, config
 }
 
-func syncOnce(connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) error {
-	return connector.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+func syncOnce(liveConnector *connector.Connector, config connector.Config, fake *fakeGmail) error {
+	return liveConnector.Sync(context.Background(), config, tokenSecrets{token: fake.token})
 }
 
-func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
+func storedIDs(t *testing.T, config connector.Config) []string {
 	t.Helper()
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
@@ -488,7 +489,7 @@ func storedIDs(t *testing.T, config contracts.ConnectorConfig) []string {
 	return ids
 }
 
-func storedMessage(t *testing.T, config contracts.ConnectorConfig, id string) mailbox.Message {
+func storedMessage(t *testing.T, config connector.Config, id string) mailbox.Message {
 	t.Helper()
 	lib, err := openLibrary(filepath.Join(config.Dir, config.Instance.String()))
 	if err != nil {
@@ -519,8 +520,8 @@ func TestTheFirstPassListsTrashAndSpamToo(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 2)
 	fake.add(gmailMessage("0f0", "Shop <a@shop.example>", "Corbeille", "x", []string{systemTrash}, syncWhen()))
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedIDs(t, config); !slices.Contains(got, "0f0") {
@@ -531,19 +532,19 @@ func TestTheFirstPassListsTrashAndSpamToo(t *testing.T) {
 func TestAMessageAbsentFromAListingIsRemovedOnlyByANotFoundAnswer(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 2)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.vanish(ids[0])
 	fake.unavailable[ids[0]] = true
 	fake.expireCursors()
-	passLoggingFailure(t, connector, config, fake)
+	passLoggingFailure(t, liveConnector, config, fake)
 	if got := storedIDs(t, config); !slices.Contains(got, ids[0]) {
 		t.Fatalf("stored %v: a message was removed on a server error, not on a not found answer", got)
 	}
 	delete(fake.unavailable, ids[0])
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedIDs(t, config); slices.Contains(got, ids[0]) {
@@ -554,12 +555,12 @@ func TestAMessageAbsentFromAListingIsRemovedOnlyByANotFoundAnswer(t *testing.T) 
 func TestADeletionEventRemovesTheMessageLocally(t *testing.T) {
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 2)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	fake.remove(ids[0])
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := storedIDs(t, config); slices.Contains(got, ids[0]) || len(got) != 1 {
@@ -571,15 +572,15 @@ func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 	fake := newFakeGmail()
 	fake.add(gmailMessage("0a1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", mailbox.UnreadLabel}, syncWhen()))
 	ids := []string{"0a1"}
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if !storedMessage(t, config, ids[0]).Unread {
 		t.Fatal("a message labelled UNREAD at first sync is not unread")
 	}
 	fake.relabel(ids[0], []string{"INBOX", mailbox.StarredLabel})
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	message := storedMessage(t, config, ids[0])
@@ -591,15 +592,15 @@ func TestALabelEventUpdatesTheStoredFlagsFromHistory(t *testing.T) {
 func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 250)
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(storedIDs(t, config)); got == 0 || got >= 250 {
 		t.Fatalf("first pass stored %d messages, want a capped partial set", got)
 	}
 	for range 10 {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(liveConnector, config, fake); err != nil {
 			t.Fatal(err)
 		}
 		if slices.Equal(storedIDs(t, config), fake.remoteIDs()) {
@@ -614,8 +615,8 @@ func TestASyncCappedMidListingResumesWithoutGapOrRepeat(t *testing.T) {
 func TestAnExcludedMessageIsNeverFetchedInFull(t *testing.T) {
 	fake := newFakeGmail()
 	fake.add(gmailMessage("0b2", "Ceo <ceo@bank.example>", "Virement", "Secret", []string{"INBOX"}, syncWhen()))
-	connector, config := mailboxConfig(t, fake)
-	if err := syncOnce(connector, config, fake); err != nil {
+	liveConnector, config := mailboxConfig(t, fake)
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if len(fake.fullFetch) != 0 {
@@ -626,9 +627,9 @@ func TestAnExcludedMessageIsNeverFetchedInFull(t *testing.T) {
 func TestAStaleSignInIsReportedAsSignInExpired(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 1)
-	connector, config := mailboxConfig(t, fake)
+	liveConnector, config := mailboxConfig(t, fake)
 	fake.token = "revoked"
-	err := connector.Sync(context.Background(), config, tokenSecrets{token: "access-1"})
+	err := liveConnector.Sync(context.Background(), config, tokenSecrets{token: "access-1"})
 	if !errors.Is(err, ErrSignInExpired) {
 		t.Fatalf("sync with a revoked token = %v, want ErrSignInExpired", err)
 	}
@@ -637,9 +638,9 @@ func TestAStaleSignInIsReportedAsSignInExpired(t *testing.T) {
 func TestAFailedGmailCallIsAKeyedRemoteStatus(t *testing.T) {
 	fake := newFakeGmail()
 	seedMessages(fake, 1)
-	connector, config := mailboxConfig(t, fake)
+	liveConnector, config := mailboxConfig(t, fake)
 	fake.failNext(1)
-	err := syncOnce(connector, config, fake)
+	err := syncOnce(liveConnector, config, fake)
 	status, found := errors.AsType[*apiError](err)
 	if !found || status.code != http.StatusForbidden {
 		t.Fatalf("sync error = %v, want an apiError with status 403", err)
@@ -653,33 +654,33 @@ func TestAnInterruptedFirstSyncCatchesUpAtEveryRequest(t *testing.T) {
 	cuts := requestsOfFirstPass(t)
 	for cut := 1; cut <= cuts; cut++ {
 		t.Run(fmt.Sprintf("request %d", cut), func(t *testing.T) {
-			fake, connector, config := changedMailbox(t, false)
+			fake, liveConnector, config := changedMailbox(t, false)
 			fake.failNext(cut)
-			if err := syncOnce(connector, config, fake); err == nil {
+			if err := syncOnce(liveConnector, config, fake); err == nil {
 				t.Fatalf("the first pass completed although request %d was refused", cut)
 			}
-			assertCatchesUp(t, fake, connector, config)
+			assertCatchesUp(t, fake, liveConnector, config)
 		})
 	}
 }
 
 func requestsOfFirstPass(t *testing.T) int {
 	t.Helper()
-	fake, connector, config := changedMailbox(t, false)
+	fake, liveConnector, config := changedMailbox(t, false)
 	before := fake.requestCount()
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(liveConnector, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	return fake.requestCount() - before
 }
 
-func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *contracts.Connector, contracts.ConnectorConfig) {
+func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *connector.Connector, connector.Config) {
 	t.Helper()
 	fake := newFakeGmail()
 	ids := seedMessages(fake, 7)
-	connector, config := mailboxConfig(t, fake)
+	liveConnector, config := mailboxConfig(t, fake)
 	if synced {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(liveConnector, config, fake); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -688,13 +689,13 @@ func changedMailbox(t *testing.T, synced bool) (*fakeGmail, *contracts.Connector
 	for index := range 3 {
 		fake.add(gmailMessage(fmt.Sprintf("%x", 0x80+index), "Shop <a@shop.example>", "Nouveau", "x", []string{"INBOX"}, syncWhen().Add(time.Duration(index)*time.Minute)))
 	}
-	return fake, connector, config
+	return fake, liveConnector, config
 }
 
-func assertCatchesUp(t *testing.T, fake *fakeGmail, connector *contracts.Connector, config contracts.ConnectorConfig) {
+func assertCatchesUp(t *testing.T, fake *fakeGmail, liveConnector *connector.Connector, config connector.Config) {
 	t.Helper()
 	for range 3 {
-		if err := syncOnce(connector, config, fake); err != nil {
+		if err := syncOnce(liveConnector, config, fake); err != nil {
 			t.Fatalf("catch-up pass: %v", err)
 		}
 	}
@@ -706,10 +707,10 @@ func assertCatchesUp(t *testing.T, fake *fakeGmail, connector *contracts.Connect
 	}
 }
 
-func builtMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
+func builtMailbox(t *testing.T, fake *fakeGmail) (*connector.Instance, *connector.Connector, connector.Config) {
 	t.Helper()
-	connector, config := mailboxConfig(t, fake)
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	liveConnector, config := mailboxConfig(t, fake)
+	instance, err := liveConnector.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,5 +719,5 @@ func builtMailbox(t *testing.T, fake *fakeGmail) (*contracts.ConnectorInstance, 
 			t.Error(err)
 		}
 	})
-	return instance, connector, config
+	return instance, liveConnector, config
 }

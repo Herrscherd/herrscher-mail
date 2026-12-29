@@ -12,6 +12,7 @@ import (
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -237,8 +238,8 @@ func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	fake.addFolder("INBOX", `\HasNoChildren`)
 	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
-	connector := Connector()
-	instance, err := connector.Build(t.Context(), config, imapSecrets{password: fakeIMAPPassword})
+	conn := Connector()
+	instance, err := conn.Build(t.Context(), config, imapSecrets{password: fakeIMAPPassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +254,7 @@ func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
 	before := treeSnapshot(t, config.Dir)
 
 	var declared []string
-	for _, spec := range connector.Operations() {
+	for _, spec := range conn.Operations() {
 		if spec.Effect == contracts.EffectRead {
 			continue
 		}
@@ -279,33 +280,33 @@ func TestIMAPWriteOperationsAreRefusedWithoutAnyChange(t *testing.T) {
 	}
 }
 
-func refuseWrite(t *testing.T, instance *contracts.ConnectorInstance, target contracts.ConnectorName, spec contracts.OperationSpec) {
+func refuseWrite(t *testing.T, instance *connector.Instance, target contracts.ConnectorName, spec connector.OperationSpec) {
 	t.Helper()
-	call := contracts.OperationCall{Target: target, Values: make(map[string]string), Paths: make(map[string]contracts.ScopedPath)}
+	call := connector.OperationCall{Target: target, Values: make(map[string]string), Paths: make(map[string]connector.ScopedPath)}
 	fillRequiredParams(t, &call, spec)
 	_, err := instance.Run(t.Context(), spec.Name, call)
-	if !errors.Is(err, contracts.ErrConnectorUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-		t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", spec.Name, err)
+	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
+		t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in connector.ErrUnsent", spec.Name, err)
 	}
 }
 
-func fillRequiredParams(t *testing.T, call *contracts.OperationCall, spec contracts.OperationSpec) {
+func fillRequiredParams(t *testing.T, call *connector.OperationCall, spec connector.OperationSpec) {
 	t.Helper()
 	for _, param := range spec.Params {
 		if !param.Required {
 			continue
 		}
 		switch param.Role {
-		case contracts.ParamTarget:
-		case contracts.ParamScopedPath:
-			path, err := contracts.ParseScopedPath("INBOX")
+		case connector.ParamTarget:
+		case connector.ParamScopedPath:
+			path, err := connector.ParseScopedPath("INBOX")
 			if err != nil {
 				t.Fatal(err)
 			}
 			call.Paths[param.Name] = path
-		case contracts.ParamLocalSource:
+		case connector.ParamLocalSource:
 			t.Fatalf("%s needs a local source, which the table does not provide", spec.Name)
-		case contracts.ParamLocalSink, contracts.ParamValue:
+		case connector.ParamLocalSink, connector.ParamValue:
 			call.Values[param.Name] = "x"
 			if param.Name == paramUntil {
 				call.Values[param.Name] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const remoteInterval = 5 * time.Minute
@@ -87,11 +87,11 @@ func (g *mailboxGuard) writeRemote(ctx context.Context, write func() error) erro
 	select {
 	case g.writer <- struct{}{}:
 	case <-ctx.Done():
-		return errors.Join(contracts.ErrConnectorUnsent, ctx.Err())
+		return errors.Join(connector.ErrUnsent, ctx.Err())
 	}
 	defer func() { <-g.writer }()
 	if err := ctx.Err(); err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	return write()
 }

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
-
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -89,7 +89,7 @@ func digestViewOf(digest mailbox.Digest, visible map[string]mailbox.Message) *di
 	return &digestView{Text: digest.Text, Points: digest.Points, Written: digest.Written, Stale: digest.Stale(visible)}
 }
 
-func digestText(view contracts.TextView, digest digestView) string {
+func digestText(view connector.TextView, digest digestView) string {
 	state := view.Text(keyDigestCurrent, nil)
 	if digest.Stale {
 		state = view.Text(keyDigestStale, nil)
@@ -101,7 +101,7 @@ func digestText(view contracts.TextView, digest digestView) string {
 	return strings.Join(lines, "\n")
 }
 
-func threadText(view contracts.TextView) (string, error) {
+func threadText(view connector.TextView) (string, error) {
 	var listing threadListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
 		return "", err
@@ -119,7 +119,7 @@ func threadText(view contracts.TextView) (string, error) {
 	return strings.Join(blocks, "\n\n"), nil
 }
 
-func digestsText(view contracts.TextView) (string, error) {
+func digestsText(view connector.TextView) (string, error) {
 	var listing digestsListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
 		return "", err
@@ -137,7 +137,7 @@ func digestsText(view contracts.TextView) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func digestLine(view contracts.TextView, entry digestEntry) string {
+func digestLine(view connector.TextView, entry digestEntry) string {
 	state := keyDigestCurrent
 	if entry.Stale {
 		state = keyDigestStale

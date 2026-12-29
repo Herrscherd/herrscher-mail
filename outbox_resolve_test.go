@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type uncertainSend struct {
-	instance  *contracts.ConnectorInstance
-	connector *contracts.Connector
-	config    contracts.ConnectorConfig
+	instance  *connector.Instance
+	connector *connector.Connector
+	config    connector.Config
 	fake      *fakeGmail
 	faults    *faults
 	id        string
@@ -24,28 +24,28 @@ type uncertainSend struct {
 
 func uncertainDraft(t *testing.T) uncertainSend {
 	t.Helper()
-	instance, connector, config, fake, fault := faultyFixture(t)
+	instance, conn, config, fake, fault := faultyFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if record := recordOf(t, config, draft.ID); record.State != mailbox.OutgoingUncertain {
 		t.Fatalf("state = %s, want uncertain", record.State)
 	}
-	return uncertainSend{instance: instance, connector: connector, config: config, fake: fake, faults: fault, id: draft.ID, resolve: func(choice string) error {
+	return uncertainSend{instance: instance, connector: conn, config: config, fake: fake, faults: fault, id: draft.ID, resolve: func(choice string) error {
 		_, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: choice})
 		return err
 	}}
 }
 
 func TestResolvingAnUncertainSendAsSentRemovesItAndNeverResends(t *testing.T) {
-	instance, connector, config, fake := outboxFixture(t)
+	instance, conn, config, fake := outboxFixture(t)
 	draft := queuedDraft(t, instance, config)
 	fake.setSendMode(sendModeCut)
 	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := runDraftOp(t, instance, config, operationResolve, map[string]string{paramID: draft.ID, paramAs: resolvedSent}); err != nil {
@@ -57,7 +57,7 @@ func TestResolvingAnUncertainSendAsSentRemovesItAndNeverResends(t *testing.T) {
 	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); !errors.Is(err, ErrNoDraft) {
 		t.Fatalf("draft read after sent = %v, want ErrNoDraft", err)
 	}
-	if err := syncOnce(connector, config, fake); err != nil {
+	if err := syncOnce(conn, config, fake); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.sendAttempts(); got != 1 {

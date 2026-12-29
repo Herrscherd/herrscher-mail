@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
-
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 const (
@@ -24,15 +25,15 @@ const (
 	heavyBodyBytes = 64 << 10
 )
 
-func digestMailbox(t *testing.T, fake *fakeGmail, excluded string, clock func() time.Time) (*contracts.Connector, contracts.ConnectorConfig, *contracts.ConnectorInstance) {
+func digestMailbox(t *testing.T, fake *fakeGmail, excluded string, clock func() time.Time) (*connector.Connector, connector.Config, *connector.Instance) {
 	t.Helper()
-	connector, config := mailboxConfigWith(t, fake, excluded, disk.OSFiles(), clock)
-	return connector, config, builtFrom(t, connector, config, fake)
+	conn, config := mailboxConfigWith(t, fake, excluded, disk.OSFiles(), clock)
+	return conn, config, builtFrom(t, conn, config, fake)
 }
 
-func builtFrom(t *testing.T, connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) *contracts.ConnectorInstance {
+func builtFrom(t *testing.T, conn *connector.Connector, config connector.Config, fake *fakeGmail) *connector.Instance {
 	t.Helper()
-	instance, err := connector.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,19 +45,19 @@ func builtFrom(t *testing.T, connector *contracts.Connector, config contracts.Co
 	return instance
 }
 
-func runDigestOp(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, operation string, values map[string]string) (contracts.OperationOutput, error) {
+func runDigestOp(t *testing.T, instance *connector.Instance, config connector.Config, operation string, values map[string]string) (connector.OperationOutput, error) {
 	t.Helper()
 	return instance.Run(context.Background(), operation, editCall(t, config, mailbox.FolderAll, values))
 }
 
-func writeSummary(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id, text, points string) {
+func writeSummary(t *testing.T, instance *connector.Instance, config connector.Config, id, text, points string) {
 	t.Helper()
 	if _, err := runDigestOp(t, instance, config, operationDigest, map[string]string{paramID: id, paramSummary: text, paramPoints: points}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func threadOf(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string) (threadListing, error) {
+func threadOf(t *testing.T, instance *connector.Instance, config connector.Config, id string) (threadListing, error) {
 	t.Helper()
 	output, err := runDigestOp(t, instance, config, operationThread, map[string]string{paramID: id})
 	if err != nil {
@@ -65,7 +66,7 @@ func threadOf(t *testing.T, instance *contracts.ConnectorInstance, config contra
 	return decoded[threadListing](t, output.Data), nil
 }
 
-func mustThreadOf(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string) threadListing {
+func mustThreadOf(t *testing.T, instance *connector.Instance, config connector.Config, id string) threadListing {
 	t.Helper()
 	listing, err := threadOf(t, instance, config, id)
 	if err != nil {
@@ -74,7 +75,7 @@ func mustThreadOf(t *testing.T, instance *contracts.ConnectorInstance, config co
 	return listing
 }
 
-func wantOneSummary(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, id string, stale bool) {
+func wantOneSummary(t *testing.T, instance *connector.Instance, config connector.Config, id string, stale bool) {
 	t.Helper()
 	entries := digestListingOf(t, instance, config).Entries
 	if len(entries) != 1 || entries[0].ID != id || entries[0].Stale != stale || entries[0].Subject != "Re: relance" {
@@ -82,7 +83,7 @@ func wantOneSummary(t *testing.T, instance *contracts.ConnectorInstance, config 
 	}
 }
 
-func digestListingOf(t *testing.T, instance *contracts.ConnectorInstance, config contracts.ConnectorConfig) digestsListing {
+func digestListingOf(t *testing.T, instance *connector.Instance, config connector.Config) digestsListing {
 	t.Helper()
 	output, err := runDigestOp(t, instance, config, operationDigests, nil)
 	if err != nil {
@@ -95,13 +96,13 @@ func TestASummaryCoversTheThreadUpToItsLastMessageAndGoesStale(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	for index, id := range []string{"d1", "d2"} {
 		raw := gmailMessage(id, friendAddress, "Re: relance", "Merci "+id, []string{mailbox.InboxLabel}, base.Add(time.Duration(index+1)*time.Minute))
 		raw.ThreadID = digestThread
 		fake.add(raw)
 	}
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 
 	writeSummary(t, instance, config, "d2", "  Le point de la semaine  ", "premier\n\n  deuxième  ")
 	listing := mustThreadOf(t, instance, config, "d1")
@@ -119,7 +120,7 @@ func TestASummaryCoversTheThreadUpToItsLastMessageAndGoesStale(t *testing.T) {
 	}
 
 	fake.add(replyMail("d3", digestThread, friendAddress, base.Add(3*time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	if digest := mustThreadOf(t, instance, config, "d3").Digest; digest == nil || !digest.Stale {
 		t.Fatalf("digest = %+v, want a stale summary once d3 arrives", digest)
 	}
@@ -133,9 +134,9 @@ func TestASummaryRefusesAnUnknownMessageAndABadText(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	fake.add(replyMail("d1", digestThread, friendAddress, base.Add(time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 
 	if _, err := runDigestOp(t, instance, config, operationDigest, map[string]string{paramID: "absent", paramSummary: "x"}); !errors.Is(err, ErrNoMessage) {
 		t.Fatalf("summary of an absent message error = %v, want ErrNoMessage", err)
@@ -155,10 +156,10 @@ func TestAThreadHidesExcludedMessagesAsReadDoes(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	fake.add(replyMail("d1", digestThread, friendAddress, base.Add(time.Minute)))
 	fake.add(sentMail("b1", bankAddress, digestThread, base.Add(2*time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "d1", "Avant la banque", "")
 
 	listing := mustThreadOf(t, instance, config, "d1")
@@ -179,17 +180,17 @@ func TestAThreadHidesExcludedMessagesAsReadDoes(t *testing.T) {
 func TestAThreadHidesAMessageExcludedSinceTheLastPass(t *testing.T) {
 	base := syncWhen()
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "", time.Now)
+	conn, config, instance := digestMailbox(t, fake, "", time.Now)
 	fake.add(replyMail("d1", digestThread, friendAddress, base))
 	fake.add(sentMail("s1", bankAddress, digestThread, base.Add(time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 	if listing := mustThreadOf(t, instance, config, "d1"); len(listing.Messages) != 2 || listing.Digest == nil {
 		t.Fatalf("thread = %+v, want both messages and the summary before the exclusion", listing)
 	}
 
 	hidden := excluding(config, "bank.example")
-	listing := mustThreadOf(t, builtFrom(t, connector, hidden, fake), hidden, "d1")
+	listing := mustThreadOf(t, builtFrom(t, conn, hidden, fake), hidden, "d1")
 	if len(listing.Messages) != 1 || listing.Total != 1 || listing.Messages[0].ID != "d1" {
 		t.Fatalf("messages = %+v, total %d, want d1 alone", listing.Messages, listing.Total)
 	}
@@ -202,12 +203,12 @@ func TestAThreadIsBoundedAndKeepsTheNewestMessages(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	total := maxThreadMessages + 3
 	for index := range total {
 		fake.add(replyMail(messageIDAt(index), digestThread, friendAddress, base.Add(time.Duration(index+1)*time.Minute)))
 	}
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 
 	listing := mustThreadOf(t, instance, config, messageIDAt(0))
 	if !listing.Truncated || listing.Total != total || len(listing.Messages) != maxThreadMessages {
@@ -226,18 +227,18 @@ func TestAPassErasesASummaryCoveringAMessageThatBecomesExcluded(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "", followClock(&now))
 	fake.add(replyMail("d1", digestThread, friendAddress, base.Add(time.Minute)))
 	fake.add(sentMail("s1", bankAddress, digestThread, base.Add(2*time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 	if listing := digestListingOf(t, instance, config); len(listing.Entries) != 1 {
 		t.Fatalf("entries = %+v, want the summary before the exclusion", listing.Entries)
 	}
 
 	hidden := excluding(config, "bank.example")
-	excludingInstance := builtFrom(t, connector, hidden, fake)
-	syncOK(t, connector, hidden, fake)
+	excludingInstance := builtFrom(t, conn, hidden, fake)
+	syncOK(t, conn, hidden, fake)
 	if listing := digestListingOf(t, excludingInstance, hidden); len(listing.Entries) != 0 {
 		t.Fatalf("entries = %+v, want the summary erased by the pass", listing.Entries)
 	}
@@ -250,9 +251,9 @@ func TestAnUnreadableDigestsFileIsKeptAndReported(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	fake.add(replyMail("d1", digestThread, friendAddress, base.Add(time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	path := filepath.Join(config.Dir, config.Instance.String(), digestsName)
 	if err := os.WriteFile(path, []byte("{pas du json"), 0o600); err != nil {
 		t.Fatal(err)
@@ -275,9 +276,9 @@ func TestRemovingASummaryClearsItsThreadOnce(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	fake.add(replyMail("d1", digestThread, friendAddress, base.Add(time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "d1", "À retirer", "")
 
 	first, err := runDigestOp(t, instance, config, operationDigestRemove, map[string]string{paramID: "d1"})
@@ -297,7 +298,7 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	subject := strings.Repeat("\x01", mailbox.MaxFieldBytes)
 	name := strings.Repeat("\x01", mailbox.MaxFieldBytes)
 	body := strings.Repeat("\x01", heavyBodyBytes)
@@ -309,7 +310,7 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 		}
 		fake.add(raw)
 	}
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 
 	listing := mustThreadOf(t, instance, config, messageIDAt(0))
 	if listing.Truncated || len(listing.Messages) != maxThreadMessages {
@@ -328,12 +329,12 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 }
 
 func TestAnUnreadableSummaryFileDoesNotBlockTheExclusion(t *testing.T) {
-	fake, connector, config := storedBankAndFriend(t)
+	fake, conn, config := storedBankAndFriend(t)
 	path := filepath.Join(instanceRoot(config), digestsName)
 	if err := os.WriteFile(path, []byte("{pas du json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := syncOnce(connector, config, fake); !errors.Is(err, ErrDigestsUnreadable) {
+	if err := syncOnce(conn, config, fake); !errors.Is(err, ErrDigestsUnreadable) {
 		t.Fatalf("sync error = %v, want ErrDigestsUnreadable", err)
 	}
 	ids := storedIDs(t, config)
@@ -348,12 +349,12 @@ func TestAnUnreadableSummaryFileDoesNotBlockTheExclusion(t *testing.T) {
 	}
 }
 
-func excluding(config contracts.ConnectorConfig, domain string) contracts.ConnectorConfig {
+func excluding(config connector.Config, domain string) connector.Config {
 	config.Settings = contracts.PluginConfig{Settings: map[string]string{settingExclude: domain}}
 	return config
 }
 
-func digestsOnDisk(t *testing.T, config contracts.ConnectorConfig) string {
+func digestsOnDisk(t *testing.T, config connector.Config) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(instanceRoot(config), digestsName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -378,21 +379,21 @@ func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
 		}
 		return root.Remove(name)
 	}
-	connector, config := mailboxConfigWith(t, fake, "", files, time.Now)
-	instance := builtFrom(t, connector, config, fake)
+	conn, config := mailboxConfigWith(t, fake, "", files, time.Now)
+	instance := builtFrom(t, conn, config, fake)
 	fake.add(sentMail("s1", bankAddress, digestThread, base))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 
 	hidden := excluding(config, "bank.example")
-	if err := syncOnce(connector, hidden, fake); err == nil || refusals == 0 {
+	if err := syncOnce(conn, hidden, fake); err == nil || refusals == 0 {
 		t.Fatalf("sync = %v after %d refused removals, want the failure of the erasure", err, refusals)
 	}
 	if !slices.Contains(storedIDs(t, config), "s1") {
 		t.Fatal("the excluded message left the store although its summary is still on disk")
 	}
 	full = false
-	syncOK(t, connector, hidden, fake)
+	syncOK(t, conn, hidden, fake)
 	if left := digestsOnDisk(t, config); left != "" {
 		t.Fatalf("summaries = %q, want them erased by the next pass", left)
 	}
@@ -404,13 +405,13 @@ func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
 func TestASummaryIsErasedWhenThePassAlsoRemovesTheExcludedMessage(t *testing.T) {
 	base := syncWhen()
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "", time.Now)
+	conn, config, instance := digestMailbox(t, fake, "", time.Now)
 	fake.add(sentMail("s1", bankAddress, digestThread, base))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 
 	fake.remove("s1")
-	syncOK(t, connector, excluding(config, "bank.example"), fake)
+	syncOK(t, conn, excluding(config, "bank.example"), fake)
 	if left := digestsOnDisk(t, config); left != "" {
 		t.Fatalf("summaries = %q, want none although the message left the service in the same pass", left)
 	}
@@ -418,9 +419,9 @@ func TestASummaryIsErasedWhenThePassAlsoRemovesTheExcludedMessage(t *testing.T) 
 
 func TestASummaryIsWrittenAndRemovedOnlyFromAFolderOfItsMessage(t *testing.T) {
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", time.Now)
+	conn, config, instance := digestMailbox(t, fake, "bank.example", time.Now)
 	fake.add(replyMail("d1", digestThread, friendAddress, syncWhen()))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	values := map[string]string{paramID: "d1", paramSummary: "résumé"}
 	refusals := []struct {
 		folder string
@@ -448,14 +449,14 @@ func TestASummaryIsWrittenAndRemovedOnlyFromAFolderOfItsMessage(t *testing.T) {
 func TestAPassHidesAnOrphanSummaryAndTheNextWriteDropsIt(t *testing.T) {
 	base := syncWhen()
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", time.Now)
+	conn, config, instance := digestMailbox(t, fake, "bank.example", time.Now)
 	fake.add(replyMail("c1", "thread-c", friendAddress, base))
 	fake.add(replyMail("e1", "thread-e", friendAddress, base.Add(time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	writeSummary(t, instance, config, "c1", "orphelin", "")
 
 	fake.remove("c1")
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 	if entries := digestListingOf(t, instance, config).Entries; len(entries) != 0 {
 		t.Fatalf("entries = %+v, want the summary of a removed message hidden", entries)
 	}
@@ -505,10 +506,10 @@ func TestConcurrentSummariesOfTwoThreadsAreBothKept(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
-	connector, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
 	fake.add(replyMail("c1", "thread-c", friendAddress, base.Add(time.Minute)))
 	fake.add(replyMail("e1", "thread-e", friendAddress, base.Add(2*time.Minute)))
-	syncOK(t, connector, config, fake)
+	syncOK(t, conn, config, fake)
 
 	var group sync.WaitGroup
 	errs := make(chan error, 2)

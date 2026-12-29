@@ -3,28 +3,29 @@ package mail
 import (
 	"context"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
-
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+
+	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
-func threadOp(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func threadOp(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	message, err := box.message(identifier)
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	layout, err := box.placement()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	set, err := lib.Digests()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	visible := box.exclusions.Keep(lib.List())
 	members := mailbox.InThread(visible, message.Thread)
@@ -36,7 +37,7 @@ func threadOp(_ context.Context, box *account, call contracts.OperationCall) (co
 	for position := range members {
 		stored, err := lib.Get(members[position].ID)
 		if err != nil {
-			return contracts.OperationOutput{}, err
+			return connector.OperationOutput{}, err
 		}
 		listing.Messages = append(listing.Messages, full(stored, layout))
 	}
@@ -44,10 +45,10 @@ func threadOp(_ context.Context, box *account, call contracts.OperationCall) (co
 	if digest, found := set.Find(message.Thread); found && digest.Holds(index) {
 		listing.Digest = digestViewOf(digest, index)
 	}
-	return contracts.OperationOutput{Data: listing}, nil
+	return connector.OperationOutput{Data: listing}, nil
 }
 
-func digestOp(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func digestOp(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	text, _ := call.Value(paramSummary)
 	points, _ := call.Value(paramPoints)
 	var written digestChange
@@ -57,12 +58,12 @@ func digestOp(_ context.Context, box *account, call contracts.OperationCall) (co
 		return err
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: written}, nil
+	return connector.OperationOutput{Data: written}, nil
 }
 
-func digestRemoveOp(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
+func digestRemoveOp(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	var removal digestRemoval
 	err := box.onThreadOf(call, func(lib *library, message mailbox.Message) error {
 		removed, err := clearDigest(lib, message.Thread)
@@ -70,12 +71,12 @@ func digestRemoveOp(_ context.Context, box *account, call contracts.OperationCal
 		return err
 	})
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: removal}, nil
+	return connector.OperationOutput{Data: removal}, nil
 }
 
-func (a *account) onThreadOf(call contracts.OperationCall, change func(lib *library, message mailbox.Message) error) error {
+func (a *account) onThreadOf(call connector.OperationCall, change func(lib *library, message mailbox.Message) error) error {
 	identifier, _ := call.Value(paramID)
 	folder := call.Path(paramFolder).String()
 	if !mailbox.ValidMessageID(identifier) {
@@ -104,14 +105,14 @@ func (a *account) onThreadOf(call contracts.OperationCall, change func(lib *libr
 	})
 }
 
-func digestsOp(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {
+func digestsOp(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {
 	lib, err := box.openLibrary()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	set, err := lib.Digests()
 	if err != nil {
-		return contracts.OperationOutput{}, err
+		return connector.OperationOutput{}, err
 	}
 	index := mailbox.VisibleIndex(box.exclusions.Keep(lib.List()))
 	var held []mailbox.Digest
@@ -129,7 +130,7 @@ func digestsOp(_ context.Context, box *account, _ contracts.OperationCall) (cont
 		}
 		listing.Entries = append(listing.Entries, digestEntryOf(digest, index))
 	}
-	return contracts.OperationOutput{Data: listing}, nil
+	return connector.OperationOutput{Data: listing}, nil
 }
 
 func digestEntryOf(digest mailbox.Digest, index map[string]mailbox.Message) digestEntry {
@@ -142,48 +143,48 @@ func digestEntryOf(digest mailbox.Digest, index map[string]mailbox.Message) dige
 	}
 }
 
-func threadOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func threadOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationThread, Help: "mail.op.thread", Resource: resourceMailbox, Effect: contracts.EffectRead,
-		Params:       []contracts.OperationParam{mailboxParam(), {Name: paramID, Help: helpParamID, Role: contracts.ParamValue, Required: true}},
+		Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpParamID, Role: connector.ParamValue, Required: true}},
 		MaxDataBytes: threadDataBytes,
 	}, threadOp).WithText(threadText)
 }
 
-func digestOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func digestOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationDigest, Help: "mail.op.digest", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-		Params: []contracts.OperationParam{
+		Params: []connector.OperationParam{
 			mailboxParam(), folderParam(),
-			{Name: paramID, Help: helpParamID, Role: contracts.ParamValue, Required: true},
-			{Name: paramSummary, Help: "mail.param.summary", Role: contracts.ParamValue, Required: true},
-			{Name: paramPoints, Help: "mail.param.points", Role: contracts.ParamValue},
+			{Name: paramID, Help: helpParamID, Role: connector.ParamValue, Required: true},
+			{Name: paramSummary, Help: "mail.param.summary", Role: connector.ParamValue, Required: true},
+			{Name: paramPoints, Help: "mail.param.points", Role: connector.ParamValue},
 		},
 		MaxDataBytes: messageDataBytes,
 	}, digestOp)
 }
 
-func digestRemoveOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func digestRemoveOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationDigestRemove, Help: "mail.op.digest-remove", Resource: resourceMailbox, Effect: contracts.EffectWrite, Proposable: true,
-		Params: []contracts.OperationParam{
+		Params: []connector.OperationParam{
 			mailboxParam(), folderParam(),
-			{Name: paramID, Help: helpParamID, Role: contracts.ParamValue, Required: true},
+			{Name: paramID, Help: helpParamID, Role: connector.ParamValue, Required: true},
 		},
 		MaxDataBytes: messageDataBytes,
 	}, digestRemoveOp)
 }
 
-func digestsOperation() contracts.Operation[*account] {
-	return contracts.NewOperation(contracts.OperationSpec{
+func digestsOperation() connector.Operation[*account] {
+	return connector.NewOperation(connector.OperationSpec{
 		Name: operationDigests, Help: "mail.op.digests", Resource: resourceMailbox, Effect: contracts.EffectRead,
-		Params:       []contracts.OperationParam{mailboxParam()},
+		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
 	}, digestsOp).WithText(digestsText)
 }
 
-func digestOperations() []contracts.Operation[*account] {
-	return []contracts.Operation[*account]{
+func digestOperations() []connector.Operation[*account] {
+	return []connector.Operation[*account]{
 		threadOperation(),
 		digestOperation(),
 		digestRemoveOperation(),

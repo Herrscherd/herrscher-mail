@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 )
 
 type attemptOutcome int
@@ -41,7 +41,7 @@ func (c *Client) BatchModify(ctx context.Context, request ModifyRequest) error {
 func (c *Client) write(ctx context.Context, path string, body any, idempotent bool) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return errors.Join(contracts.ErrConnectorUnsent, err)
+		return errors.Join(connector.ErrUnsent, err)
 	}
 	unknown := false
 	var lastErr error
@@ -55,7 +55,7 @@ func (c *Client) write(ctx context.Context, path string, body any, idempotent bo
 		}
 		unknown = unknown || outcome == outcomeAmbiguous
 		if outcome == outcomeUnsent && !unknown {
-			err = errors.Join(contracts.ErrConnectorUnsent, err)
+			err = errors.Join(connector.ErrUnsent, err)
 		}
 		if !outcome.retryable(idempotent) || attempt == maxAttempts {
 			return withOutcome(unknown, err)
@@ -120,7 +120,7 @@ func writeAnswer(response *http.Response) (time.Duration, attemptOutcome, error)
 	case status == http.StatusTooManyRequests || (status == http.StatusForbidden && quotaExceeded(raw)):
 		return retryAfterOf(response), outcomeThrottled, errors.Join(StatusError{Code: status}, closeErr)
 	case status == http.StatusForbidden:
-		return 0, outcomeRefused, errors.Join(contracts.ErrConnectorForbidden, StatusError{Code: status}, closeErr)
+		return 0, outcomeRefused, errors.Join(connector.ErrForbidden, StatusError{Code: status}, closeErr)
 	case status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
 		return 0, outcomeAmbiguous, errors.Join(StatusError{Code: status}, closeErr)
 	case status >= http.StatusInternalServerError:

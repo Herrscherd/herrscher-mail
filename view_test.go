@@ -7,18 +7,18 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func testView(t *testing.T, data, meta any) contracts.TextView {
+func testView(t *testing.T, data, meta any) connector.TextView {
 	t.Helper()
 	raw, err := json.Marshal(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := contracts.TextView{
+	view := connector.TextView{
 		Target: mustName(t), Data: raw,
 		Text: func(key string, params map[string]any) string { return fmt.Sprintf("%s %v", key, params) },
 	}

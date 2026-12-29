@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	contracts "github.com/Herrscherd/herrscher-contracts"
+	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/gmail"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -23,7 +23,7 @@ func ruleFuture() time.Time {
 	return time.Date(2099, 1, 1, 9, 0, 0, 0, time.UTC)
 }
 
-func ruleMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contracts.Connector, contracts.ConnectorConfig) {
+func ruleMailbox(t *testing.T) (*fakeGmail, *connector.Instance, *connector.Connector, connector.Config) {
 	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{
@@ -34,37 +34,37 @@ func ruleMailbox(t *testing.T) (*fakeGmail, *contracts.ConnectorInstance, *contr
 	fake.add(gmailMessage("n3", "Shop <a@shop.example>", "Colis ancien", "Ancien", []string{"INBOX"}, time.Date(2000, 1, 1, 9, 0, 0, 0, time.UTC)))
 	fake.add(gmailMessage("n1", "Shop <a@shop.example>", "Colis", "Il arrive demain", []string{"INBOX", "UNREAD"}, ruleFuture()))
 	fake.add(gmailMessage("n2", "Friend <friend@mail.example>", "Plan", "On se voit", []string{"INBOX"}, ruleFuture()))
-	instance, connector, config := builtMailbox(t, fake)
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+	instance, conn, config := builtMailbox(t, fake)
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
-	return fake, instance, connector, config
+	return fake, instance, conn, config
 }
 
-func setRule(instance *contracts.ConnectorInstance, config contracts.ConnectorConfig, name, actions string, conditions map[string]string) error {
+func setRule(instance *connector.Instance, config connector.Config, name, actions string, conditions map[string]string) error {
 	values := map[string]string{paramRuleName: name, paramRuleActions: actions}
 	maps.Copy(values, conditions)
-	_, err := instance.Run(context.Background(), operationRuleSet, contracts.OperationCall{Target: config.Instance, Values: values})
+	_, err := instance.Run(context.Background(), operationRuleSet, connector.OperationCall{Target: config.Instance, Values: values})
 	return err
 }
 
-func ruleCall(config contracts.ConnectorConfig, values map[string]string) contracts.OperationCall {
-	return contracts.OperationCall{Target: config.Instance, Values: values}
+func ruleCall(config connector.Config, values map[string]string) connector.OperationCall {
+	return connector.OperationCall{Target: config.Instance, Values: values}
 }
 
-func ruleSync(t *testing.T, connector *contracts.Connector, config contracts.ConnectorConfig, fake *fakeGmail) {
+func ruleSync(t *testing.T, conn *connector.Connector, config connector.Config, fake *fakeGmail) {
 	t.Helper()
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestRuleAppliesItsActionsOnceToTheMatchingNewMessages(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star,label:Projets", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) || !slices.Contains(got, "Label_1") {
 		t.Fatalf("remote labels of n1 = %v, want STARRED and Label_1", got)
 	}
@@ -72,44 +72,44 @@ func TestRuleAppliesItsActionsOnceToTheMatchingNewMessages(t *testing.T) {
 		t.Errorf("remote labels of n2 = %v, the rule does not match it", got)
 	}
 	sent := modifyCount(fake)
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := modifyCount(fake); got != sent {
 		t.Errorf("a second pass sent %d more remote writes, want none: a rule applies once per message", got-sent)
 	}
 }
 
 func TestRuleNeverAppliesToAMessageOlderThanItself(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n3"); slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of the message dated 2000 = %v, a rule created later never touches it", got)
 	}
 }
 
 func TestRuleFailedRemoteWriteStaysPendingForTheNextPass(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "label:Projets", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
 	fake.modifyRefused = true
-	if err := connector.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
+	if err := conn.Sync(context.Background(), config, tokenSecrets{token: fake.token}); err == nil {
 		t.Fatal("a refused remote write went unreported by the sync pass")
 	}
 	if got := fake.labelsOf("n1"); slices.Contains(got, "Label_1") {
 		t.Fatalf("remote labels of n1 = %v after a refused write", got)
 	}
 	fake.modifyRefused = false
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, "Label_1") {
 		t.Errorf("remote labels of n1 = %v, the pending rule was never applied", got)
 	}
 }
 
 func TestRuleFirstRuleWinsOnContradictoryActions(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	conditions := map[string]string{paramQuery: "Colis"}
 	if err := setRule(instance, config, "first", "star", conditions); err != nil {
 		t.Fatal(err)
@@ -117,19 +117,19 @@ func TestRuleFirstRuleWinsOnContradictoryActions(t *testing.T) {
 	if err := setRule(instance, config, "second", "unstar", conditions); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the first rule to star it lost to the second", got)
 	}
 }
 
 func TestRuleMissingLabelIsSignalledWithoutStoppingTheOtherActions(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star,label:Projets", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
 	fake.labels = fake.labels[:2]
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	if got := fake.labelsOf("n1"); !slices.Contains(got, mailbox.StarredLabel) {
 		t.Errorf("remote labels of n1 = %v, the star was lost to the missing label", got)
 	}
@@ -334,11 +334,11 @@ func TestRuleTestListsTheMatchesWithoutWritingThenRemoveForgetsIt(t *testing.T) 
 }
 
 func TestRuleLsGroupListsOnlyTheMatchesOfThatRule(t *testing.T) {
-	fake, instance, connector, config := ruleMailbox(t)
+	fake, instance, conn, config := ruleMailbox(t)
 	if err := setRule(instance, config, "shop", "star", map[string]string{paramQuery: "Colis"}); err != nil {
 		t.Fatal(err)
 	}
-	ruleSync(t, connector, config, fake)
+	ruleSync(t, conn, config, fake)
 	output, err := instance.Run(context.Background(), operationLs, ruleCall(config, map[string]string{paramGroup: "shop"}))
 	if err != nil {
 		t.Fatal(err)
