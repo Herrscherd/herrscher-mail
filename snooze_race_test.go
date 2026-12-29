@@ -65,7 +65,7 @@ func TestAWriteThatGivesUpWaitingForAReleaseIsUnsent(t *testing.T) {
 		t.Error(syncErr)
 	}
 	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("a snooze that gave up waiting = %v, want ErrConnectorUnsent and the deadline", err)
+		t.Errorf("a snooze that gave up waiting = %v, want connector.ErrUnsent and the deadline", err)
 	}
 	if sent != 0 {
 		t.Errorf("%d writes reached Gmail while the release was in flight", sent)
@@ -82,7 +82,7 @@ func TestAWriteCancelledBeforeItStartsIsAlwaysUnsent(t *testing.T) {
 			return nil
 		})
 		if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, context.Canceled) {
-			t.Fatalf("a cancelled write = %v, want ErrConnectorUnsent and the cancellation", err)
+			t.Fatalf("a cancelled write = %v, want connector.ErrUnsent and the cancellation", err)
 		}
 	}
 }

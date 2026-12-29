@@ -594,7 +594,7 @@ func TestHeaderBreaksAndBadAddressesAreRefusedAsUnsent(t *testing.T) {
 				t.Fatalf("write = %v, want %v", err, tc.want)
 			}
 			if !errors.Is(err, connector.ErrUnsent) {
-				t.Errorf("write = %v, want it marked ErrConnectorUnsent", err)
+				t.Errorf("write = %v, want it marked connector.ErrUnsent", err)
 			}
 		})
 	}
@@ -610,7 +610,7 @@ func TestAttachmentsAreSanitizedCountedAndCapped(t *testing.T) {
 	}
 	oversized := io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1)
 	if _, err := attachTo(t, instance, config, id, "big.bin", oversized); !errors.Is(err, connector.ErrTooLarge) {
-		t.Fatalf("oversized attach = %v, want ErrConnectorTooLarge", err)
+		t.Fatalf("oversized attach = %v, want connector.ErrTooLarge", err)
 	}
 	entries, err := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(id)))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -780,7 +780,7 @@ func TestStageAttachmentRefusesAStreamOverTheCapItself(t *testing.T) {
 	const identifier = "0123abcd"
 	_, stageErr := lib.StageAttachment(identifier, io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
 	if !errors.Is(stageErr, connector.ErrTooLarge) {
-		t.Fatalf("stageAttachment over the cap = %v, want ErrConnectorTooLarge", stageErr)
+		t.Fatalf("stageAttachment over the cap = %v, want connector.ErrTooLarge", stageErr)
 	}
 	entries, readErr := os.ReadDir(filepath.Join(instanceRoot(config), draftFilesDir(identifier)))
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
@@ -802,7 +802,7 @@ func TestAnOversizedCopyThatCannotBeRemovedReportsBothErrors(t *testing.T) {
 	}
 	_, stageErr := lib.StageAttachment("0123abcd", io.LimitReader(zeroes{}, mailbox.MaxAttachmentBytes+1))
 	if !errors.Is(stageErr, connector.ErrTooLarge) || !errors.Is(stageErr, removeErr) {
-		t.Fatalf("StageAttachment = %v, want ErrConnectorTooLarge joined with the failed removal", stageErr)
+		t.Fatalf("StageAttachment = %v, want connector.ErrTooLarge joined with the failed removal", stageErr)
 	}
 }
 
@@ -878,7 +878,7 @@ func TestAFailedDiscardKeepsTheDraftSoItCanBeRetried(t *testing.T) {
 	}
 	for _, identifier := range []string{"absent", "../absent"} {
 		if _, err := discard(locked)(t.Context(), box, draftCall(t, config, map[string]string{paramID: identifier})); !errors.Is(err, connector.ErrUnsent) {
-			t.Errorf("discard of %q refused before the removal = %v, want it marked ErrConnectorUnsent", identifier, err)
+			t.Errorf("discard of %q refused before the removal = %v, want it marked connector.ErrUnsent", identifier, err)
 		}
 	}
 	if err := draftStore(root).DiscardDraft(draft.ID); err != nil {

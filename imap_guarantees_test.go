@@ -286,7 +286,7 @@ func refuseWrite(t *testing.T, instance *connector.Instance, target contracts.Co
 	fillRequiredParams(t, &call, spec)
 	_, err := instance.Run(t.Context(), spec.Name, call)
 	if !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-		t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", spec.Name, err)
+		t.Errorf("%s = %v, want ErrIMAPReadOnly wrapped in connector.ErrUnsent", spec.Name, err)
 	}
 }
 

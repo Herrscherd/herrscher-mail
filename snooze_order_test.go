@@ -31,7 +31,7 @@ func TestASnoozeIsRefusedBeforeAnyRemoteWriteWhenTheDatesFileIsUnreadable(t *tes
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: "0a1", paramUntil: inOneHour()})
 	_, err := instance.Run(context.Background(), operationSnooze, call)
 	if !errors.Is(err, ErrSnoozesUnreadable) || !errors.Is(err, connector.ErrUnsent) {
-		t.Fatalf("snooze with an unreadable dates file = %v, want ErrSnoozesUnreadable and ErrConnectorUnsent", err)
+		t.Fatalf("snooze with an unreadable dates file = %v, want ErrSnoozesUnreadable and connector.ErrUnsent", err)
 	}
 	if modifyCount(fake) != before {
 		t.Error("a snooze was sent to Gmail although its date could not be stored")

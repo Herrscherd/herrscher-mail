@@ -341,10 +341,10 @@ func TestIMAPChangesAreRefusedBeforeAnyNetworkCall(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	a := imapAccount(t, imapConfig(t, fake, securityTLS, nil), fakeIMAPPassword)
 	if _, err := a.edit(t.Context(), connector.OperationCall{}, nil); !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-		t.Fatalf("edit = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", err)
+		t.Fatalf("edit = %v, want ErrIMAPReadOnly wrapped in connector.ErrUnsent", err)
 	}
 	if _, err := a.outbox().queue(t.Context(), nil, connector.OperationCall{}, time.Now()); !errors.Is(err, connector.ErrUnsent) || !errors.Is(err, ErrIMAPReadOnly) {
-		t.Fatalf("queue = %v, want ErrIMAPReadOnly wrapped in ErrConnectorUnsent", err)
+		t.Fatalf("queue = %v, want ErrIMAPReadOnly wrapped in connector.ErrUnsent", err)
 	}
 	if got := len(fake.bodiesFetched()) + fake.sent(""); got != 0 {
 		t.Fatalf("the refused writes reached the server %d times", got)
