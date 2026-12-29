@@ -175,4 +175,7 @@ func TestIMAPMovedIdentityLeavesEveryRetiredList(t *testing.T) {
 	if got := s.state.Folders["Archive"].Retired; len(got) != 0 {
 		t.Fatalf("Archive Retired = %v, want the moved identity removed", got)
 	}
+	if got := s.state.Folders["Trash"].Retired; len(got) != 0 {
+		t.Fatalf("Trash Retired = %v, want nothing retired by the arrival", got)
+	}
 }

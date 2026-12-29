@@ -74,9 +74,6 @@ func (s *imapSync) run(ctx context.Context) error {
 	if err := s.loadState(); err != nil {
 		return err
 	}
-	if err := s.applyMoves(); err != nil {
-		return err
-	}
 	s.observed = s.guard.now()
 	listed, err := s.conn.list()
 	if err != nil {

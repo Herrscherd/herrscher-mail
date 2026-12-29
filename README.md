@@ -109,9 +109,13 @@ Sync:
   fails, skips a folder name or stops on its budget keeps them.
 - A message is identified by its folder, its UIDVALIDITY and its UID. A copy in
   another folder is a separate entry. A move made by this client keeps the
-  identity when the server answers with COPYUID: the next pass moves the entry
-  to the arrival UID. A move made by another client, or one without COPYUID,
-  appears as a removal plus an addition.
+  identity when the server answers with COPYUID: each folder read applies the
+  journal first, so the entry is at the arrival UID before that folder is
+  compared with the server. A move that lands after the arrival folder has applied
+  the journal, and before that folder is read, is journaled for the next pass
+  only: the copy read in that interval gets a provisional identity, which the next
+  pass replaces. A move made by another client, or one without COPYUID, appears
+  as a removal plus an addition.
 - Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
   before the body is downloaded. When the header is cut at 64 KiB, the address
   fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are
@@ -155,10 +159,16 @@ Writes:
   UID, which the server never reuses within the same UIDVALIDITY, so it reaches no
   other message. A journal that cannot be read refuses the writes and the pass
   with `ErrIMAPMoves`, and nothing is written or deleted.
-- The pass applies the journal before it lists the server, then saves the state,
-  then removes only the entries it applied, so applying it twice gives the same
-  state. An entry whose UIDVALIDITY differs from the one of its arrival folder is
-  dropped. Another identity found on the arrival UID is retired.
+- Each folder read applies the journal before it reads that folder's state. The
+  pass then saves the state and removes only the entries it applied, so applying
+  an entry twice gives the same state. The journal keeps one entry per identity:
+  a new entry replaces the older one, and a replacement written during the pass
+  survives. An entry whose UIDVALIDITY differs from the one of its arrival folder
+  is dropped. When the arrival UID already holds another identity, the move is
+  applied only if both local messages have the same non-empty Message-ID. Any
+  other case abandons the move before any change, so the move becomes a removal
+  plus an addition, and a disk read error is returned. Outside such collisions,
+  COPYUID is trusted.
 - Before the first write, every folder where the change sets a flag or that a
   message leaves is selected read-write in the same session. Nothing at all is
   written when one of them opens read only (`ErrIMAPFolderReadOnly`), has
