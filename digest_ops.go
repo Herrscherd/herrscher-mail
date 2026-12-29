@@ -27,16 +27,20 @@ func threadOp(_ context.Context, box *account, call contracts.OperationCall) (co
 		return contracts.OperationOutput{}, err
 	}
 	visible := box.exclusions.Keep(lib.List())
-	index := mailbox.VisibleIndex(visible)
 	members := mailbox.InThread(visible, message.Thread)
 	listing := threadListing{Thread: message.Thread, Messages: []fullMessage{}, Total: len(members)}
 	if len(members) > maxThreadMessages {
 		listing.Truncated = true
 		members = members[len(members)-maxThreadMessages:]
 	}
-	for index := range members {
-		listing.Messages = append(listing.Messages, full(members[index], layout))
+	for position := range members {
+		stored, err := lib.Get(members[position].ID)
+		if err != nil {
+			return contracts.OperationOutput{}, err
+		}
+		listing.Messages = append(listing.Messages, full(stored, layout))
 	}
+	index := mailbox.VisibleIndex(visible)
 	if digest, found := set.Find(message.Thread); found && digest.Holds(index) {
 		listing.Digest = digestViewOf(digest, index)
 	}
@@ -44,63 +48,60 @@ func threadOp(_ context.Context, box *account, call contracts.OperationCall) (co
 }
 
 func digestOp(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	identifier, _ := call.Value(paramID)
 	text, _ := call.Value(paramSummary)
-	raw, _ := call.Value(paramPoints)
-	folder := call.Path(paramFolder).String()
-	if !mailbox.ValidMessageID(identifier) {
-		return contracts.OperationOutput{}, ErrNoMessage
-	}
-	layout, err := box.placement()
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	if !layout.Known(folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
-	}
-	guard := box.guards.of(box.root)
-	var digest mailbox.Digest
-	err = guard.hold(func() error {
-		lib, openErr := box.openLibrary()
-		if openErr != nil {
-			return openErr
-		}
-		digest, err = box.writeDigest(lib, layout, folder, identifier, text, mailbox.SplitPoints(raw))
+	points, _ := call.Value(paramPoints)
+	var written digestChange
+	err := box.onThreadOf(call, func(lib *library, message mailbox.Message) error {
+		digest, err := box.writeDigest(lib, message, text, mailbox.SplitPoints(points))
+		written = digestChange{ID: message.ID, Thread: digest.Thread, Covered: len(digest.Covered)}
 		return err
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: digestChange{ID: identifier, Thread: digest.Thread, Covered: len(digest.Covered)}}, nil
+	return contracts.OperationOutput{Data: written}, nil
 }
 
 func digestRemoveOp(_ context.Context, box *account, call contracts.OperationCall) (contracts.OperationOutput, error) {
-	identifier, _ := call.Value(paramID)
-	folder := call.Path(paramFolder).String()
-	if !mailbox.ValidMessageID(identifier) {
-		return contracts.OperationOutput{}, ErrNoMessage
-	}
-	layout, err := box.placement()
-	if err != nil {
-		return contracts.OperationOutput{}, err
-	}
-	if !layout.Known(folder) {
-		return contracts.OperationOutput{}, ErrUnknownFolder
-	}
-	guard := box.guards.of(box.root)
-	var removed bool
-	err = guard.hold(func() error {
-		lib, openErr := box.openLibrary()
-		if openErr != nil {
-			return openErr
-		}
-		removed, err = box.clearDigest(lib, layout, folder, identifier)
+	var removal digestRemoval
+	err := box.onThreadOf(call, func(lib *library, message mailbox.Message) error {
+		removed, err := clearDigest(lib, message.Thread)
+		removal = digestRemoval{ID: message.ID, Removed: removed}
 		return err
 	})
 	if err != nil {
 		return contracts.OperationOutput{}, err
 	}
-	return contracts.OperationOutput{Data: digestRemoval{ID: identifier, Removed: removed}}, nil
+	return contracts.OperationOutput{Data: removal}, nil
+}
+
+func (a *account) onThreadOf(call contracts.OperationCall, change func(lib *library, message mailbox.Message) error) error {
+	identifier, _ := call.Value(paramID)
+	folder := call.Path(paramFolder).String()
+	if !mailbox.ValidMessageID(identifier) {
+		return ErrNoMessage
+	}
+	layout, err := a.placement()
+	if err != nil {
+		return err
+	}
+	if !layout.Known(folder) {
+		return ErrUnknownFolder
+	}
+	return a.guards.of(a.root).hold(func() error {
+		lib, err := a.openLibrary()
+		if err != nil {
+			return err
+		}
+		if err = a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
+			return err
+		}
+		message, err := lib.Get(identifier)
+		if err != nil {
+			return err
+		}
+		return change(lib, message)
+	})
 }
 
 func digestsOp(_ context.Context, box *account, _ contracts.OperationCall) (contracts.OperationOutput, error) {

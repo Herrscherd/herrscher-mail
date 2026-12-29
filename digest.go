@@ -85,10 +85,6 @@ func (l *library) Digests() (mailbox.DigestSet, error) {
 	return set, err
 }
 
-func (l *library) SaveDigests(set mailbox.DigestSet) error {
-	return l.Store.SaveDigests(set)
-}
-
 func digestViewOf(digest mailbox.Digest, visible map[string]mailbox.Message) *digestView {
 	return &digestView{Text: digest.Text, Points: digest.Points, Written: digest.Written, Stale: digest.Stale(visible)}
 }

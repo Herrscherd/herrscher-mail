@@ -6,23 +6,16 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-func (a *account) writeDigest(lib *library, layout placement, folder, identifier, text string, points []string) (mailbox.Digest, error) {
-	if err := a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
-		return mailbox.Digest{}, err
-	}
-	message, err := lib.Get(identifier)
-	if err != nil {
-		return mailbox.Digest{}, err
-	}
+func (a *account) writeDigest(lib *library, last mailbox.Message, text string, points []string) (mailbox.Digest, error) {
 	set, err := lib.Digests()
 	if err != nil {
 		return mailbox.Digest{}, err
 	}
-	covered, found := mailbox.CoveredBy(a.exclusions.Keep(lib.List()), message.Thread, identifier)
+	covered, found := mailbox.CoveredBy(a.exclusions.Keep(lib.List()), last.Thread, last.ID)
 	if !found {
 		return mailbox.Digest{}, ErrNoMessage
 	}
-	digest, err := mailbox.NewDigest(message.Thread, text, points, covered, a.clock())
+	digest, err := mailbox.NewDigest(last.Thread, text, points, covered, a.clock())
 	if err != nil {
 		return mailbox.Digest{}, ErrBadDigest
 	}
@@ -30,20 +23,15 @@ func (a *account) writeDigest(lib *library, layout placement, folder, identifier
 	return digest, lib.SaveDigests(kept)
 }
 
-func (a *account) clearDigest(lib *library, layout placement, folder, identifier string) (bool, error) {
-	if err := a.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
-		return false, err
-	}
-	message, err := lib.Get(identifier)
-	if err != nil {
-		return false, err
-	}
+func clearDigest(lib *library, thread string) (bool, error) {
 	set, err := lib.Digests()
 	if err != nil {
 		return false, err
 	}
-	_, had := set.Find(message.Thread)
-	return had, lib.SaveDigests(set.Keep(func(digest mailbox.Digest) bool { return digest.Thread != message.Thread }))
+	if _, found := set.Find(thread); !found {
+		return false, nil
+	}
+	return true, lib.SaveDigests(set.Keep(func(digest mailbox.Digest) bool { return digest.Thread != thread }))
 }
 
 func (a *account) eraseExcludedDigests(lib *library) error {

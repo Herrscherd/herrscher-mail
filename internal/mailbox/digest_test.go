@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -45,6 +46,17 @@ func TestANewDigestKeepsItsOwnCopies(t *testing.T) {
 	covered[1] = "changé"
 	if digest.Points[0] != "un" || digest.Covered[1] != "b" || digest.Last() != "b" {
 		t.Fatalf("digest = %+v, want copies that ignore later changes", digest)
+	}
+}
+
+func TestADigestWithoutPointsHoldsAnEmptyList(t *testing.T) {
+	digest, err := NewDigest("t", "texte", nil, []string{"a"}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(digest)
+	if err != nil || !strings.Contains(string(encoded), `"points":[]`) {
+		t.Fatalf("digest = %s, %v, want an empty list of points", encoded, err)
 	}
 }
 

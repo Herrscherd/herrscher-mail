@@ -162,6 +162,10 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.Prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
+	erasure := guard.hold(func() error { return a.eraseExcludedDigests(lib) })
+	if erasure != nil && !errors.Is(erasure, ErrDigestsUnreadable) {
+		return errors.Join(departErr, erasure)
+	}
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, err)
 	}
@@ -170,7 +174,7 @@ func (a *account) sync(ctx context.Context) error {
 	complete, passErr := a.pass(ctx, lib, depart)
 	report := &syncReport{started: passStarted, failed: passErr != nil || !complete}
 	followErr := a.followUp(guard, a.clock(), report)
-	return errors.Join(departErr, passErr, followErr, a.tidy(guard, lib, started))
+	return errors.Join(departErr, erasure, passErr, followErr, a.tidy(guard, lib, started))
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
@@ -188,11 +192,7 @@ func (a *account) tidy(guard *mailboxGuard, lib *library, started uint64) error 
 			}
 			current = fresh
 		}
-		erasure := a.eraseExcludedDigests(current)
-		if erasure != nil && !errors.Is(erasure, ErrDigestsUnreadable) {
-			return errors.Join(erasure, a.closePass(current, changedByOperator))
-		}
-		localErr := errors.Join(erasure, current.DropWhere(a.exclusions.ExcludesMessage), a.evict(current))
+		localErr := errors.Join(current.DropWhere(a.exclusions.ExcludesMessage), a.evict(current))
 		return errors.Join(localErr, a.closePass(current, changedByOperator))
 	})
 }

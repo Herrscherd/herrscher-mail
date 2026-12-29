@@ -36,7 +36,7 @@ func NewDigest(thread, text string, points, covered []string, written time.Time)
 	if text == "" || len(text) > MaxDigestBytes || len(points) > MaxDigestPoints || len(covered) == 0 || !pointsFit(points) {
 		return Digest{}, ErrBadDigest
 	}
-	return Digest{Thread: thread, Text: text, Points: slices.Clone(points), Covered: slices.Clone(covered), Written: written}, nil
+	return Digest{Thread: thread, Text: text, Points: append([]string{}, points...), Covered: slices.Clone(covered), Written: written}, nil
 }
 
 func pointsFit(points []string) bool {

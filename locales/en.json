@@ -1107,7 +1107,7 @@
   {
     "id": "mail.op.thread",
     "description": "Help of the operation thread",
-    "other": "list the messages of a thread, oldest first, with its summary and its state"
+    "other": "read the messages of a thread, oldest first, with its summary and its state"
   },
   {
     "id": "mail.op.digest",

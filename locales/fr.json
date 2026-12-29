@@ -1107,7 +1107,7 @@
   {
     "id": "mail.op.thread",
     "description": "Help of the operation thread",
-    "other": "lister les messages d'un fil, du plus ancien au plus récent, avec son résumé et son état"
+    "other": "lire les messages d'un fil, du plus ancien au plus récent, avec son résumé et son état"
   },
   {
     "id": "mail.op.digest",
