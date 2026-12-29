@@ -84,7 +84,9 @@ func TestAFolderNameStaysOneQuotedArgument(t *testing.T) {
 func TestACommandWithALineBreakIsRefusedBeforeAnyWrite(t *testing.T) {
 	c := cutClient(t)
 	for _, name := range []string{"a\r\nT9 LOGOUT", "a\rb", "a\nb", "a\x00b"} {
-		commands := map[string]error{"move": c.Move(1, name), "copy": c.Copy(1, name)}
+		_, moveErr := c.Move(1, name)
+		_, copyErr := c.Copy(1, name)
+		commands := map[string]error{"move": moveErr, "copy": copyErr}
 		_, commands["select"] = c.Select(name)
 		_, commands["examine"] = c.Examine(name)
 		for verb, err := range commands {
