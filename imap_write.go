@@ -138,7 +138,6 @@ type imapWriter struct {
 	link    *imapLink
 	caps    imap.Capabilities
 	boxes   []imap.Folder
-	state   imapState
 	lib     *library
 	guard   *mailboxGuard
 	plan    imapPlan
@@ -174,11 +173,10 @@ func openIMAPWriter(lib *library, guard *mailboxGuard, link *imapLink) (*imapWri
 	if err != nil {
 		return nil, err
 	}
-	state, err := lib.imapState()
-	if err != nil {
+	if _, err := lib.imapState(); err != nil {
 		return nil, err
 	}
-	return &imapWriter{link: link, caps: caps, boxes: boxes, state: state, lib: lib, guard: guard}, nil
+	return &imapWriter{link: link, caps: caps, boxes: boxes, lib: lib, guard: guard}, nil
 }
 
 func (w *imapWriter) relabel(_ context.Context, ids []string, change mailbox.Change) error {
