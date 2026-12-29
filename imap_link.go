@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
 )
@@ -58,6 +59,39 @@ func (l *imapLink) fetchAddresses(uid uint32) (imap.Section, bool, error) {
 func (l *imapLink) fetchBody(uid uint32) (imap.Section, bool, error) {
 	section, found, err := l.client.FetchBody(uid)
 	return section, found, translateIMAPError(err)
+}
+
+func (l *imapLink) selectWritable(name string) (imap.Selection, error) {
+	selection, err := l.client.Select(name)
+	return selection, translateIMAPError(err)
+}
+
+func (l *imapLink) capabilities() (imap.Capabilities, error) {
+	found, err := l.client.Capabilities()
+	return found, translateIMAPError(err)
+}
+
+func (l *imapLink) setFlag(uids []uint32, flag string, on bool) error {
+	return translateWriteError(l.client.SetFlag(uids, flag, on))
+}
+
+func (l *imapLink) move(uid uint32, destination string) error {
+	return translateWriteError(l.client.Move(uid, destination))
+}
+
+func (l *imapLink) copyTo(uid uint32, destination string) error {
+	return translateWriteError(l.client.Copy(uid, destination))
+}
+
+func (l *imapLink) expunge(uid uint32) error {
+	return translateWriteError(l.client.Expunge(uid))
+}
+
+func translateWriteError(err error) error {
+	if uncertain, found := errors.AsType[*imap.UncertainError](err); found {
+		return &unknownOutcomeError{err: translateIMAPError(uncertain.Cause)}
+	}
+	return translateIMAPError(err)
 }
 
 func (l *imapLink) fetchFlags(uids []uint32, since uint64) ([]imap.Fetch, error) {

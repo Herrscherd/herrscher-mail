@@ -66,12 +66,12 @@ following passes.
 - A full message whose answer is too large or unreadable is stored with its
   headers and snippet and marked `truncated`.
 
-## IMAP (read only)
+## IMAP
 
 The `imap` kind reads a mailbox over IMAP, for example Proton Mail through
-Proton Mail Bridge. It is read only: nothing is written on the server and nothing is
-sent. Local drafts and follow-ups work as on a Gmail box. SMTP is not implemented
-yet.
+Proton Mail Bridge. Nothing is sent: SMTP is not implemented yet. Local drafts and
+follow-ups work as on a Gmail box. The only changes written to the server are the
+ones listed under Writes.
 
 Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
 default, or `starttls`; any other value is refused), `user`, `address` (the
@@ -137,10 +137,31 @@ Sync:
   file names, with bounds on depth, part count and size. A message that cannot
   be read is kept with its headers and marked `truncated`.
 
-Read only, refused before any network call with `ErrIMAPReadOnly`: edits,
-queued and scheduled sends, rules, and snooze. Peer-address search is refused
-with `ErrIMAPSearch`. The own address is the `address` setting, so no state
-file is read.
+Writes:
+- Marking read and starred sets `\Seen` and `\Flagged` on the server with
+  `UID STORE`. Archive, trash, spam and back to the inbox move the message: with
+  `UID MOVE` when the server offers MOVE, or with `UID COPY`, `\Deleted` and
+  `UID EXPUNGE` when it offers UIDPLUS. A server that offers neither refuses the
+  move (`ErrIMAPNoMove`). Archiving moves only what is in INBOX, and a message
+  already in the target folder stays there. A move changes the UID, so the message
+  shows as a removal plus an addition, as any move does.
+- Before the first write, every folder where the change sets a flag or that a
+  message leaves is selected read-write in the same session. Nothing at all is
+  written when one of them opens read only (`ErrIMAPFolderReadOnly`), has
+  another UIDVALIDITY than at the last sync (`ErrIMAPValidity`) or does not keep
+  a flag to write in PERMANENTFLAGS (`ErrIMAPFlagNotKept`), or when a special
+  folder is missing on the server, which the error names. A target folder whose
+  name holds a line break or a NUL is refused too (`ErrIMAPFolderName`): no
+  command ever carries one.
+- A command the server answers with NO or BAD changes nothing, and the local label
+  is kept. A connection cut after a command was sent is an unknown outcome: it is
+  reported as such and never replayed silently.
+- Refused before any network call: user labels (`ErrIMAPNoLabel`), snooze
+  (`ErrIMAPNoSnooze`), rules and sends (`ErrIMAPReadOnly`). Drafts are local, so
+  they are written as on Gmail.
+
+Peer-address search is refused with `ErrIMAPSearch`. The own address is the
+`address` setting, so no state file is read.
 
 Credentials: a non-ASCII user is refused by the settings before any connection,
 and a non-ASCII password before LOGIN (`ErrIMAPNonASCII`). LOGIN also refuses CR, LF and NUL in the user

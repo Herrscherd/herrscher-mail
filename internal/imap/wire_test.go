@@ -65,3 +65,32 @@ func TestARefusedCertificateIsNotReportedAsALostConnection(t *testing.T) {
 		t.Errorf("networkError = %v, want it to hold the cause of the refusal", err)
 	}
 }
+
+func TestAFolderNameStaysOneQuotedArgument(t *testing.T) {
+	cases := map[string]string{
+		`Archive`:         `"Archive"`,
+		`Say "hi"`:        `"Say \"hi\""`,
+		`a\b`:             `"a\\b"`,
+		`x" (\Deleted) "`: `"x\" (\\Deleted) \""`,
+		`&AOk-t&AOk-`:     `"&AOk-t&AOk-"`,
+	}
+	for name, want := range cases {
+		if got := quoteIMAP(name); got != want {
+			t.Errorf("quoteIMAP(%q) = %s, want %s", name, got, want)
+		}
+	}
+}
+
+func TestACommandWithALineBreakIsRefusedBeforeAnyWrite(t *testing.T) {
+	c := cutClient(t)
+	for _, name := range []string{"a\r\nT9 LOGOUT", "a\rb", "a\nb", "a\x00b"} {
+		commands := map[string]error{"move": c.Move(1, name), "copy": c.Copy(1, name)}
+		_, commands["select"] = c.Select(name)
+		_, commands["examine"] = c.Examine(name)
+		for verb, err := range commands {
+			if !errors.Is(err, ErrLineBreak) {
+				t.Errorf("%s %q = %v, want ErrLineBreak", verb, name, err)
+			}
+		}
+	}
+}

@@ -31,8 +31,17 @@ func (f Folder) DecodedName() string {
 
 // Selection is the state of an opened folder; Modseq is zero when the server does not report one.
 type Selection struct {
-	Validity uint32
-	Modseq   uint64
+	Validity  uint32
+	Modseq    uint64
+	Writable  bool
+	Permanent []string
+}
+
+// Keeps reports whether the folder stores the flag, which the server lists or covers with \*.
+func (s Selection) Keeps(flag string) bool {
+	return slices.ContainsFunc(s.Permanent, func(item string) bool {
+		return item == `\*` || strings.EqualFold(item, flag)
+	})
 }
 
 // Section is a part of a message, marked when it was cut at the bound of the client.
@@ -70,18 +79,29 @@ func (c *Client) List() ([]Folder, error) {
 
 // Examine opens a folder read-only.
 func (c *Client) Examine(name string) (Selection, error) {
-	reply, err := c.run("EXAMINE " + quoteIMAP(name))
+	return c.openFolder("EXAMINE " + quoteIMAP(name))
+}
+
+func (c *Client) openFolder(command string) (Selection, error) {
+	reply, err := c.run(command)
 	if err != nil {
 		return Selection{}, err
 	}
+	return selectionOf(reply)
+}
+
+func selectionOf(reply commandReply) (Selection, error) {
 	var selection Selection
 	for _, line := range reply.lines {
 		code := responseCode(line)
+		var err error
 		switch code.name {
 		case "UIDVALIDITY":
 			selection.Validity, err = parseUint32(code.argument)
 		case "HIGHESTMODSEQ":
 			selection.Modseq, err = parseUint64(code.argument)
+		case "PERMANENTFLAGS":
+			selection.Permanent = strings.Fields(strings.Trim(code.argument, "()"))
 		}
 		if err != nil {
 			return Selection{}, ErrMalformed
@@ -90,6 +110,7 @@ func (c *Client) Examine(name string) (Selection, error) {
 	if selection.Validity == 0 {
 		return Selection{}, ErrMalformed
 	}
+	selection.Writable = responseCode(reply.final).name == "READ-WRITE"
 	return selection, nil
 }
 
