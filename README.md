@@ -793,6 +793,41 @@ is written first: when that write is refused, no notice is raised or withdrawn. 
 the write of the notices is refused, a later sync or follow-up change makes up for it,
 even for a notice already acknowledged.
 
+## Thread summaries
+
+The plugin calls no model. The agent reads a thread, writes its summary and hands it to
+the box, which keeps it in `digests.json`, returns it and says when it is out of date.
+Nothing is sent to the mail server.
+
+- `mail thread` returns the visible messages of the thread of a message, oldest first,
+  each with its text, and the summary of the thread if there is one. Past 15 messages
+  only the newest are returned, and the cut is reported with the total.
+- `mail digest` writes the summary of a thread: a text of at most 8 KiB and at most 20
+  points of 300 bytes, one per line. The message it names is the last one the agent read:
+  the summary covers the visible messages of the thread up to that one, so a message that
+  arrived in the meantime makes it stale at once. A new summary replaces the previous one.
+- `mail digest-remove` removes the summary of a thread.
+- `mail digests` lists the summaries, the most recently written first, with the subject of
+  the last message covered and whether the summary is stale. It lists at most 200 of them,
+  and the cut is reported.
+
+`digest` and `digest-remove` name a folder, which must hold the message.
+
+A summary is stale when a visible message of its thread is not covered. It is hidden as
+soon as one message it covers is no longer visible: excluded, deleted, evicted, or, on an
+IMAP box, moved to another folder. An excluded message is answered like an absent one.
+
+When an exclusion covers a message of a summary, the next pass that reads the server erases
+the summary from the disk, at the pace at which the excluded messages leave the store: at
+most one every five minutes. A wake-up in between erases and reports nothing, and no
+operation shows the summary meanwhile. A summary keeps the domains of the messages it
+covers, so it is erased even when the message left the store before the exclusion was set.
+If it cannot be erased, that pass reports it, goes on, and the next one tries again. A pass
+erases no summary for another reason. Writing a summary drops those whose covered messages
+have all left the store. A `digests.json` that cannot be read is reported by each of these
+passes and by each operation on summaries, and is kept as it is: it does not stop the pass,
+and the excluded messages still leave the store.
+
 ## Errors
 
 Every error an operator can see has a catalogue key in `locales/en.json` and
