@@ -108,8 +108,10 @@ Sync:
   pass, and its state is dropped once every removal has succeeded. A pass that
   fails, skips a folder name or stops on its budget keeps them.
 - A message is identified by its folder, its UIDVALIDITY and its UID. A copy in
-  another folder is a separate entry, and a move appears as a removal plus an
-  addition.
+  another folder is a separate entry. A move made by this client keeps the
+  identity when the server answers with COPYUID: the next pass moves the entry
+  to the arrival UID. A move made by another client, or one without COPYUID,
+  appears as a removal plus an addition.
 - Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
   before the body is downloaded. When the header is cut at 64 KiB, the address
   fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are
@@ -143,8 +145,20 @@ Writes:
   `UID MOVE` when the server offers MOVE, or with `UID COPY`, `\Deleted` and
   `UID EXPUNGE` when it offers UIDPLUS. A server that offers neither refuses the
   move (`ErrIMAPNoMove`). Archiving moves only what is in INBOX, and a message
-  already in the target folder stays there. A move changes the UID, so the message
-  shows as a removal plus an addition, as any move does.
+  already in the target folder stays there. When the server answers a move or a
+  copy with COPYUID, the writer records the arrival (folder, UIDVALIDITY, UID) in
+  `imap_moves.json`, message by message and under the box lock, as soon as the
+  server confirms it. It never writes `imap.json`. A write sent before the next
+  pass finds the message at its arrival, read from that journal. Without COPYUID
+  nothing is recorded: the move is done, the message keeps its old UID until a
+  sync sees it removed and added, and a write before that sync targets the old
+  UID, which the server never reuses within the same UIDVALIDITY, so it reaches no
+  other message. A journal that cannot be read refuses the writes and the pass
+  with `ErrIMAPMoves`, and nothing is written or deleted.
+- The pass applies the journal before it lists the server, then saves the state,
+  then removes only the entries it applied, so applying it twice gives the same
+  state. An entry whose UIDVALIDITY differs from the one of its arrival folder is
+  dropped. Another identity found on the arrival UID is retired.
 - Before the first write, every folder where the change sets a flag or that a
   message leaves is selected read-write in the same session. Nothing at all is
   written when one of them opens read only (`ErrIMAPFolderReadOnly`), has
