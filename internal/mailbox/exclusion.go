@@ -70,10 +70,11 @@ func (e Exclusions) Excludes(headers ...string) bool {
 
 // ExcludesMessage reports whether a stored message is excluded, including when its domain list was cut.
 func (e Exclusions) ExcludesMessage(message Message) bool {
-	if e.Empty() {
-		return false
-	}
-	return message.DomainsCut || slices.ContainsFunc(message.Domains, e.matches)
+	return e.excludesAny(message.Domains, message.DomainsCut)
+}
+
+func (e Exclusions) excludesAny(domains []string, cut bool) bool {
+	return !e.Empty() && (cut || slices.ContainsFunc(domains, e.matches))
 }
 
 // Keep returns the messages that no exclusion removes, in their order.

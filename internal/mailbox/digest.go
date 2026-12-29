@@ -2,7 +2,6 @@ package mailbox
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -15,34 +14,39 @@ const (
 	MaxPointBytes   = 300
 )
 
-// ErrBadDigest refuses a summary that is empty, too long, or has too many or too long points.
-var ErrBadDigest = errors.New("a summary holds text, at most 20 points of 300 bytes each and 8 KiB of text")
-
-// Digest is the summary of a thread, written by the agent: its text and points, the messages it covers oldest first, and when it was written.
+// Digest is the summary of a thread, written by the agent: its text and points, the messages it covers oldest first with the domains of their addresses, and when it was written.
 type Digest struct {
-	Thread  string    `json:"thread"`
-	Text    string    `json:"text"`
-	Points  []string  `json:"points"`
-	Covered []string  `json:"covered"`
-	Written time.Time `json:"written"`
+	Thread     string    `json:"thread"`
+	Text       string    `json:"text"`
+	Points     []string  `json:"points"`
+	Covered    []string  `json:"covered"`
+	Domains    []string  `json:"domains"`
+	DomainsCut bool      `json:"domains_cut"`
+	Written    time.Time `json:"written"`
 }
 
 // DigestSet holds at most one summary per thread.
 type DigestSet []Digest
 
-// NewDigest checks a summary and keeps its own copies of the points and of the covered identifiers.
-func NewDigest(thread, text string, points, covered []string, written time.Time) (Digest, error) {
+// NewDigest builds the summary of the covered messages, and reports false when it is empty or out of bounds.
+func NewDigest(thread, text string, points []string, covered []Message, written time.Time) (Digest, bool) {
 	text = strings.TrimSpace(text)
 	if text == "" || len(text) > MaxDigestBytes || len(points) > MaxDigestPoints || len(covered) == 0 || !pointsFit(points) {
-		return Digest{}, ErrBadDigest
+		return Digest{}, false
 	}
-	return Digest{Thread: thread, Text: text, Points: append([]string{}, points...), Covered: slices.Clone(covered), Written: written}, nil
+	digest := Digest{Thread: thread, Text: text, Points: append([]string{}, points...), Written: written}
+	for index := range covered {
+		digest.Covered = append(digest.Covered, covered[index].ID)
+		digest.Domains = append(digest.Domains, covered[index].Domains...)
+		digest.DomainsCut = digest.DomainsCut || covered[index].DomainsCut
+	}
+	slices.Sort(digest.Domains)
+	digest.Domains = slices.Compact(digest.Domains)
+	return digest, true
 }
 
 func pointsFit(points []string) bool {
-	return !slices.ContainsFunc(points, func(point string) bool {
-		return point == "" || len(point) > MaxPointBytes
-	})
+	return !slices.ContainsFunc(points, func(point string) bool { return len(point) > MaxPointBytes })
 }
 
 // SplitPoints reads one point per line, without blank lines.
@@ -57,17 +61,13 @@ func SplitPoints(raw string) []string {
 }
 
 // CoveredBy lists the messages of the thread up to and including the last one read, oldest first, and reports whether that message is among them.
-func CoveredBy(visible []Message, thread, last string) ([]string, bool) {
+func CoveredBy(visible []Message, thread, last string) ([]Message, bool) {
 	members := InThread(visible, thread)
 	end := slices.IndexFunc(members, func(message Message) bool { return message.ID == last })
 	if end < 0 {
 		return nil, false
 	}
-	covered := make([]string, 0, end+1)
-	for index := range members[:end+1] {
-		covered = append(covered, members[index].ID)
-	}
-	return covered, true
+	return members[:end+1], true
 }
 
 // InThread lists the messages of a thread, oldest first.
@@ -96,6 +96,11 @@ func VisibleIndex(messages []Message) map[string]Message {
 // Last returns the identifier of the last message the summary covers.
 func (d Digest) Last() string {
 	return d.Covered[len(d.Covered)-1]
+}
+
+// ExcludedBy reports whether an exclusion covers a message of the summary, even one that has left the store.
+func (d Digest) ExcludedBy(exclusions Exclusions) bool {
+	return exclusions.excludesAny(d.Domains, d.DomainsCut)
 }
 
 // Holds reports whether every message the summary covers is still visible.

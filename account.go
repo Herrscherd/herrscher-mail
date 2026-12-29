@@ -102,7 +102,11 @@ func (a *account) visible() ([]mailbox.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.exclusions.Keep(lib.List()), nil
+	return a.visibleIn(lib), nil
+}
+
+func (a *account) visibleIn(lib *library) []mailbox.Message {
+	return a.exclusions.Keep(lib.List())
 }
 
 func (a *account) message(identifier string) (mailbox.Message, error) {
@@ -157,11 +161,8 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	erasure := guard.hold(func() error { return a.eraseExcludedDigests(lib) })
-	if erasure != nil && !errors.Is(erasure, ErrDigestsUnreadable) {
-		return errors.Join(departErr, erasure)
-	}
 	if err := guard.hold(lib.forgetLastSync); err != nil {
-		return errors.Join(departErr, err)
+		return errors.Join(departErr, erasure, err)
 	}
 	started := guard.now()
 	passStarted := a.clock()

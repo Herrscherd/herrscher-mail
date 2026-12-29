@@ -27,7 +27,7 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	visible := box.exclusions.Keep(lib.List())
+	visible := box.visibleIn(lib)
 	members := mailbox.InThread(visible, message.Thread)
 	listing := threadListing{Thread: message.Thread, Messages: []fullMessage{}, Total: len(members)}
 	if len(members) > maxThreadMessages {
@@ -115,21 +115,16 @@ func digestsOp(_ context.Context, box *account, _ connector.OperationCall) (conn
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	index := mailbox.VisibleIndex(box.exclusions.Keep(lib.List()))
-	var held []mailbox.Digest
-	for _, digest := range set {
-		if digest.Holds(index) {
-			held = append(held, digest)
-		}
-	}
+	index := mailbox.VisibleIndex(box.visibleIn(lib))
+	held := set.Keep(func(digest mailbox.Digest) bool { return digest.Holds(index) })
 	mailbox.NewestDigestsFirst(held)
 	listing := digestsListing{Entries: []digestEntry{}, Total: len(held)}
-	for _, digest := range held {
-		if len(listing.Entries) == ListMessages {
-			listing.Truncated = true
-			break
-		}
-		listing.Entries = append(listing.Entries, digestEntryOf(digest, index))
+	if len(held) > ListMessages {
+		listing.Truncated = true
+		held = held[:ListMessages]
+	}
+	for position := range held {
+		listing.Entries = append(listing.Entries, digestEntryOf(held[position], index))
 	}
 	return connector.OperationOutput{Data: listing}, nil
 }

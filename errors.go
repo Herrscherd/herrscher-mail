@@ -25,8 +25,9 @@ func (e returnPendingError) Unwrap() error {
 }
 
 type messageError struct {
-	text string
-	key  string
+	text   string
+	key    string
+	params map[string]any
 }
 
 func (e *messageError) Error() string {
@@ -38,7 +39,7 @@ func (e *messageError) MessageKey() string {
 }
 
 func (e *messageError) MessageParams() map[string]any {
-	return nil
+	return e.params
 }
 
 const (

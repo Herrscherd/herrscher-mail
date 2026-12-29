@@ -17,6 +17,7 @@ import (
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/i18n"
 )
 
 const (
@@ -329,23 +330,27 @@ func TestAFullThreadOfHeavyBoundedMessagesFitsTheOperationCeiling(t *testing.T) 
 }
 
 func TestAnUnreadableSummaryFileDoesNotBlockTheExclusion(t *testing.T) {
-	fake, conn, config := storedBankAndFriend(t)
-	path := filepath.Join(instanceRoot(config), digestsName)
-	if err := os.WriteFile(path, []byte("{pas du json"), 0o600); err != nil {
-		t.Fatal(err)
+	spoilings := map[string]func(path string) error{
+		"not json":   func(path string) error { return os.WriteFile(path, []byte("{pas du json"), 0o600) },
+		"not a file": func(path string) error { return os.Mkdir(path, 0o700) },
 	}
-	if err := syncOnce(conn, config, fake); !errors.Is(err, ErrDigestsUnreadable) {
-		t.Fatalf("sync error = %v, want ErrDigestsUnreadable", err)
-	}
-	ids := storedIDs(t, config)
-	if slices.Contains(ids, "b01") {
-		t.Error("a message excluded stayed on disk because the summaries were unreadable")
-	}
-	if !slices.Contains(ids, "b02") {
-		t.Error("a message that is not excluded was removed with the summaries")
-	}
-	if kept, err := os.ReadFile(path); err != nil || string(kept) != "{pas du json" {
-		t.Fatalf("summaries file = %q, %v, want kept as it was", kept, err)
+	for name, spoil := range spoilings {
+		t.Run(name, func(t *testing.T) {
+			fake, conn, config := storedBankAndFriend(t)
+			path := filepath.Join(instanceRoot(config), digestsName)
+			if err := spoil(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := syncOnce(conn, config, fake); !errors.Is(err, ErrDigestsUnreadable) {
+				t.Fatalf("sync error = %v, want ErrDigestsUnreadable", err)
+			}
+			if ids := storedIDs(t, config); !slices.Equal(ids, []string{"b02"}) {
+				t.Errorf("stored messages = %v, want the excluded one removed and b02 alone kept", ids)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatalf("summaries file stat error = %v, want it kept", err)
+			}
+		})
 	}
 }
 
@@ -366,7 +371,7 @@ func digestsOnDisk(t *testing.T, config connector.Config) string {
 	return string(raw)
 }
 
-func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
+func TestAFailedErasureIsReportedAndTriedAgainByTheNextPass(t *testing.T) {
 	base := syncWhen()
 	fake := newFakeGmail()
 	full := true
@@ -389,20 +394,17 @@ func TestAFailedErasureKeepsTheExcludedMessagesForTheNextPass(t *testing.T) {
 	if err := syncOnce(conn, hidden, fake); err == nil || refusals == 0 {
 		t.Fatalf("sync = %v after %d refused removals, want the failure of the erasure", err, refusals)
 	}
-	if !slices.Contains(storedIDs(t, config), "s1") {
-		t.Fatal("the excluded message left the store although its summary is still on disk")
+	if slices.Contains(storedIDs(t, config), "s1") {
+		t.Fatal("the excluded message is still stored because its summary could not be erased")
 	}
 	full = false
 	syncOK(t, conn, hidden, fake)
 	if left := digestsOnDisk(t, config); left != "" {
 		t.Fatalf("summaries = %q, want them erased by the next pass", left)
 	}
-	if slices.Contains(storedIDs(t, config), "s1") {
-		t.Fatal("the excluded message is still stored after the next pass")
-	}
 }
 
-func TestASummaryIsErasedWhenThePassAlsoRemovesTheExcludedMessage(t *testing.T) {
+func TestASummaryIsErasedWhenItsExcludedMessageHasAlreadyLeftTheStore(t *testing.T) {
 	base := syncWhen()
 	fake := newFakeGmail()
 	conn, config, instance := digestMailbox(t, fake, "", time.Now)
@@ -411,9 +413,13 @@ func TestASummaryIsErasedWhenThePassAlsoRemovesTheExcludedMessage(t *testing.T) 
 	writeSummary(t, instance, config, "s1", "Couvre la banque", "")
 
 	fake.remove("s1")
+	syncOK(t, conn, config, fake)
+	if slices.Contains(storedIDs(t, config), "s1") || digestsOnDisk(t, config) == "" {
+		t.Fatal("want the message gone and its summary still on disk before the exclusion")
+	}
 	syncOK(t, conn, excludingTheBank(config), fake)
 	if left := digestsOnDisk(t, config); left != "" {
-		t.Fatalf("summaries = %q, want none although the message left the service in the same pass", left)
+		t.Fatalf("summaries = %q, want none once the domain is excluded", left)
 	}
 }
 
@@ -566,5 +572,23 @@ func TestTheSummariesTextMarksTheStaleOnesAndTheCut(t *testing.T) {
 	want := "a1  mail.digest.state.stale map[]  2026-01-02T03:04:05Z  Plan\na2  mail.digest.state.current map[]  2026-01-02T03:04:05Z  Devis\nmail.digests.truncated map[Shown:2 Total:3]"
 	if text != want {
 		t.Fatalf("summaries text = %q, want %q", text, want)
+	}
+}
+
+func TestTheRefusalOfASummaryGivesItsBoundsInEachLanguage(t *testing.T) {
+	catalog, err := i18n.NewCatalog(nil, localeRoot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for language, bounds := range map[i18n.Language][]string{i18n.English: {"20 points", "300 bytes", "8 KiB"}, i18n.French: {"20 points", "300 octets", "8 Kio"}} {
+		text, err := catalog.Message(language, ErrBadDigest.MessageKey(), ErrBadDigest.MessageParams())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bound := range bounds {
+			if !strings.Contains(text, bound) {
+				t.Errorf("%v refusal = %q, want %q", language, text, bound)
+			}
+		}
 	}
 }

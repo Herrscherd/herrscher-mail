@@ -803,12 +803,13 @@ A summary is stale when a visible message of its thread is not covered. It is hi
 soon as one message it covers is no longer visible: excluded, deleted, evicted, or, on an
 IMAP box, moved to another folder. An excluded message is answered like an absent one.
 
-When an exclusion covers a message of a summary, the summary is erased from the disk at the
-start of the next pass, before any message leaves the store. If it cannot be erased, the
-pass stops there and the next one tries again. No other pass erases a summary. Writing a
-summary drops those whose covered messages have all left the store. A `digests.json` that
-cannot be read is reported by each pass and by each operation on summaries, and is kept as
-it is: it does not stop the pass, and the excluded messages still leave the store.
+When an exclusion covers a message of a summary, the next pass erases the summary from the
+disk. A summary keeps the domains of the messages it covers, so it is erased even when the
+message left the store before the exclusion was set. If it cannot be erased, the pass
+reports it, goes on, and the next one tries again. No other pass erases a summary. Writing
+a summary drops those whose covered messages have all left the store. A `digests.json`
+that cannot be read is reported by each pass and by each operation on summaries, and is
+kept as it is: it does not stop the pass, and the excluded messages still leave the store.
 
 ## Errors
 

@@ -3,10 +3,10 @@ package mail
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
@@ -14,6 +14,7 @@ import (
 
 const (
 	maxThreadMessages     = 15
+	bytesPerKiB           = 1 << 10
 	threadDataBytes       = 16 << 20
 	paramSummary          = "summary"
 	paramPoints           = "points"
@@ -32,7 +33,11 @@ const (
 )
 
 // ErrBadDigest refuses a summary that is empty, too long, or has too many or too long points.
-var ErrBadDigest = &messageError{text: "a summary holds text, at most 20 points of 300 bytes each and 8 KiB of text", key: keyBadDigest}
+var ErrBadDigest = &messageError{
+	text:   fmt.Sprintf("a summary holds text, at most %d points of %d bytes each and %d KiB of text", mailbox.MaxDigestPoints, mailbox.MaxPointBytes, mailbox.MaxDigestBytes/bytesPerKiB),
+	key:    keyBadDigest,
+	params: map[string]any{"Points": mailbox.MaxDigestPoints, "PointBytes": mailbox.MaxPointBytes, "TextKiB": mailbox.MaxDigestBytes / bytesPerKiB},
+}
 
 // ErrDigestsUnreadable reports a summary file that cannot be read, which is never rebuilt.
 var ErrDigestsUnreadable = &messageError{text: "the file of summaries cannot be read: it is kept as it is", key: keyDigestsUnreadable}
@@ -79,10 +84,10 @@ type digestRemoval struct {
 
 func (l *library) Digests() (mailbox.DigestSet, error) {
 	set, err := l.Store.Digests()
-	if errors.Is(err, disk.ErrCorrupt) {
+	if err != nil {
 		return nil, errors.Join(ErrDigestsUnreadable, err)
 	}
-	return set, err
+	return set, nil
 }
 
 func digestViewOf(digest mailbox.Digest, visible map[string]mailbox.Message) *digestView {

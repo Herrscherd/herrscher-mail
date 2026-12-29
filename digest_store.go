@@ -11,12 +11,12 @@ func (a *account) writeDigest(lib *library, last mailbox.Message, text string, p
 	if err != nil {
 		return mailbox.Digest{}, err
 	}
-	covered, found := mailbox.CoveredBy(a.exclusions.Keep(lib.List()), last.Thread, last.ID)
+	covered, found := mailbox.CoveredBy(a.visibleIn(lib), last.Thread, last.ID)
 	if !found {
 		return mailbox.Digest{}, ErrNoMessage
 	}
-	digest, err := mailbox.NewDigest(last.Thread, text, points, covered, a.clock())
-	if err != nil {
+	digest, fits := mailbox.NewDigest(last.Thread, text, points, covered, a.clock())
+	if !fits {
 		return mailbox.Digest{}, ErrBadDigest
 	}
 	kept := set.Put(digest).Keep(func(other mailbox.Digest) bool { return slices.ContainsFunc(other.Covered, lib.Has) })
@@ -36,19 +36,10 @@ func clearDigest(lib *library, thread string) (bool, error) {
 
 func (a *account) eraseExcludedDigests(lib *library) error {
 	set, err := lib.Digests()
-	if err != nil || len(set) == 0 {
+	if err != nil {
 		return err
 	}
-	excluded := make(map[string]bool)
-	messages := lib.List()
-	for index := range messages {
-		if a.exclusions.ExcludesMessage(messages[index]) {
-			excluded[messages[index].ID] = true
-		}
-	}
-	kept := set.Keep(func(digest mailbox.Digest) bool {
-		return !slices.ContainsFunc(digest.Covered, func(identifier string) bool { return excluded[identifier] })
-	})
+	kept := set.Keep(func(digest mailbox.Digest) bool { return !digest.ExcludedBy(a.exclusions) })
 	if len(kept) == len(set) {
 		return nil
 	}

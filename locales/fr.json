@@ -1137,7 +1137,7 @@
   {
     "id": "mail.error.bad_digest",
     "description": "Error for a summary that is empty or too large",
-    "other": "un résumé tient en texte, au plus 20 points de 300 octets chacun et 8 Kio de texte"
+    "other": "un résumé tient en texte, au plus {{.Points}} points de {{.PointBytes}} octets chacun et {{.TextKiB}} Kio de texte"
   },
   {
     "id": "mail.error.digests_unreadable",

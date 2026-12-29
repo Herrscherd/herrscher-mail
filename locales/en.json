@@ -1137,7 +1137,7 @@
   {
     "id": "mail.error.bad_digest",
     "description": "Error for a summary that is empty or too large",
-    "other": "a summary holds text, at most 20 points of 300 bytes each and 8 KiB of text"
+    "other": "a summary holds text, at most {{.Points}} points of {{.PointBytes}} bytes each and {{.TextKiB}} KiB of text"
   },
   {
     "id": "mail.error.digests_unreadable",
