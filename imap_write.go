@@ -108,23 +108,38 @@ func mentionsFolderLabel(change mailbox.Change) bool {
 }
 
 type imapPlace struct {
+	identity string
 	folder   string
 	uid      uint32
+	validity uint32
+}
+
+type imapGroupKey struct {
+	folder   string
 	validity uint32
 }
 
 type imapGroup struct {
 	folder   string
 	validity uint32
-	uids     []uint32
+	places   []imapPlace
 	moving   bool
+}
+
+func (g imapGroup) uids() []uint32 {
+	uids := make([]uint32, len(g.places))
+	for index, place := range g.places {
+		uids[index] = place.uid
+	}
+	return uids
 }
 
 type imapWriter struct {
 	link    *imapLink
 	caps    imap.Capabilities
 	boxes   []imap.Folder
-	state   imapState
+	lib     *library
+	guard   *mailboxGuard
 	plan    imapPlan
 	written bool
 }
@@ -141,7 +156,7 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 		link.logout()
 		link.close()
 	}
-	writer, err := openIMAPWriter(lib, link)
+	writer, err := openIMAPWriter(lib, p.guards.of(p.root), link)
 	if err != nil {
 		closer()
 		return nil, nil, unsent(err)
@@ -149,7 +164,7 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 	return writer, closer, nil
 }
 
-func openIMAPWriter(lib *library, link *imapLink) (*imapWriter, error) {
+func openIMAPWriter(lib *library, guard *mailboxGuard, link *imapLink) (*imapWriter, error) {
 	caps, err := link.capabilities()
 	if err != nil {
 		return nil, err
@@ -158,11 +173,10 @@ func openIMAPWriter(lib *library, link *imapLink) (*imapWriter, error) {
 	if err != nil {
 		return nil, err
 	}
-	state, err := lib.imapState()
-	if err != nil {
+	if _, err := lib.imapState(); err != nil {
 		return nil, err
 	}
-	return &imapWriter{link: link, caps: caps, boxes: boxes, state: state}, nil
+	return &imapWriter{link: link, caps: caps, boxes: boxes, lib: lib, guard: guard}, nil
 }
 
 func (w *imapWriter) relabel(_ context.Context, ids []string, change mailbox.Change) error {
@@ -214,37 +228,55 @@ func (w *imapWriter) concerned(groups []imapGroup, destination string) []imapGro
 }
 
 func (w *imapWriter) groupsOf(ids []string) ([]imapGroup, error) {
-	places := w.places()
-	byFolder := make(map[string]*imapGroup)
-	var order []string
+	places, err := w.places()
+	if err != nil {
+		return nil, err
+	}
+	byPlace := make(map[imapGroupKey]*imapGroup)
+	var order []imapGroupKey
 	for _, identifier := range ids {
 		place, found := places[identifier]
 		if !found {
 			return nil, ErrNoMessage
 		}
-		group, known := byFolder[place.folder]
+		key := imapGroupKey{folder: place.folder, validity: place.validity}
+		group, known := byPlace[key]
 		if !known {
 			group = &imapGroup{folder: place.folder, validity: place.validity}
-			byFolder[place.folder] = group
-			order = append(order, place.folder)
+			byPlace[key] = group
+			order = append(order, key)
 		}
-		group.uids = append(group.uids, place.uid)
+		group.places = append(group.places, place)
 	}
 	groups := make([]imapGroup, 0, len(order))
-	for _, folder := range order {
-		groups = append(groups, *byFolder[folder])
+	for _, key := range order {
+		groups = append(groups, *byPlace[key])
 	}
 	return groups, nil
 }
 
-func (w *imapWriter) places() map[string]imapPlace {
+func (w *imapWriter) places() (map[string]imapPlace, error) {
 	places := make(map[string]imapPlace)
-	for name, folder := range w.state.Folders {
-		for uid, identity := range folder.Known {
-			places[identity] = imapPlace{folder: name, uid: uid, validity: folder.Validity}
+	err := w.guard.hold(func() error {
+		state, err := w.lib.imapState()
+		if err != nil {
+			return err
 		}
-	}
-	return places
+		for name, folder := range state.Folders {
+			for uid, identity := range folder.Known {
+				places[identity] = imapPlace{identity: identity, folder: name, uid: uid, validity: folder.Validity}
+			}
+		}
+		moves, err := w.lib.imapMoves()
+		if err != nil {
+			return err
+		}
+		for _, move := range moves {
+			places[move.Identity] = imapPlace{identity: move.Identity, folder: move.Folder, uid: move.UID, validity: move.Validity}
+		}
+		return nil
+	})
+	return places, err
 }
 
 func (w *imapWriter) destination() (string, error) {
@@ -299,7 +331,7 @@ func (w *imapWriter) writeAll(groups []imapGroup, destination string) error {
 			return w.settle(err)
 		}
 		for _, write := range w.plan.flags {
-			if err := w.link.setFlag(group.uids, write.flag, write.on); err != nil {
+			if err := w.link.setFlag(group.uids(), write.flag, write.on); err != nil {
 				return w.settle(err)
 			}
 			w.written = true
@@ -307,8 +339,8 @@ func (w *imapWriter) writeAll(groups []imapGroup, destination string) error {
 		if !group.moving {
 			continue
 		}
-		for _, uid := range group.uids {
-			if err := w.relocate(uid, destination); err != nil {
+		for _, place := range group.places {
+			if err := w.relocate(place, destination); err != nil {
 				return w.settle(err)
 			}
 		}
@@ -316,22 +348,35 @@ func (w *imapWriter) writeAll(groups []imapGroup, destination string) error {
 	return nil
 }
 
-func (w *imapWriter) relocate(uid uint32, destination string) error {
+func (w *imapWriter) relocate(place imapPlace, destination string) error {
 	if w.caps.Move {
-		if err := w.link.move(uid, destination); err != nil {
+		copied, err := w.link.move(place.uid, destination)
+		if err != nil {
 			return err
 		}
 		w.written = true
-		return nil
+		return w.carry(place, destination, copied)
 	}
-	if err := w.link.copyTo(uid, destination); err != nil {
+	copied, err := w.link.copyTo(place.uid, destination)
+	if err != nil {
 		return err
 	}
 	w.written = true
-	if err := w.link.setFlag([]uint32{uid}, imapFlagDeleted, true); err != nil {
+	if err := w.carry(place, destination, copied); err != nil {
 		return err
 	}
-	return w.link.expunge(uid)
+	if err := w.link.setFlag([]uint32{place.uid}, imapFlagDeleted, true); err != nil {
+		return err
+	}
+	return w.link.expunge(place.uid)
+}
+
+func (w *imapWriter) carry(place imapPlace, destination string, copied imap.CopyUID) error {
+	if !copied.Found {
+		return nil
+	}
+	move := imapMove{Identity: place.identity, Folder: destination, Validity: copied.Validity, UID: copied.UID}
+	return w.guard.mutate([]string{place.identity}, func() error { return w.lib.appendIMAPMove(move) })
 }
 
 func (w *imapWriter) settle(err error) error {

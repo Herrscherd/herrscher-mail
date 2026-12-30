@@ -75,12 +75,14 @@ func (l *imapLink) setFlag(uids []uint32, flag string, on bool) error {
 	return translateWriteError(l.client.SetFlag(uids, flag, on))
 }
 
-func (l *imapLink) move(uid uint32, destination string) error {
-	return translateWriteError(l.client.Move(uid, destination))
+func (l *imapLink) move(uid uint32, destination string) (imap.CopyUID, error) {
+	copied, err := l.client.Move(uid, destination)
+	return copied, translateWriteError(err)
 }
 
-func (l *imapLink) copyTo(uid uint32, destination string) error {
-	return translateWriteError(l.client.Copy(uid, destination))
+func (l *imapLink) copyTo(uid uint32, destination string) (imap.CopyUID, error) {
+	copied, err := l.client.Copy(uid, destination)
+	return copied, translateWriteError(err)
 }
 
 func (l *imapLink) expunge(uid uint32) error {
