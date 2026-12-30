@@ -1136,7 +1136,7 @@
   },
   {
     "id": "mail.error.smtp_refused",
-    "description": "Error when the SMTP server refuses a command or the message, with its code and stage",
+    "description": "Error when the SMTP server refuses a command or the message, with its code",
     "other": "the SMTP server refused the message with code {{.Code}}"
   },
   {

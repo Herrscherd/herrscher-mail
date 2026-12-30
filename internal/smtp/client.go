@@ -276,9 +276,7 @@ func (c *Client) Send(sender string, recipients []string, message []byte) error 
 	switch {
 	case answer.code/100 == smtpClassOK:
 		return nil
-	case answer.code/100 == smtpClassTemp:
-		return &RefusedError{Code: answer.code, Stage: "delivery"}
-	case answer.code >= smtpPermanent:
+	case answer.code/100 == smtpClassTemp, answer.code >= smtpPermanent:
 		return &RefusedError{Code: answer.code, Stage: "delivery"}
 	}
 	return &UncertainError{Cause: ErrMalformed}
