@@ -409,21 +409,34 @@ removes it.
 
 `mail slots` appends the free periods of a calendar to the body of a draft. It
 reads the calendar named by the `calendar` setting, a calendar connector that
-offers free slots. With no setting, or with a calendar that is absent or does not
-offer slots, the call is refused before anything is read or written. Arguments:
-`--id`, `--from` and `--to` (RFC 3339, a window of 31 days at most), `--zone` (an
-IANA zone, UTC by default), `--minimum` (the shortest slot, in minutes, from 1 to
-1440) and `--limit` (5 by default, 50 at most). Each slot is one line such as
-`- 2026-01-05 14:00 → 18:00 (Europe/Paris)`; a slot that crosses midnight shows
-both dates. The body is kept as it is and the lines follow it after a blank
-line. With no free slot the draft is unchanged and the reply says so.
+offers free slots. Arguments: `--id`, `--from` and `--to` (RFC 3339, a window of
+31 days at most), `--zone` (an IANA zone, UTC by default), `--minutes` (the
+shortest slot, in minutes, from 1 to 1440) and `--limit` (5 by default, 50 at
+most). Each slot is one line such as `- 2026-01-05 14:00 → 18:00 (Europe/Paris)`;
+a slot that crosses midnight shows both dates. The body is kept as it is and the
+lines follow it after a blank line. With no free slot the draft is unchanged and
+the reply says so.
 
-The occupations of the agenda in the window count as busy periods, one minute
-each, since the agenda gives only their start. Their titles never reach the draft
-or the reply. When the agenda lists too many occupations in the window, the call
-is refused rather than guessing. The reply carries `partial` when a calendar was
-refused or unreadable, since a slot may then be taken in the calendar left out,
-and the time of the earlier reading when the answer does not come from this call.
+The call is refused in this order, and a refusal writes nothing:
+
+1. the draft named by `--id` exists, is not behind an excluded domain and is not
+   queued to leave; the agenda is not read for an unknown or queued draft;
+2. `--from`, `--to`, `--zone`, `--minutes` and `--limit` are valid, and the
+   window is 31 days at most;
+3. the agenda lists all its occupations in the window; when it lists too many,
+   the call is refused rather than guessing;
+4. the calendar setting is declared, the calendar connector is present, offers
+   free slots and is allowed to read its calendars; a calendar that cannot be
+   read is refused with its reason, and a cancelled or expired call is returned
+   as such, never as an unavailable calendar;
+5. the body with the new lines still fits its limit.
+
+Each occupation of the agenda in the window blocks one minute from its start,
+since the agenda gives only that start. A slot can therefore overlap an
+occupation that lasts longer than that minute. The occupation titles never reach
+the draft or the reply. The reply carries `partial` when a calendar was refused or
+unreadable, since a slot may then be taken in the calendar left out, and the time
+of the earlier reading when the answer does not come from this call.
 
 The operation writes the draft only and never sends it. An agent able to write
 drafts in that mailbox sees the free periods of the chosen calendar.

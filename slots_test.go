@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/Herrscherd/herrscher-calendar/calendarapi"
 	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-contracts/i18n"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
@@ -87,7 +90,7 @@ func slotDraft(t *testing.T, fx slotFixture, body string) string {
 func slotsCall(t *testing.T, fx slotFixture, id string, overrides map[string]string) connector.OperationCall {
 	t.Helper()
 	values := map[string]string{
-		paramID: id, paramWindowFrom: slotsFrom, paramWindowTo: slotsTo, paramMinimum: "30", paramZone: "Europe/Paris",
+		paramID: id, paramWindowFrom: slotsFrom, paramWindowTo: slotsTo, paramMinutes: "30", paramZone: "Europe/Paris",
 	}
 	maps.Copy(values, overrides)
 	return draftCall(t, fx.config, values)
@@ -102,13 +105,18 @@ func runSlots(t *testing.T, fx slotFixture, call connector.OperationCall) (slots
 	return decoded[slotsOutcome](t, output.Data), nil
 }
 
-func draftBody(t *testing.T, fx slotFixture, id string) string {
+func draftOf(t *testing.T, fx slotFixture, id string) mailbox.Draft {
 	t.Helper()
 	output, err := runDraftOp(t, fx.instance, fx.config, operationDraftRead, map[string]string{paramID: id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return decoded[mailbox.Draft](t, output.Data).Body
+	return decoded[mailbox.Draft](t, output.Data)
+}
+
+func draftBody(t *testing.T, fx slotFixture, id string) string {
+	t.Helper()
+	return draftOf(t, fx, id).Body
 }
 
 func mustTime(t *testing.T, value string) time.Time {
@@ -186,7 +194,7 @@ func TestSlotsRefusesAnUndeclaredCalendarBeforeAnySearch(t *testing.T) {
 	}
 }
 
-func TestSlotsRefusesACalendarThatIsAbsentOrDoesNotOfferSlots(t *testing.T) {
+func TestSlotsReportsAPeerThatCannotBeUsedWithoutWriting(t *testing.T) {
 	tests := []struct {
 		name  string
 		peers connector.PeerResolver
@@ -195,6 +203,9 @@ func TestSlotsRefusesACalendarThatIsAbsentOrDoesNotOfferSlots(t *testing.T) {
 		{name: "absent", peers: fakePeers{err: connector.ErrPeerAbsent}, want: ErrCalendarAbsent},
 		{name: "not offered", peers: fakePeers{err: connector.ErrPeerNotOffered}, want: ErrCalendarNotOffered},
 		{name: "without free slots", peers: fakePeers{value: "not a finder"}, want: ErrCalendarNotOffered},
+		{name: "not permitted", peers: fakePeers{err: connector.ErrPeerNotPermitted}, want: ErrCalendarNotPermitted},
+		{name: "secret missing at the peer", peers: fakePeers{err: connector.ErrSecretMissing}, want: ErrCalendarAccess},
+		{name: "cancelled at the peer", peers: fakePeers{err: context.Canceled}, want: context.Canceled},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -211,7 +222,7 @@ func TestSlotsRefusesACalendarThatIsAbsentOrDoesNotOfferSlots(t *testing.T) {
 	}
 }
 
-func TestSlotsReportsAnUnreadableCalendarWithoutWriting(t *testing.T) {
+func TestSlotsReportsAnUnreadableAgendaWithoutWriting(t *testing.T) {
 	tests := []struct {
 		name   string
 		failed error
@@ -219,6 +230,8 @@ func TestSlotsReportsAnUnreadableCalendarWithoutWriting(t *testing.T) {
 	}{
 		{name: "access", failed: calendarapi.ErrFreeSlotAccess, want: ErrCalendarAccess},
 		{name: "unavailable", failed: calendarapi.ErrFreeSlotUnavailable, want: ErrCalendarUnavailable},
+		{name: "secret missing at the search", failed: connector.ErrSecretMissing, want: ErrCalendarAccess},
+		{name: "deadline at the search", failed: context.DeadlineExceeded, want: context.DeadlineExceeded},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,22 +459,23 @@ func TestSlotsRefusesBadParametersBeforeSearching(t *testing.T) {
 	tests := []struct {
 		name      string
 		overrides map[string]string
+		param     string
+		sentinel  error
 	}{
-		{name: "window ends before it starts", overrides: map[string]string{paramWindowTo: "2026-01-05T08:00:00+01:00"}},
-		{name: "window longer than 31 days", overrides: map[string]string{paramWindowTo: "2026-03-01T10:00:00+01:00"}},
-		{name: "minimum of zero", overrides: map[string]string{paramMinimum: "0"}},
-		{name: "minimum above a day", overrides: map[string]string{paramMinimum: "1441"}},
-		{name: "unknown zone", overrides: map[string]string{paramZone: "Mars/Olympus"}},
-		{name: "limit of zero", overrides: map[string]string{paramLimit: "0"}},
+		{name: "window ends before it starts", overrides: map[string]string{paramWindowTo: "2026-01-05T08:00:00+01:00"}, param: paramWindowTo},
+		{name: "window longer than the calendar searches", overrides: map[string]string{paramWindowTo: "2026-03-01T10:00:00+01:00"}, sentinel: ErrSlotWindowLong},
+		{name: "minutes of zero", overrides: map[string]string{paramMinutes: "0"}, param: paramMinutes},
+		{name: "minutes above a day", overrides: map[string]string{paramMinutes: "1441"}, param: paramMinutes},
+		{name: "unknown zone", overrides: map[string]string{paramZone: "Mars/Olympus"}, param: paramZone},
+		{name: "limit of zero", overrides: map[string]string{paramLimit: "0"}, param: paramLimit},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			finder := &fakeFinder{answer: oneParisAfternoon(t)}
 			fx := slotMailbox(t, testCalendar, fakePeers{value: finder})
 			id := slotDraft(t, fx, "body")
-			if _, err := runSlots(t, fx, slotsCall(t, fx, id, tc.overrides)); err == nil {
-				t.Fatal("err = nil, want a refusal")
-			}
+			_, err := runSlots(t, fx, slotsCall(t, fx, id, tc.overrides))
+			requireRefusal(t, err, tc.param, tc.sentinel)
 			if len(finder.queries) != 0 {
 				t.Errorf("finder asked %d times, want none", len(finder.queries))
 			}
@@ -469,5 +483,142 @@ func TestSlotsRefusesBadParametersBeforeSearching(t *testing.T) {
 				t.Errorf("body = %q, want it unchanged", got)
 			}
 		})
+	}
+}
+
+func queuedID(t *testing.T, fx slotFixture) string {
+	t.Helper()
+	return queuedDraft(t, fx.instance, fx.config).ID
+}
+
+func TestSlotsRefusesAnUnknownOrQueuedDraftBeforeReadingTheAgenda(t *testing.T) {
+	tests := []struct {
+		name string
+		id   func(t *testing.T, fx slotFixture) string
+		want error
+	}{
+		{name: "unknown", id: func(*testing.T, slotFixture) string { return "0123456789abcdef" }, want: ErrNoDraft},
+		{name: "queued", id: queuedID, want: ErrInOutbox},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			finder := &fakeFinder{answer: oneParisAfternoon(t)}
+			fx := slotMailbox(t, testCalendar, fakePeers{value: finder})
+			id := tc.id(t, fx)
+			_, err := runSlots(t, fx, slotsCall(t, fx, id, nil))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if len(finder.queries) != 0 {
+				t.Errorf("finder asked %d times, want none", len(finder.queries))
+			}
+		})
+	}
+}
+
+func TestSlotsRefusesABodyThatWouldOutgrowTheLimitAndKeepsTheDraft(t *testing.T) {
+	finder := &fakeFinder{answer: oneParisAfternoon(t)}
+	fx := slotMailbox(t, testCalendar, fakePeers{value: finder})
+	body := strings.Repeat("a", mailbox.MaxDraftBody-10)
+	id := slotDraft(t, fx, body)
+	_, err := runSlots(t, fx, slotsCall(t, fx, id, nil))
+	if !errors.Is(err, ErrBodyTooLarge) {
+		t.Fatalf("err = %v, want ErrBodyTooLarge", err)
+	}
+	if got := draftBody(t, fx, id); got != body {
+		t.Errorf("body changed: %d bytes, want the %d bytes kept", len(got), len(body))
+	}
+}
+
+func TestSlotsKeepTheAttachmentsOfTheDraft(t *testing.T) {
+	finder := &fakeFinder{answer: oneParisAfternoon(t)}
+	fx := slotMailbox(t, testCalendar, fakePeers{value: finder})
+	id := slotDraft(t, fx, "Bonjour\n")
+	if _, err := attachTo(t, fx.instance, fx.config, id, "notes.txt", strings.NewReader("notes")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSlots(t, fx, slotsCall(t, fx, id, nil)); err != nil {
+		t.Fatal(err)
+	}
+	draft := draftOf(t, fx, id)
+	if len(draft.Attachments) != 1 || draft.Attachments[0].Name != "notes.txt" {
+		t.Errorf("attachments = %+v, want notes.txt kept", draft.Attachments)
+	}
+}
+
+func requireRefusal(t *testing.T, err error, param string, sentinel error) {
+	t.Helper()
+	if sentinel != nil {
+		if !errors.Is(err, sentinel) {
+			t.Fatalf("err = %v, want %v", err, sentinel)
+		}
+		return
+	}
+	var bad badParamError
+	if !errors.As(err, &bad) || bad.name != param {
+		t.Fatalf("err = %v, want a refusal of the parameter %s", err, param)
+	}
+}
+
+func peerNames(peers []contracts.ConnectorName) []string {
+	names := make([]string, 0, len(peers))
+	for _, peer := range peers {
+		names = append(names, peer.String())
+	}
+	return names
+}
+
+func TestDeclarePeersNamesOnlyTheConfiguredCalendar(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings map[string]string
+		want     []string
+		sentinel error
+	}{
+		{name: "no setting gives no peer", settings: make(map[string]string)},
+		{name: "a setting gives only that peer", settings: map[string]string{settingCalendar: testCalendar}, want: []string{testCalendar}},
+		{name: "an invalid setting is refused", settings: map[string]string{settingCalendar: "not a connector"}, sentinel: ErrBadCalendar},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			peers, err := declaredCalendar(contracts.PluginConfig{Settings: tc.settings})
+			if !errors.Is(err, tc.sentinel) {
+				t.Fatalf("err = %v, want %v", err, tc.sentinel)
+			}
+			if got := peerNames(peers); !slices.Equal(got, tc.want) {
+				t.Errorf("peers = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTheSlotBoundsInTheTextsMatchTheCode(t *testing.T) {
+	catalog, err := i18n.NewCatalog(nil, localeRoot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digits := regexp.MustCompile(`\d+`)
+	tests := []struct {
+		key    string
+		params map[string]any
+		want   []string
+	}{
+		{key: "mail.param.minutes", want: []string{"1", strconv.Itoa(maxSlotMinutes)}},
+		{key: "mail.param.slot_limit", want: []string{strconv.Itoa(defaultSlotLimit), strconv.Itoa(calendarapi.MaxFreeSlots)}},
+		{key: "mail.param.slot_to", want: []string{strconv.Itoa(slotWindowDays)}},
+		{key: "mail.error.slot_window_long", params: map[string]any{textDays: slotWindowDays}, want: []string{strconv.Itoa(slotWindowDays)}},
+	}
+	for _, lang := range i18n.Languages() {
+		for _, tc := range tests {
+			t.Run(string(lang)+" "+tc.key, func(t *testing.T) {
+				text, err := catalog.Message(lang, tc.key, tc.params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := digits.FindAllString(text, -1); !slices.Equal(got, tc.want) {
+					t.Errorf("numbers in %q = %q, want %q", text, got, tc.want)
+				}
+			})
+		}
 	}
 }

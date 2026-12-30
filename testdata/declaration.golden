@@ -128,7 +128,7 @@ operation slots help=mail.op.slots resource=boîte effect=write proposable=true 
   param from help=mail.param.slot_from role=value required=true operator_only=false
   param to help=mail.param.slot_to role=value required=true operator_only=false
   param zone help=mail.param.slot_zone role=value required=false operator_only=false
-  param minimum help=mail.param.minimum role=value required=true operator_only=false
+  param minutes help=mail.param.minutes role=value required=true operator_only=false
   param limit help=mail.param.slot_limit role=value required=false operator_only=false
 operation send help=mail.op.send resource=boîte effect=send proposable=false stream=false max_bytes=0 max_data_bytes=1048576
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false

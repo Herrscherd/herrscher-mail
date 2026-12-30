@@ -22,11 +22,13 @@ const (
 	paramWindowFrom  = "from"
 	paramWindowTo    = "to"
 	paramZone        = "zone"
-	paramMinimum     = "minimum"
-	textCount        = "Count"
+	paramMinutes     = "minutes"
+	textDays         = "Days"
 	defaultSlotLimit = 5
 	defaultSlotZone  = "UTC"
 	maxSlotMinutes   = 24 * 60
+	hoursPerDay      = 24
+	slotWindowDays   = int(calendarapi.MaxFreeSlotWindow / (hoursPerDay * time.Hour))
 	occupationLength = time.Minute
 	slotDateLayout   = "2006-01-02"
 	slotTimeLayout   = "15:04"
@@ -37,7 +39,7 @@ type slotRequest struct {
 	to       time.Time
 	zone     *time.Location
 	zoneName string
-	minimum  time.Duration
+	minutes  time.Duration
 	limit    int
 }
 
@@ -53,7 +55,7 @@ func declaredCalendar(settings contracts.PluginConfig) ([]contracts.ConnectorNam
 	if err != nil {
 		return nil, err
 	}
-	if name == (contracts.ConnectorName{}) {
+	if name.IsZero() {
 		return nil, nil
 	}
 	return []contracts.ConnectorName{name}, nil
@@ -71,30 +73,53 @@ func parseCalendar(raw string) (contracts.ConnectorName, error) {
 }
 
 func (a *account) slotFinder(ctx context.Context) (calendarapi.FreeSlotFinder, error) {
-	if a.calendar == "" {
+	if a.calendar.IsZero() {
 		return nil, ErrCalendarUndeclared
-	}
-	name, err := parseCalendar(a.calendar)
-	if err != nil {
-		return nil, err
 	}
 	if a.peers == nil {
 		return nil, ErrCalendarAbsent
 	}
-	peer, err := a.peers.Peer(ctx, name)
-	switch {
-	case errors.Is(err, connector.ErrPeerAbsent):
-		return nil, ErrCalendarAbsent
-	case errors.Is(err, connector.ErrPeerNotOffered):
-		return nil, ErrCalendarNotOffered
-	case err != nil:
-		return nil, ErrCalendarUnavailable
+	peer, err := a.peers.Peer(ctx, a.calendar)
+	if err != nil {
+		return nil, peerFailure(err)
 	}
 	finder, ok := peer.(calendarapi.FreeSlotFinder)
 	if !ok {
 		return nil, ErrCalendarNotOffered
 	}
 	return finder, nil
+}
+
+func peerFailure(err error) error {
+	switch {
+	case isCancellation(err):
+		return err
+	case errors.Is(err, connector.ErrPeerAbsent):
+		return ErrCalendarAbsent
+	case errors.Is(err, connector.ErrPeerNotOffered):
+		return ErrCalendarNotOffered
+	case errors.Is(err, connector.ErrPeerNotPermitted):
+		return ErrCalendarNotPermitted
+	case errors.Is(err, connector.ErrSecretMissing):
+		return ErrCalendarAccess
+	default:
+		return ErrCalendarUnavailable
+	}
+}
+
+func calendarFailure(err error) error {
+	switch {
+	case isCancellation(err):
+		return err
+	case errors.Is(err, calendarapi.ErrFreeSlotAccess), errors.Is(err, connector.ErrSecretMissing):
+		return ErrCalendarAccess
+	default:
+		return ErrCalendarUnavailable
+	}
+}
+
+func isCancellation(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func readSlotRequest(call connector.OperationCall) (slotRequest, error) {
@@ -120,7 +145,7 @@ func readSlotRequest(call connector.OperationCall) (slotRequest, error) {
 	if err != nil {
 		return slotRequest{}, badParamError{name: paramZone}
 	}
-	minimum, err := slotMinimum(call)
+	minutes, err := slotMinutes(call)
 	if err != nil {
 		return slotRequest{}, err
 	}
@@ -128,7 +153,7 @@ func readSlotRequest(call connector.OperationCall) (slotRequest, error) {
 	if err != nil {
 		return slotRequest{}, err
 	}
-	return slotRequest{from: from, to: until, zone: zone, zoneName: zoneName, minimum: minimum, limit: limit}, nil
+	return slotRequest{from: from, to: until, zone: zone, zoneName: zoneName, minutes: minutes, limit: limit}, nil
 }
 
 func slotTime(call connector.OperationCall, name string) (time.Time, error) {
@@ -143,10 +168,10 @@ func slotTime(call connector.OperationCall, name string) (time.Time, error) {
 	return parsed, nil
 }
 
-func slotMinimum(call connector.OperationCall) (time.Duration, error) {
-	minutes, err := strconv.Atoi(valueOf(call, paramMinimum))
+func slotMinutes(call connector.OperationCall) (time.Duration, error) {
+	minutes, err := strconv.Atoi(valueOf(call, paramMinutes))
 	if err != nil || minutes < 1 || minutes > maxSlotMinutes {
-		return 0, badParamError{name: paramMinimum}
+		return 0, badParamError{name: paramMinutes}
 	}
 	return time.Duration(minutes) * time.Minute, nil
 }
@@ -167,7 +192,7 @@ func (r slotRequest) query(occupations []connector.Occupation) calendarapi.FreeS
 	return calendarapi.FreeSlotQuery{
 		From:    r.from.In(r.zone),
 		To:      r.to.In(r.zone),
-		Minimum: r.minimum,
+		Minimum: r.minutes,
 		Busy:    busyPeriods(occupations),
 		Limit:   r.limit,
 	}
@@ -211,13 +236,6 @@ func withSlotLines(body string, lines []string) string {
 	}
 }
 
-func calendarFailure(err error) error {
-	if errors.Is(err, calendarapi.ErrFreeSlotAccess) {
-		return ErrCalendarAccess
-	}
-	return ErrCalendarUnavailable
-}
-
 func syncedAt(when time.Time) *time.Time {
 	if when.IsZero() {
 		return nil
@@ -230,6 +248,9 @@ func slots(ctx context.Context, box *account, call connector.OperationCall) (con
 		return connector.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
+	if err := box.drafting().checkSlotTarget(identifier); err != nil {
+		return connector.OperationOutput{}, unsent(err)
+	}
 	request, err := readSlotRequest(call)
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
@@ -253,13 +274,18 @@ func slots(ctx context.Context, box *account, call connector.OperationCall) (con
 	return connector.OperationOutput{Data: slotsOutcome{Draft: draft, Added: lines, Partial: found.Partial, SyncedAt: syncedAt(found.SyncedAt)}}, nil
 }
 
-func (d *drafting) appendSlots(identifier string, lines []string) (mailbox.Draft, error) {
+func (d *drafting) checkSlotTarget(identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
-		return mailbox.Draft{}, ErrNoDraft
+		return ErrNoDraft
 	}
 	if err := d.returns(identifier); err != nil {
-		return mailbox.Draft{}, err
+		return err
 	}
+	_, err := d.editableDraft(d.store(), identifier)
+	return err
+}
+
+func (d *drafting) appendSlots(identifier string, lines []string) (mailbox.Draft, error) {
 	var result mailbox.Draft
 	err := d.guard.mutate([]string{identifier}, func() error {
 		store := d.store()
@@ -295,7 +321,7 @@ func slotsText(view connector.TextView) (string, error) {
 	if len(outcome.Added) == 0 {
 		lines = append(lines, view.Text("mail.slots.none", nil))
 	} else {
-		lines = append(lines, view.Text("mail.slots.added", map[string]any{textCount: len(outcome.Added)}))
+		lines = append(lines, view.Text("mail.slots.added", nil))
 		lines = append(lines, outcome.Added...)
 	}
 	if outcome.SyncedAt != nil {
@@ -316,7 +342,7 @@ func slotOperation() connector.Operation[*account] {
 			{Name: paramWindowFrom, Help: "mail.param.slot_from", Role: connector.ParamValue, Required: true},
 			{Name: paramWindowTo, Help: "mail.param.slot_to", Role: connector.ParamValue, Required: true},
 			{Name: paramZone, Help: "mail.param.slot_zone", Role: connector.ParamValue},
-			{Name: paramMinimum, Help: "mail.param.minimum", Role: connector.ParamValue, Required: true},
+			{Name: paramMinutes, Help: "mail.param.minutes", Role: connector.ParamValue, Required: true},
 			{Name: paramLimit, Help: "mail.param.slot_limit", Role: connector.ParamValue},
 		},
 		Occupations:  &connector.OccupationWindow{From: paramWindowFrom, To: paramWindowTo},

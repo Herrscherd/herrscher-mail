@@ -1222,7 +1222,7 @@
   {
     "id": "mail.param.slot_to",
     "description": "Help of mail.param.slot_to",
-    "other": "end of the window, RFC 3339, after from, at most 31 days later"
+    "other": "end of the window, after from, at most 31 days later"
   },
   {
     "id": "mail.param.slot_zone",
@@ -1230,8 +1230,8 @@
     "other": "IANA time zone of the slots, such as Europe/Paris, UTC by default"
   },
   {
-    "id": "mail.param.minimum",
-    "description": "Help of mail.param.minimum",
+    "id": "mail.param.minutes",
+    "description": "Help of mail.param.minutes",
     "other": "shortest free slot, in minutes, from 1 to 1440"
   },
   {
@@ -1260,6 +1260,11 @@
     "other": "the calendar connector named in the settings does not offer free slots"
   },
   {
+    "id": "mail.error.calendar_not_permitted",
+    "description": "Error of mail.error.calendar_not_permitted",
+    "other": "the calendar connector does not allow this mailbox to read its free slots: grant it that permission"
+  },
+  {
     "id": "mail.error.calendar_access",
     "description": "Error of mail.error.calendar_access",
     "other": "the calendar account refuses to have its calendars read: sign in again or restore its rights"
@@ -1277,7 +1282,7 @@
   {
     "id": "mail.error.slot_window_long",
     "description": "Error of mail.error.slot_window_long",
-    "other": "the window of a slot search is longer than 31 days"
+    "other": "the window of a slot search is longer than {{.Days}} days"
   },
   {
     "id": "mail.error.bad_calendar",
@@ -1286,22 +1291,22 @@
   },
   {
     "id": "mail.slots.none",
-    "description": "Help of mail.slots.none",
+    "description": "Reply line of mail.slots.none",
     "other": "no free slot in this window, the draft is unchanged"
   },
   {
     "id": "mail.slots.added",
-    "description": "Help of mail.slots.added",
-    "other": "{{.Count}} free slots added to the draft:"
+    "description": "Reply line of mail.slots.added",
+    "other": "free slots added to the draft:"
   },
   {
     "id": "mail.slots.synced",
-    "description": "Help of mail.slots.synced",
+    "description": "Reply line of mail.slots.synced",
     "other": "calendars read earlier, at {{.Value}}"
   },
   {
     "id": "mail.slots.partial",
-    "description": "Help of mail.slots.partial",
+    "description": "Reply line of mail.slots.partial",
     "other": "warning: a calendar was refused or unreadable, a slot may be taken in the one left out"
   },
   {
