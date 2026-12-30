@@ -21,6 +21,7 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationDrafts:       {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationDraftRead:    {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationAttach:       {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationSlots:        {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationDetach:       {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationDiscard:      {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationCheck:        {Resource: resourceMailbox, Level: contracts.LevelRead},

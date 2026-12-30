@@ -162,6 +162,7 @@ func imapKind() connector.Kind {
 			{Key: settingFingerprint, Help: "mail.setting.imap_fingerprint"},
 			{Key: settingExclude, Help: "mail.setting.exclude"},
 			{Key: settingFollowup, Help: "mail.setting.followup"},
+			{Key: settingCalendar, Help: "mail.setting.calendar"},
 			{Key: settingPassword, Help: "mail.setting.imap_password", Required: true, Secret: true},
 		},
 	}

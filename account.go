@@ -28,6 +28,8 @@ type account struct {
 	followDelay time.Duration
 	provider    provider
 	courier     courier
+	calendar    string
+	peers       connector.PeerResolver
 }
 
 func (a *account) draftStore() *library {
@@ -75,6 +77,8 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		followDelay: followDelay,
 		provider:    chosen,
 		courier:     courier,
+		calendar:    config.Settings.Get(settingCalendar),
+		peers:       config.Peers,
 	}, nil
 }
 

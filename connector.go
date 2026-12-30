@@ -91,14 +91,15 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 
 func connectorHooks(client *http.Client, api string, backoff time.Duration, guards *guardTable, files disk.Files, clock func() time.Time) connector.Hooks {
 	return connector.Hooks{
-		Holds:       holds,
-		Forget:      forget,
-		Sync:        syncMailbox(client, api, backoff, guards, files, clock),
-		SyncEvery:   SyncEvery,
-		Notify:      notifyOperator(guards),
-		NotifyEvery: SyncEvery,
-		Acknowledge: acknowledgeOperator(guards),
-		Peer:        newMetadataSearch(api, client, backoff).peer,
+		Holds:        holds,
+		Forget:       forget,
+		Sync:         syncMailbox(client, api, backoff, guards, files, clock),
+		SyncEvery:    SyncEvery,
+		Notify:       notifyOperator(guards),
+		NotifyEvery:  SyncEvery,
+		Acknowledge:  acknowledgeOperator(guards),
+		Peer:         newMetadataSearch(api, client, backoff).peer,
+		DeclarePeers: declaredCalendar,
 	}
 }
 
@@ -137,6 +138,7 @@ func kinds() []connector.Kind {
 				{Key: settingClientID, Help: "mail.setting.client_id", Required: true},
 				{Key: settingExclude, Help: "mail.setting.exclude"},
 				{Key: settingFollowup, Help: "mail.setting.followup"},
+				{Key: settingCalendar, Help: "mail.setting.calendar"},
 			},
 		},
 	}

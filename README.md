@@ -373,6 +373,29 @@ that cannot be read is never replaced or downloaded again: the operations on it
 return an error and its file stays as it is, except `mail discard`, which
 removes it.
 
+### Free slots in a draft
+
+`mail slots` appends the free periods of a calendar to the body of a draft. It
+reads the calendar named by the `calendar` setting, a calendar connector that
+offers free slots. With no setting, or with a calendar that is absent or does not
+offer slots, the call is refused before anything is read or written. Arguments:
+`--id`, `--from` and `--to` (RFC 3339, a window of 31 days at most), `--zone` (an
+IANA zone, UTC by default), `--minimum` (the shortest slot, in minutes, from 1 to
+1440) and `--limit` (5 by default, 50 at most). Each slot is one line such as
+`- 2026-01-05 14:00 → 18:00 (Europe/Paris)`; a slot that crosses midnight shows
+both dates. The body is kept as it is and the lines follow it after a blank
+line. With no free slot the draft is unchanged and the reply says so.
+
+The occupations of the agenda in the window count as busy periods, one minute
+each, since the agenda gives only their start. Their titles never reach the draft
+or the reply. When the agenda lists too many occupations in the window, the call
+is refused rather than guessing. The reply carries `partial` when a calendar was
+refused or unreadable, since a slot may then be taken in the calendar left out,
+and the time of the earlier reading when the answer does not come from this call.
+
+The operation writes the draft only and never sends it. An agent able to write
+drafts in that mailbox sees the free periods of the chosen calendar.
+
 ## Sending
 
 `mail send` and `mail schedule` are the only operations that send mail. Both
