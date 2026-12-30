@@ -52,7 +52,9 @@ func (s *fakeIMAPSession) mutate(tag, verb, args string) bool {
 	case verb == "COPY":
 		return s.transfer(tag, args, false)
 	case verb == "MOVE" && move:
-		return s.transfer(tag, args, true)
+		moved := s.transfer(tag, args, true)
+		s.fake.runMoveHook()
+		return moved
 	case verb == "EXPUNGE" && uidPlus:
 		s.expunge(args)
 	default:
@@ -63,13 +65,17 @@ func (s *fakeIMAPSession) mutate(tag, verb, args string) bool {
 }
 
 func (s *fakeIMAPSession) finish(tag, verb string) bool {
+	return s.finishWith(tag, "", verb)
+}
+
+func (s *fakeIMAPSession) finishWith(tag, code, verb string) bool {
 	s.fake.mu.Lock()
 	dropped := s.fake.dropAfterSend
 	s.fake.mu.Unlock()
 	if dropped {
 		return true
 	}
-	s.write(tag + " OK " + verb + " completed\r\n")
+	s.write(tag + " OK " + code + verb + " completed\r\n")
 	return false
 }
 
@@ -122,14 +128,15 @@ func (s *fakeIMAPSession) transfer(tag, args string, moving bool) bool {
 		s.write(tag + " NO [TRYCREATE] no such mailbox\r\n")
 		return false
 	}
-	if !s.placeCopy(uid, target, moving) {
+	code, placed := s.placeCopy(uid, target, moving)
+	if !placed {
 		s.write(tag + " NO no such message\r\n")
 		return false
 	}
-	return s.finish(tag, map[bool]string{true: "MOVE", false: "COPY"}[moving])
+	return s.finishWith(tag, code, map[bool]string{true: "MOVE", false: "COPY"}[moving])
 }
 
-func (s *fakeIMAPSession) placeCopy(uid uint32, target *fakeIMAPFolder, moving bool) bool {
+func (s *fakeIMAPSession) placeCopy(uid uint32, target *fakeIMAPFolder, moving bool) (string, bool) {
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
 	for _, message := range s.chosen.messages {
@@ -137,21 +144,26 @@ func (s *fakeIMAPSession) placeCopy(uid uint32, target *fakeIMAPFolder, moving b
 			continue
 		}
 		s.fake.modseq++
-		appended := &fakeIMAPMessage{uid: nextUID(target), raw: message.raw, flags: slices.Clone(message.flags), modseq: s.fake.modseq}
+		arrival := allocUID(target)
+		appended := &fakeIMAPMessage{uid: arrival, raw: message.raw, flags: slices.Clone(message.flags), modseq: s.fake.modseq}
 		target.messages = append(target.messages, appended)
 		if moving {
 			s.chosen.messages = slices.DeleteFunc(s.chosen.messages, func(current *fakeIMAPMessage) bool { return current == message })
 		}
-		return true
+		return s.copyUIDCode(target, uid, arrival), true
 	}
-	return false
+	return "", false
 }
 
-func nextUID(folder *fakeIMAPFolder) uint32 {
-	if len(folder.messages) == 0 {
-		return 1
+func (s *fakeIMAPSession) copyUIDCode(target *fakeIMAPFolder, source, arrival uint32) string {
+	if !s.fake.uidPlus || s.fake.copyUIDGone {
+		return ""
 	}
-	return folder.messages[len(folder.messages)-1].uid + 1
+	reported := arrival
+	if s.fake.copyUIDLie != 0 {
+		reported = s.fake.copyUIDLie
+	}
+	return fmt.Sprintf("[COPYUID %d %d %d] ", target.validity, source, reported)
 }
 
 func (s *fakeIMAPSession) expunge(args string) {

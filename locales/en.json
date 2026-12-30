@@ -1303,5 +1303,10 @@
     "id": "mail.slots.partial",
     "description": "Help of mail.slots.partial",
     "other": "warning: a calendar was refused or unreadable, a slot may be taken in the one left out"
+  },
+  {
+    "id": "mail.error.imap_moves",
+    "description": "Error when the IMAP moves journal cannot be read",
+    "other": "the IMAP moves journal is unreadable: nothing was changed"
   }
 ]

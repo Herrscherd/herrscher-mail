@@ -47,6 +47,7 @@ type fakeIMAPFolder struct {
 	messages  []*fakeIMAPMessage
 	readOnly  bool
 	permanent string
+	uidNext   uint32
 }
 
 type fakeIMAP struct {
@@ -62,6 +63,7 @@ type fakeIMAP struct {
 	echoPassword  bool
 	failSearch    bool
 	flagHook      func()
+	moveHook      func()
 	condstore     bool
 	modseq        uint64
 	folders       []*fakeIMAPFolder
@@ -76,6 +78,10 @@ type fakeIMAP struct {
 	silentOn      string
 	move          bool
 	uidPlus       bool
+	copyUIDGone   bool
+	copyUIDLie    uint32
+	searchHook    func()
+	examineHook   func(name string)
 	refuseWrites  bool
 	refuseVerb    string
 	dropAfterSend bool
@@ -148,13 +154,15 @@ func (f *fakeIMAP) addFolder(name, attrs string) *fakeIMAPFolder {
 func (f *fakeIMAP) add(folder *fakeIMAPFolder, raw string, flags ...string) uint32 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	uid := uint32(len(folder.messages) + 1)
-	if len(folder.messages) > 0 {
-		uid = folder.messages[len(folder.messages)-1].uid + 1
-	}
+	uid := allocUID(folder)
 	f.modseq++
 	folder.messages = append(folder.messages, &fakeIMAPMessage{uid: uid, raw: raw, flags: flags, modseq: f.modseq})
 	return uid
+}
+
+func allocUID(folder *fakeIMAPFolder) uint32 {
+	folder.uidNext++
+	return folder.uidNext
 }
 
 func (f *fakeIMAP) remove(folder *fakeIMAPFolder, uid uint32) {
@@ -191,6 +199,69 @@ func (f *fakeIMAP) setFlagHook(hook func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.flagHook = hook
+}
+
+func (f *fakeIMAP) setSearchHook(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.searchHook = hook
+}
+
+func (f *fakeIMAP) setExamineHook(hook func(name string)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.examineHook = hook
+}
+
+func (f *fakeIMAP) runExamineHook(name string) {
+	f.mu.Lock()
+	hook := f.examineHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook(name)
+	}
+}
+
+func (f *fakeIMAP) runSearchHook() {
+	f.mu.Lock()
+	hook := f.searchHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+}
+
+func (f *fakeIMAP) setCopyUIDOmitted(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copyUIDGone = on
+}
+
+func (f *fakeIMAP) setCopyUIDLie(uid uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copyUIDLie = uid
+}
+
+func (f *fakeIMAP) removeFolder(folder *fakeIMAPFolder) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.folders = slices.DeleteFunc(f.folders, func(current *fakeIMAPFolder) bool { return current == folder })
+}
+
+func (f *fakeIMAP) setMoveHook(hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moveHook = hook
+}
+
+func (f *fakeIMAP) runMoveHook() {
+	f.mu.Lock()
+	hook := f.moveHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 func (f *fakeIMAP) runFlagHook() {
@@ -476,6 +547,7 @@ func (s *fakeIMAPSession) list(tag string) {
 }
 
 func (s *fakeIMAPSession) examine(tag, name string) {
+	s.fake.runExamineHook(name)
 	folder := s.lookup(name)
 	if folder == nil {
 		s.write(tag + " NO no such mailbox\r\n")
@@ -516,6 +588,7 @@ func (s *fakeIMAPSession) uid(tag, rest string) bool {
 }
 
 func (s *fakeIMAPSession) search(tag string) {
+	s.fake.runSearchHook()
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
 	if s.fake.failSearch {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -94,6 +95,86 @@ func (s *imapSync) run(ctx context.Context) error {
 		return failure
 	}
 	return s.dropAbsent(listed)
+}
+
+func (s *imapSync) applyMoves() error {
+	var moves []imapMove
+	err := s.guard.hold(func() error {
+		read, err := s.lib.imapMoves()
+		moves = read
+		return err
+	})
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	for _, move := range moves {
+		if err := s.applyMove(move); err != nil {
+			return err
+		}
+	}
+	if err := s.save(); err != nil {
+		return err
+	}
+	return s.guard.hold(func() error { return s.lib.dropIMAPMoves(moves) })
+}
+
+func (s *imapSync) applyMove(move imapMove) error {
+	folder, found := s.state.Folders[move.Folder]
+	if found && folder.Validity != move.Validity {
+		return nil
+	}
+	if found {
+		taken, err := s.takenByAnotherMessage(folder, move)
+		if err != nil || taken {
+			return err
+		}
+	}
+	if !found {
+		folder = &imapFolder{Validity: move.Validity}
+		s.state.Folders[move.Folder] = folder
+	}
+	if folder.Known == nil {
+		folder.Known = make(map[uint32]string)
+	}
+	for _, state := range s.state.Folders {
+		maps.DeleteFunc(state.Known, func(_ uint32, identity string) bool { return identity == move.Identity })
+		state.Retired = slices.DeleteFunc(state.Retired, func(identity string) bool { return identity == move.Identity })
+	}
+	if previous := folder.Known[move.UID]; previous != "" {
+		folder.Retired = append(folder.Retired, previous)
+	}
+	folder.Known[move.UID] = move.Identity
+	folder.Modseq = 0
+	return nil
+}
+
+func (s *imapSync) takenByAnotherMessage(folder *imapFolder, move imapMove) (bool, error) {
+	previous := folder.Known[move.UID]
+	if previous == "" || previous == move.Identity {
+		return false, nil
+	}
+	same, err := s.sameMessage(previous, move.Identity)
+	return !same, err
+}
+
+func (s *imapSync) sameMessage(identity, other string) (bool, error) {
+	first, err := s.messageIDOf(identity)
+	if err != nil {
+		return false, err
+	}
+	second, err := s.messageIDOf(other)
+	if err != nil {
+		return false, err
+	}
+	return first != "" && first == second, nil
+}
+
+func (s *imapSync) messageIDOf(identity string) (string, error) {
+	message, err := s.lib.Get(identity)
+	if _, unreadable := errors.AsType[*unreadableStoredMessageError](err); unreadable || errors.Is(err, ErrNoMessage) {
+		return "", nil
+	}
+	return message.MessageID, err
 }
 
 func (s *imapSync) readFolders(ctx context.Context, folders []imap.Folder) error {
@@ -216,6 +297,9 @@ func (s *imapSync) writeLabels(folders []imap.Folder) error {
 }
 
 func (s *imapSync) folder(info imap.Folder) error {
+	if err := s.applyMoves(); err != nil {
+		return err
+	}
 	state := s.folderState(info.Name)
 	err := s.syncFolder(info, state)
 	return errors.Join(err, s.save())

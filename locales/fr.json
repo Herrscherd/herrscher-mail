@@ -1303,5 +1303,10 @@
     "id": "mail.slots.partial",
     "description": "Help of mail.slots.partial",
     "other": "attention : un calendrier a été refusé ou est illisible, un créneau peut être pris dans celui laissé de côté"
+  },
+  {
+    "id": "mail.error.imap_moves",
+    "description": "Erreur quand le journal des déplacements IMAP est illisible",
+    "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
   }
 ]
