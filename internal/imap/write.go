@@ -1,7 +1,9 @@
 package imap
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -70,5 +72,48 @@ func (c *Client) Copy(uid uint32, destination string) error {
 // Expunge removes one message of the selected folder, and only when it carries the deleted flag.
 func (c *Client) Expunge(uid uint32) error {
 	_, err := c.run(fmt.Sprintf("UID EXPUNGE %d", uid))
+	return err
+}
+
+// SearchMessageID reports whether a message of the examined folder carries this Message-ID.
+func (c *Client) SearchMessageID(messageID string) (bool, error) {
+	uids, err := c.searchUIDs("UID SEARCH HEADER Message-ID " + quoteIMAP(messageID))
+	return len(uids) > 0, err
+}
+
+// Append stores a message in a folder, and sends its bytes only once the server asks for them.
+func (c *Client) Append(folder string, message []byte) error {
+	if strings.ContainsAny(folder, lineBreaks) {
+		return ErrLineBreak
+	}
+	c.tag++
+	tag := fmt.Sprintf("T%d", c.tag)
+	c.values, c.left = 0, commandBytes
+	if err := c.armDeadline(); err != nil {
+		return networkError(err)
+	}
+	if _, err := fmt.Fprintf(c.conn, "%s APPEND %s {%d}\r\n", tag, quoteIMAP(folder), len(message)); err != nil {
+		return networkError(err)
+	}
+	line, err := c.readLine()
+	if err != nil {
+		return networkError(err)
+	}
+	if isTagged(line, tag) {
+		if statusErr := statusError(line); statusErr != nil {
+			return statusErr
+		}
+		return ErrMalformed
+	}
+	if len(line) == 0 || line[0].text != "+" {
+		return ErrMalformed
+	}
+	if _, err = io.WriteString(c.conn, string(message)+"\r\n"); err != nil {
+		return &UncertainError{Cause: networkError(err)}
+	}
+	_, err = c.readReply(tag)
+	if err != nil && !errors.Is(err, ErrRefused) {
+		return &UncertainError{Cause: err}
+	}
 	return err
 }

@@ -106,6 +106,8 @@ linters:
               desc: "adapters do not know each other, the root assembles them"
             - pkg: github.com/Herrscherd/herrscher-mail/internal/imap
               desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/smtp
+              desc: "adapters do not know each other, the root assembles them"
         gmail-adapter:
           files:
             - "**/internal/gmail/**"
@@ -114,6 +116,8 @@ linters:
               desc: "adapters do not know each other, the root assembles them"
             - pkg: github.com/Herrscherd/herrscher-mail/internal/imap
               desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/smtp
+              desc: "adapters do not know each other, the root assembles them"
         imap-adapter:
           files:
             - "**/internal/imap/**"
@@ -121,6 +125,18 @@ linters:
             - pkg: github.com/Herrscherd/herrscher-mail/internal/disk
               desc: "adapters do not know each other, the root assembles them"
             - pkg: github.com/Herrscherd/herrscher-mail/internal/gmail
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/smtp
+              desc: "adapters do not know each other, the root assembles them"
+        smtp-adapter:
+          files:
+            - "**/internal/smtp/**"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/disk
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/gmail
+              desc: "adapters do not know each other, the root assembles them"
+            - pkg: github.com/Herrscherd/herrscher-mail/internal/imap
               desc: "adapters do not know each other, the root assembles them"
         internal:
           files:
@@ -230,7 +246,7 @@ linters:
         text: "^G(304|703):"
       - path: ^register\.go$
         linters: [gochecknoinits]
-      - path: ^internal/imap/wire\.go$
+      - path: ^internal/tlsverify/verify\.go$
         linters: [gosec]
         text: "^G402:"
 

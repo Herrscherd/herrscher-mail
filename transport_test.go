@@ -1,8 +1,10 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,8 +25,11 @@ type recordedSend struct {
 type recordingCourier struct {
 	dialErr error
 	sendErr error
+	keepErr error
+	noBcc   bool
 	dials   int
 	sends   []recordedSend
+	keeps   []recordedSend
 }
 
 func (c *recordingCourier) accepts(int) error { return nil }
@@ -41,14 +46,25 @@ type recordingTransport struct {
 	courier *recordingCourier
 }
 
-func (t recordingTransport) send(_ context.Context, thread string, raw []byte) error {
-	t.courier.sends = append(t.courier.sends, recordedSend{thread: thread, raw: raw})
+func (t recordingTransport) send(_ context.Context, mail outgoingMail) error {
+	t.courier.sends = append(t.courier.sends, recordedSend{thread: mail.threadID, raw: mail.raw})
 	return t.courier.sendErr
+}
+
+func (t recordingTransport) keep(_ context.Context, _ string, raw []byte) error {
+	t.courier.keeps = append(t.courier.keeps, recordedSend{raw: raw})
+	return t.courier.keepErr
 }
 
 func (t recordingTransport) sendAs(context.Context) ([]Alias, error) {
 	return nil, nil
 }
+
+func (t recordingTransport) carriesBcc() bool {
+	return !t.courier.noBcc
+}
+
+func (recordingTransport) close() {}
 
 func departingAccount(t *testing.T, config connector.Config, fake *fakeGmail, courier *recordingCourier) *account {
 	t.Helper()
@@ -64,9 +80,16 @@ func departingAccount(t *testing.T, config connector.Config, fake *fakeGmail, co
 
 func dueDraft(t *testing.T, instance *connector.Instance, config connector.Config, attachment string) mailbox.Draft {
 	t.Helper()
-	draft := createDraft(t, instance, config, map[string]string{
+	return dueDraftWith(t, instance, config, attachment, nil)
+}
+
+func dueDraftWith(t *testing.T, instance *connector.Instance, config connector.Config, attachment string, extra map[string]string) mailbox.Draft {
+	t.Helper()
+	fields := map[string]string{
 		paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Bonjour", paramBody: "Corps du message",
-	})
+	}
+	maps.Copy(fields, extra)
+	draft := createDraft(t, instance, config, fields)
 	if attachment != "" {
 		if _, err := attachTo(t, instance, config, draft.ID, "notes.txt", strings.NewReader(attachment)); err != nil {
 			t.Fatal(err)
@@ -175,5 +198,42 @@ func TestAMessageAlreadyClaimedIsNotClaimedAgain(t *testing.T) {
 	}
 	if _, claimed, err := ob.claim(draft.ID, time.Now()); err != nil || claimed {
 		t.Fatalf("second claim = %v, %v, want not claimed", claimed, err)
+	}
+}
+
+func TestTheSMTPSendOfABccDraftNamesNoBccHeader(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	draft := dueDraftWith(t, instance, config, "", map[string]string{paramBcc: "carol@partner.test"})
+	courier := &recordingCourier{noBcc: true}
+	box := departingAccount(t, config, fake, courier)
+	if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+		t.Fatalf("depart = %v", err)
+	}
+	if len(courier.sends) != 1 {
+		t.Fatalf("sends = %d, want one", len(courier.sends))
+	}
+	if raw := courier.sends[0].raw; bytes.Contains(raw, []byte("Bcc:")) {
+		t.Fatalf("the SMTP message names a Bcc header:\n%s", raw)
+	}
+}
+
+func TestACopyThatFailsToBeKeptRaisesANoticeAndIsNeverResent(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	courier := &recordingCourier{keepErr: errors.New("sent folder unreachable")}
+	box := departingAccount(t, config, fake, courier)
+	for range 2 {
+		if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+			t.Fatalf("depart = %v", err)
+		}
+	}
+	if len(courier.sends) != 1 {
+		t.Fatalf("sends = %d, want one", len(courier.sends))
+	}
+	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingSent {
+		t.Fatalf("state = %s, want sent", state)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeCopy {
+		t.Fatalf("notices = %+v, want one copy notice", notices)
 	}
 }

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -212,6 +213,43 @@ func (f *fakeIMAP) flagsOf(folder *fakeIMAPFolder, uid uint32) []string {
 		}
 	}
 	return nil
+}
+
+func messageMatches(message *fakeIMAPMessage, criterion string) bool {
+	value, headerSearch := strings.CutPrefix(criterion, "HEADER Message-ID ")
+	if !headerSearch {
+		return true
+	}
+	return strings.Contains(message.raw, "Message-ID: "+unquoteIMAP(value)+"\r\n")
+}
+
+func (s *fakeIMAPSession) appendMessage(tag, rest string) bool {
+	cut := strings.LastIndex(rest, " {")
+	if cut < 0 || !strings.HasSuffix(rest, "}") {
+		s.write(tag + " BAD arguments\r\n")
+		return false
+	}
+	size, err := strconv.Atoi(rest[cut+2 : len(rest)-1])
+	if err != nil {
+		s.write(tag + " BAD literal size\r\n")
+		return false
+	}
+	folder := s.lookup(unquoteIMAP(rest[:cut]))
+	if folder == nil {
+		s.write(tag + " NO [TRYCREATE] no such mailbox\r\n")
+		return false
+	}
+	s.write("+ go ahead\r\n")
+	literal := make([]byte, size)
+	if _, err := io.ReadFull(s.reader, literal); err != nil {
+		return true
+	}
+	if _, err := s.reader.ReadString('\n'); err != nil {
+		return true
+	}
+	s.fake.add(folder, string(literal))
+	s.write(tag + " OK APPEND completed\r\n")
+	return false
 }
 
 func (f *fakeIMAP) uidsIn(folder *fakeIMAPFolder) []uint32 {

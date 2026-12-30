@@ -17,6 +17,7 @@ type provider interface {
 	ownAddress(lib *library) (string, error)
 	selfAddresses(lib *library) ([]string, error)
 	sendable() bool
+	rulesable() bool
 	writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error)
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 }
@@ -91,6 +92,10 @@ func (gmailProvider) sendable() bool {
 	return true
 }
 
+func (gmailProvider) rulesable() bool {
+	return true
+}
+
 func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change) (labelWriter, func(), error) {
 	client, err := p.courier.open(ctx)
 	if err != nil {
@@ -121,7 +126,15 @@ func (p *imapProvider) selfAddresses(*library) ([]string, error) {
 }
 
 func (p *imapProvider) sendable() bool {
+	return p.settings.smtp.configured
+}
+
+func (p *imapProvider) rulesable() bool {
 	return false
+}
+
+func (p *imapProvider) courier() courier {
+	return smtpCourier{mailbox: p}
 }
 
 func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, error) {
@@ -151,6 +164,13 @@ func providerFor(config connector.Config, deps providerDeps) (provider, error) {
 
 func (a *account) refuseSends() error {
 	if a.provider.sendable() {
+		return nil
+	}
+	return unsent(ErrIMAPReadOnly)
+}
+
+func (a *account) refuseRules() error {
+	if a.provider.rulesable() {
 		return nil
 	}
 	return unsent(ErrIMAPReadOnly)

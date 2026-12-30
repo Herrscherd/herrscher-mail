@@ -670,6 +670,11 @@
     "other": "the message {{.id}} may or may not have left: it was not sent again, check the sent folder"
   },
   {
+    "id": "mail.notice.copy",
+    "description": "Operator notice of a sent message whose copy is missing from the sent folder",
+    "other": "the message {{.id}} was sent but its copy is not in the sent folder: check the sent folder"
+  },
+  {
     "id": "mail.notice.blocked",
     "description": "Operator notice of a message blocked by an excluded domain",
     "other": "the message {{.id}} names an excluded domain: it did not leave"
@@ -1005,6 +1010,26 @@
     "other": "SHA-256 of the server certificate to pin, in hexadecimal; empty to verify the certificate chain"
   },
   {
+    "id": "mail.setting.smtp_host",
+    "description": "Help of the setting smtp host",
+    "other": "SMTP server host used to send; empty keeps the mailbox read-only"
+  },
+  {
+    "id": "mail.setting.smtp_port",
+    "description": "Help of the setting smtp port",
+    "other": "SMTP port; empty for 465 with TLS or 587 with STARTTLS"
+  },
+  {
+    "id": "mail.setting.smtp_security",
+    "description": "Help of the setting smtp security",
+    "other": "tls or starttls; empty for starttls"
+  },
+  {
+    "id": "mail.setting.smtp_fingerprint",
+    "description": "Help of the setting smtp fingerprint",
+    "other": "SHA-256 of the SMTP server certificate to pin, in hexadecimal; empty to verify the certificate chain"
+  },
+  {
     "id": "mail.setting.imap_password",
     "description": "Help of the setting imap password",
     "other": "Application password of the IMAP account, asked once and never shown"
@@ -1062,7 +1087,32 @@
   {
     "id": "mail.error.imap_read_only",
     "description": "Error when a rule or a send is asked on an IMAP mailbox",
-    "other": "rules and sends are not available on an IMAP mailbox yet"
+    "other": "rules are not available on an IMAP mailbox, and sends need the SMTP settings"
+  },
+  {
+    "id": "mail.error.smtp_login",
+    "description": "Error when the SMTP server refuses the login",
+    "other": "the SMTP server refuses the login"
+  },
+  {
+    "id": "mail.error.smtp_no_starttls",
+    "description": "Error when the SMTP server does not offer STARTTLS",
+    "other": "the SMTP server does not offer STARTTLS: the password is not sent"
+  },
+  {
+    "id": "mail.error.smtp_no_auth",
+    "description": "Error when the SMTP server offers no AUTH PLAIN over TLS",
+    "other": "the SMTP server offers no AUTH PLAIN over TLS"
+  },
+  {
+    "id": "mail.error.smtp_certificate",
+    "description": "Error when the SMTP certificate is refused",
+    "other": "the certificate of the SMTP server is refused, its SHA-256 is {{.Seen}}"
+  },
+  {
+    "id": "mail.error.sent_folder",
+    "description": "Error when the IMAP sent folder is not found",
+    "other": "the sent folder is not found on the IMAP server"
   },
   {
     "id": "mail.error.imap_state",

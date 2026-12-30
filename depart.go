@@ -8,6 +8,7 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 var errBuildMessage = errors.New("the stored message cannot be built")
@@ -63,21 +64,34 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 			return nil
 		}))
 	}
+	defer link.close()
 	record, claimed, err := o.claim(identifier, time.Now())
 	if err != nil || !claimed {
 		return err
 	}
-	raw, err := o.outgoingBytes(record, time.Now())
+	composed, err := o.outgoingBytes(record, time.Now(), link.carriesBcc())
 	if err != nil {
 		return o.settle(record, err)
 	}
 	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
 		sendErr = o.guard.writeRemote(ctx, func() error {
-			return link.send(ctx, record.Draft.ThreadID, raw)
+			return link.send(ctx, outgoingMail{threadID: record.Draft.ThreadID, from: record.Draft.From, recipients: composed.Envelope, raw: composed.Data})
 		})
 	}
-	return o.settle(record, sendErr)
+	if sendErr != nil {
+		return o.settle(record, sendErr)
+	}
+	keepErr := o.guard.writeRemote(ctx, func() error {
+		return link.keep(ctx, record.MessageID, composed.Data)
+	})
+	if err := o.settle(record, nil); err != nil {
+		return err
+	}
+	if keepErr != nil {
+		return o.guard.raise(o.store, copyNotice(record))
+	}
+	return nil
 }
 
 func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
@@ -287,14 +301,14 @@ func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
 	return o.store.SaveDraft(record.Draft)
 }
 
-func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
+func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
 	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
+	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, withBcc)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	return message.Data, nil
+	return message, nil
 }

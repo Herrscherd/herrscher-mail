@@ -670,6 +670,11 @@
     "other": "le message {{.id}} est peut-être parti : il n'a pas été renvoyé, vérifiez le dossier des envois"
   },
   {
+    "id": "mail.notice.copy",
+    "description": "Avis à l'opérateur d'un message envoyé dont la copie manque dans le dossier des envois",
+    "other": "le message {{.id}} a été envoyé mais sa copie n'est pas dans le dossier des envois : vérifiez ce dossier"
+  },
+  {
     "id": "mail.notice.blocked",
     "description": "Avis à l'opérateur d'un message bloqué par un domaine exclu",
     "other": "le message {{.id}} nomme un domaine exclu : il n'est pas parti"
@@ -1005,6 +1010,26 @@
     "other": "SHA-256 du certificat du serveur à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
   },
   {
+    "id": "mail.setting.smtp_host",
+    "description": "Aide du réglage smtp host",
+    "other": "Hôte du serveur SMTP pour envoyer ; vide, la boîte reste en lecture seule"
+  },
+  {
+    "id": "mail.setting.smtp_port",
+    "description": "Aide du réglage smtp port",
+    "other": "Port SMTP ; vide pour 465 avec TLS ou 587 avec STARTTLS"
+  },
+  {
+    "id": "mail.setting.smtp_security",
+    "description": "Aide du réglage smtp security",
+    "other": "tls ou starttls ; vide pour starttls"
+  },
+  {
+    "id": "mail.setting.smtp_fingerprint",
+    "description": "Aide du réglage smtp fingerprint",
+    "other": "SHA-256 du certificat du serveur SMTP à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
+  },
+  {
     "id": "mail.setting.imap_password",
     "description": "Aide du réglage imap password",
     "other": "Mot de passe d'application du compte IMAP, demandé une fois et jamais affiché"
@@ -1062,7 +1087,32 @@
   {
     "id": "mail.error.imap_read_only",
     "description": "Erreur quand une règle ou un envoi est demandé sur une boîte IMAP",
-    "other": "les règles et les envois ne sont pas encore disponibles sur une boîte IMAP"
+    "other": "les règles ne sont pas disponibles sur une boîte IMAP, et les envois exigent les réglages SMTP"
+  },
+  {
+    "id": "mail.error.smtp_login",
+    "description": "Erreur quand le serveur SMTP refuse la connexion",
+    "other": "le serveur SMTP refuse la connexion"
+  },
+  {
+    "id": "mail.error.smtp_no_starttls",
+    "description": "Erreur quand le serveur SMTP n'offre pas STARTTLS",
+    "other": "le serveur SMTP n'offre pas STARTTLS : le mot de passe n'est pas envoyé"
+  },
+  {
+    "id": "mail.error.smtp_no_auth",
+    "description": "Erreur quand le serveur SMTP n'offre pas AUTH PLAIN sous TLS",
+    "other": "le serveur SMTP n'offre pas AUTH PLAIN sous TLS"
+  },
+  {
+    "id": "mail.error.smtp_certificate",
+    "description": "Erreur quand le certificat SMTP est refusé",
+    "other": "le certificat du serveur SMTP est refusé, son SHA-256 est {{.Seen}}"
+  },
+  {
+    "id": "mail.error.sent_folder",
+    "description": "Erreur quand le dossier des envois IMAP est introuvable",
+    "other": "le dossier des envois est introuvable sur le serveur IMAP"
   },
   {
     "id": "mail.error.imap_state",

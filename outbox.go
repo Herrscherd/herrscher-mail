@@ -112,11 +112,11 @@ func (o *outbox) queueLocked(identifier string, draft mailbox.Draft, messageID s
 	}
 	delete(o.guard.retryAt, identifier)
 	record := mailbox.Queue(identifier, messageID, current, departs, time.Now())
-	outgoing, err := o.outgoingBytes(mailbox.Outgoing{ID: identifier, Draft: current, MessageID: messageID}, time.Now())
+	composed, err := o.outgoingBytes(mailbox.Outgoing{ID: identifier, Draft: current, MessageID: messageID}, time.Now(), true)
 	if err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
-	if err := o.courier.accepts(len(outgoing)); err != nil {
+	if err := o.courier.accepts(len(composed.Data)); err != nil {
 		return mailbox.Outgoing{}, unsent(err)
 	}
 	if err := o.store.SaveOutgoing(record); err != nil {

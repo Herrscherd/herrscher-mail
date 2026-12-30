@@ -12,7 +12,17 @@ type courier interface {
 	dial(ctx context.Context) (transport, error)
 }
 
+type outgoingMail struct {
+	threadID   string
+	from       string
+	recipients []string
+	raw        []byte
+}
+
 type transport interface {
-	send(ctx context.Context, threadID string, raw []byte) error
+	send(ctx context.Context, mail outgoingMail) error
+	keep(ctx context.Context, messageID string, raw []byte) error
 	sendAs(ctx context.Context) ([]Alias, error)
+	carriesBcc() bool
+	close()
 }

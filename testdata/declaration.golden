@@ -11,6 +11,10 @@ kind imap help=mail.kind.imap sign_in=keys linked=false host_setting= default_ho
   setting fingerprint help=mail.setting.imap_fingerprint required=false secret=false sign_in_only=false
   setting exclude help=mail.setting.exclude required=false secret=false sign_in_only=false
   setting followup help=mail.setting.followup required=false secret=false sign_in_only=false
+  setting smtp_host help=mail.setting.smtp_host required=false secret=false sign_in_only=false
+  setting smtp_port help=mail.setting.smtp_port required=false secret=false sign_in_only=false
+  setting smtp_security help=mail.setting.smtp_security required=false secret=false sign_in_only=false
+  setting smtp_fingerprint help=mail.setting.smtp_fingerprint required=false secret=false sign_in_only=false
   setting password help=mail.setting.imap_password required=true secret=true sign_in_only=false
 kind gmail help=mail.kind.gmail sign_in=oauth linked=false host_setting= default_host= interactive=false pages_install= pages_revoke=
   oauth auth_url=https://accounts.google.com/o/oauth2/v2/auth token_url=https://oauth2.googleapis.com/token client_id_setting=client_id client_id_set=false public_secret_set=false revocation_url= scopes=["https://www.googleapis.com/auth/gmail.modify"]

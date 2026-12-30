@@ -18,6 +18,7 @@ const (
 	keyNoticeUnread  = "mail.notice.unreadable"
 	keyNoticeUnbuild = "mail.notice.unbuildable"
 	keyNoticeRules   = "mail.notice.rules_uncertain"
+	keyNoticeCopy    = "mail.notice.copy"
 	paramNoticeID    = "id"
 	paramNoticeRules = "rules"
 	paramNoticeCount = "count"
@@ -30,6 +31,10 @@ func lateNotice(record mailbox.Outgoing) mailbox.Notice {
 
 func refusedNotice(record mailbox.Outgoing) mailbox.Notice {
 	return attemptNotice("refused", keyNoticeRefused, record)
+}
+
+func copyNotice(record mailbox.Outgoing) mailbox.Notice {
+	return attemptNotice("copy", keyNoticeCopy, record)
 }
 
 func unbuildableNotice(record mailbox.Outgoing) mailbox.Notice {

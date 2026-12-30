@@ -116,7 +116,11 @@ func selectionOf(reply commandReply) (Selection, error) {
 
 // SearchAll returns the UID of every message of the opened folder.
 func (c *Client) SearchAll() ([]uint32, error) {
-	reply, err := c.run("UID SEARCH ALL")
+	return c.searchUIDs("UID SEARCH ALL")
+}
+
+func (c *Client) searchUIDs(command string) ([]uint32, error) {
+	reply, err := c.run(command)
 	if err != nil {
 		return nil, err
 	}
