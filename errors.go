@@ -156,7 +156,7 @@ var (
 	// ErrCalendarNotOffered reports a calendar connector that does not offer free slots.
 	ErrCalendarNotOffered = &messageError{text: "the calendar connector named in the settings does not offer free slots", key: keyCalendarNotOffered}
 	// ErrCalendarNotPermitted reports a calendar connector that does not allow this mailbox to read its free slots.
-	ErrCalendarNotPermitted = &messageError{text: "the calendar connector does not allow this mailbox to read its free slots", key: keyCalendarNotPermitted}
+	ErrCalendarNotPermitted = &messageError{text: "the calendar connector does not allow this mailbox to read its free slots: grant it that permission", key: keyCalendarNotPermitted}
 	// ErrCalendarAccess reports a calendar account that refuses its calendars: sign in again or restore the rights.
 	ErrCalendarAccess = &messageError{text: "the calendar account refuses to have its calendars read: sign in again or restore its rights", key: keyCalendarAccess}
 	// ErrCalendarUnavailable reports a calendar that cannot be read for now: the same call may succeed later.

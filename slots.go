@@ -142,18 +142,18 @@ func readSlotRequest(call connector.OperationCall) (slotRequest, error) {
 		zoneName = defaultSlotZone
 	}
 	zone, err := time.LoadLocation(zoneName)
-	if err != nil {
+	if err != nil || zone == time.Local {
 		return slotRequest{}, badParamError{name: paramZone}
 	}
 	minutes, err := slotMinutes(call)
 	if err != nil {
 		return slotRequest{}, err
 	}
-	limit, err := slotLimit(call)
+	limit, err := limitOr(call, defaultSlotLimit)
 	if err != nil {
 		return slotRequest{}, err
 	}
-	return slotRequest{from: from, to: until, zone: zone, zoneName: zoneName, minutes: minutes, limit: limit}, nil
+	return slotRequest{from: from, to: until, zone: zone, zoneName: zoneName, minutes: minutes, limit: min(limit, calendarapi.MaxFreeSlots)}, nil
 }
 
 func slotTime(call connector.OperationCall, name string) (time.Time, error) {
@@ -174,18 +174,6 @@ func slotMinutes(call connector.OperationCall) (time.Duration, error) {
 		return 0, badParamError{name: paramMinutes}
 	}
 	return time.Duration(minutes) * time.Minute, nil
-}
-
-func slotLimit(call connector.OperationCall) (int, error) {
-	raw := valueOf(call, paramLimit)
-	if raw == "" {
-		return defaultSlotLimit, nil
-	}
-	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 {
-		return 0, badParamError{name: paramLimit}
-	}
-	return min(limit, calendarapi.MaxFreeSlots), nil
 }
 
 func (r slotRequest) query(occupations []connector.Occupation) calendarapi.FreeSlotQuery {

@@ -1,10 +1,13 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -467,6 +470,7 @@ func TestSlotsRefusesBadParametersBeforeSearching(t *testing.T) {
 		{name: "minutes of zero", overrides: map[string]string{paramMinutes: "0"}, param: paramMinutes},
 		{name: "minutes above a day", overrides: map[string]string{paramMinutes: "1441"}, param: paramMinutes},
 		{name: "unknown zone", overrides: map[string]string{paramZone: "Mars/Olympus"}, param: paramZone},
+		{name: "zone of the server", overrides: map[string]string{paramZone: "Local"}, param: paramZone},
 		{name: "limit of zero", overrides: map[string]string{paramLimit: "0"}, param: paramLimit},
 	}
 	for _, tc := range tests {
@@ -514,6 +518,78 @@ func TestSlotsRefusesAnUnknownOrQueuedDraftBeforeReadingTheAgenda(t *testing.T) 
 			}
 		})
 	}
+}
+
+func discardDuringSearch(t *testing.T, fx slotFixture, id string) {
+	t.Helper()
+	if _, err := runDraftOp(t, fx.instance, fx.config, operationDiscard, map[string]string{paramID: id}); err != nil {
+		t.Error(err)
+	}
+}
+
+func queueDuringSearch(t *testing.T, fx slotFixture, id string) {
+	t.Helper()
+	values := map[string]string{paramID: id, paramAccept: string(mailbox.AlertExternalRecipient)}
+	if _, err := runDraftOp(t, fx.instance, fx.config, operationSend, values); err != nil {
+		t.Error(err)
+	}
+}
+
+func excludeDuringSearch(t *testing.T, fx slotFixture, id string) {
+	t.Helper()
+	store := draftStore(instanceRoot(fx.config))
+	draft, err := store.Draft(id)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	draft.To = "ceo@bank.example"
+	if err := store.SaveDraft(draft); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestADraftThatLeavesDuringTheSearchIsNeitherWrittenNorCreatedAgain(t *testing.T) {
+	tests := []struct {
+		name  string
+		leave func(t *testing.T, fx slotFixture, id string)
+		want  error
+	}{
+		{name: "discarded", leave: discardDuringSearch, want: ErrNoDraft},
+		{name: "queued", leave: queueDuringSearch, want: ErrInOutbox},
+		{name: "excluded", leave: excludeDuringSearch, want: ErrNoDraft},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			finder := &fakeFinder{answer: oneParisAfternoon(t)}
+			fx := slotMailbox(t, testCalendar, fakePeers{value: finder})
+			id := slotDraft(t, fx, "Bonjour\n")
+			file := filepath.Join(instanceRoot(fx.config), "drafts", id+".json")
+			var left []byte
+			finder.during = func() {
+				tc.leave(t, fx, id)
+				left = fileContent(t, file)
+			}
+			if _, err := runSlots(t, fx, slotsCall(t, fx, id, nil)); !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if len(finder.queries) != 1 {
+				t.Fatalf("finder asked %d times, want 1", len(finder.queries))
+			}
+			if got := fileContent(t, file); !bytes.Equal(got, left) {
+				t.Errorf("draft file = %q, want it as it was left: %q", got, left)
+			}
+		})
+	}
+}
+
+func fileContent(t *testing.T, file string) []byte {
+	t.Helper()
+	content, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Error(err)
+	}
+	return content
 }
 
 func TestSlotsRefusesABodyThatWouldOutgrowTheLimitAndKeepsTheDraft(t *testing.T) {
