@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
+	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
 )
 
 func TestEachIMAPErrorBecomesItsKeyedError(t *testing.T) {
@@ -28,7 +29,7 @@ func TestEachIMAPErrorBecomesItsKeyedError(t *testing.T) {
 		{name: "line break", in: imap.ErrLineBreak, wantIs: []error{ErrIMAPFolderName}, wantKey: keyIMAPFolderName, text: ErrIMAPFolderName.Error()},
 		{name: "wrapped", in: fmt.Errorf("examine: %w", imap.ErrRefused), wantIs: []error{ErrIMAPRefused}, wantKey: keyIMAPRefused, text: ErrIMAPRefused.Error()},
 		{name: "network", in: &imap.NetworkError{Cause: cause}, wantIs: []error{ErrIMAPNetwork, cause}, wantKey: keyIMAPNetwork, text: ErrIMAPNetwork.Error() + ": connection reset"},
-		{name: "certificate", in: &imap.CertificateError{Seen: "ab12", Cause: cause}, wantIs: []error{cause}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
+		{name: "certificate", in: &tlsverify.CertificateError{Seen: "ab12", Cause: cause}, wantIs: []error{cause}, wantKey: keyIMAPCertificate, text: "the certificate of the IMAP server is refused, its SHA-256 is ab12"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

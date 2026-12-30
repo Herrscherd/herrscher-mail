@@ -1,6 +1,10 @@
 package imap
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
+)
 
 type protocolError struct {
 	text string
@@ -23,8 +27,6 @@ var (
 	ErrLineBreak  error = &protocolError{text: "an IMAP command holds a line break or a NUL, which is never sent"}
 )
 
-var errPinMismatch = errors.New("the certificate does not match the pinned fingerprint")
-
 // NetworkError reports a connection that could not be opened, or was lost.
 type NetworkError struct {
 	Cause error
@@ -35,20 +37,6 @@ func (e *NetworkError) Error() string {
 }
 
 func (e *NetworkError) Unwrap() error {
-	return e.Cause
-}
-
-// CertificateError reports a refused server certificate with its SHA-256, so that it can be pinned.
-type CertificateError struct {
-	Seen  string
-	Cause error
-}
-
-func (e *CertificateError) Error() string {
-	return "the certificate of the IMAP server is refused, its SHA-256 is " + e.Seen
-}
-
-func (e *CertificateError) Unwrap() error {
 	return e.Cause
 }
 
@@ -68,7 +56,7 @@ func (e *UncertainError) Unwrap() error {
 func networkError(err error) error {
 	var protocol *protocolError
 	var network *NetworkError
-	var certificate *CertificateError
+	var certificate *tlsverify.CertificateError
 	if err == nil || errors.As(err, &protocol) || errors.As(err, &network) || errors.As(err, &certificate) {
 		return err
 	}

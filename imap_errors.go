@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
+	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
 )
 
 const (
@@ -56,7 +57,7 @@ var (
 	// ErrIMAPRefused reports a command the server refused.
 	ErrIMAPRefused = &messageError{text: "the IMAP server refused a command", key: keyIMAPRefused}
 	// ErrIMAPReadOnly reports a rule or a send asked on an IMAP mailbox, which has neither yet.
-	ErrIMAPReadOnly = &messageError{text: "rules and sends are not available on an IMAP mailbox yet", key: keyIMAPReadOnly}
+	ErrIMAPReadOnly = &messageError{text: "rules are not available on an IMAP mailbox, and sends need the SMTP settings", key: keyIMAPReadOnly}
 	// ErrIMAPNoLabel reports a label that an IMAP mailbox cannot store, so nothing is changed.
 	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred and the moves to the inbox, the archive, the trash or the spam are written", key: keyIMAPNoLabel}
 	// ErrIMAPNoSnooze reports a snooze, which an IMAP mailbox cannot store, so nothing is changed.
@@ -131,7 +132,7 @@ func translateIMAPError(err error) error {
 	if uncertain, found := errors.AsType[*imap.UncertainError](err); found {
 		return translateIMAPError(uncertain.Cause)
 	}
-	if certificate, found := errors.AsType[*imap.CertificateError](err); found {
+	if certificate, found := errors.AsType[*tlsverify.CertificateError](err); found {
 		return &imapCertificateError{seen: certificate.Seen, cause: certificate.Cause}
 	}
 	if network, found := errors.AsType[*imap.NetworkError](err); found {

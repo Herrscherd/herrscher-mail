@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
 )
 
 func TestIMAPLoginRefusesLineBreaks(t *testing.T) {
@@ -56,12 +58,13 @@ func TestAnUnusableGreetingIsNotReportedAsALostConnection(t *testing.T) {
 }
 
 func TestARefusedCertificateIsNotReportedAsALostConnection(t *testing.T) {
-	handshake := fmt.Errorf("handshake: %w", &CertificateError{Seen: "ab12", Cause: errPinMismatch})
+	cause := errors.New("the certificate does not match")
+	handshake := fmt.Errorf("handshake: %w", &tlsverify.CertificateError{Seen: "ab12", Cause: cause})
 	err := networkError(handshake)
 	if _, network := errors.AsType[*NetworkError](err); network {
 		t.Errorf("networkError = %v, want the refusal of the certificate and no lost connection", err)
 	}
-	if !errors.Is(err, errPinMismatch) {
+	if !errors.Is(err, cause) {
 		t.Errorf("networkError = %v, want it to hold the cause of the refusal", err)
 	}
 }
