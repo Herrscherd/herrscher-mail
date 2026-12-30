@@ -7,6 +7,8 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +29,7 @@ type recordingCourier struct {
 	sendErr    error
 	keepErr    error
 	noBcc      bool
+	sentCopy   bool
 	beforeKeep func()
 	dials      int
 	sends      []recordedSend
@@ -62,6 +65,10 @@ func (t recordingTransport) keep(_ context.Context, _ string, raw []byte) error 
 
 func (t recordingTransport) sendAs(context.Context) ([]Alias, error) {
 	return nil, nil
+}
+
+func (t recordingTransport) needsSentCopy() bool {
+	return t.courier.sentCopy
 }
 
 func (t recordingTransport) carriesBcc() bool {
@@ -256,5 +263,145 @@ func TestTheSentStateIsSavedBeforeTheCopyIsKept(t *testing.T) {
 	}
 	if stateAtKeep != mailbox.OutgoingSent {
 		t.Fatalf("state while the copy is kept = %s, want sent", stateAtKeep)
+	}
+}
+
+type processStopped struct{}
+
+func departUntilStopped(t *testing.T, box *account, identifier string) {
+	t.Helper()
+	defer func() {
+		if recovered := recover(); recovered != (processStopped{}) {
+			t.Fatalf("recovered = %v, want the process stopped before the copy", recovered)
+		}
+	}()
+	if err := box.outbox().depart(t.Context(), identifier); err != nil {
+		t.Fatalf("depart = %v", err)
+	}
+}
+
+func TestAStopBetweenTheSentStateAndItsCopyIsReportedOnceAtTheNextStart(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	crashed := &recordingCourier{sentCopy: true, beforeKeep: func() { panic(processStopped{}) }}
+	departUntilStopped(t, departingAccount(t, config, fake, crashed), draft.ID)
+	stored := recordOf(t, config, draft.ID)
+	if stored.State != mailbox.OutgoingSent || !stored.CopyPending {
+		t.Fatalf("stored = %s, copy pending %v, want sent with its copy pending", stored.State, stored.CopyPending)
+	}
+	restarted := &recordingCourier{sentCopy: true}
+	box := departingAccount(t, config, fake, restarted)
+	for range 3 {
+		if err := box.outbox().departDue(t.Context()); err != nil {
+			t.Fatalf("departDue = %v", err)
+		}
+	}
+	if len(crashed.sends) != 1 || len(restarted.sends) != 0 || len(restarted.keeps) != 0 {
+		t.Fatalf("sends = %d then %d, keeps = %d, want the message sent once and nothing sent or kept after the restart", len(crashed.sends), len(restarted.sends), len(restarted.keeps))
+	}
+	if count := noticesWithKey(pendingNotices(t, conn, config), keyNoticeCopy); count != 1 {
+		t.Fatalf("copy notices = %d, want one", count)
+	}
+	kept := recordOf(t, config, draft.ID)
+	if kept.CopyPending || !kept.Updated.Equal(stored.Updated) {
+		t.Fatalf("after the restart copy pending %v, updated %v, want no flag and the updated time %v", kept.CopyPending, kept.Updated, stored.Updated)
+	}
+}
+
+func TestACopyKeptAfterTheSentStateLeavesNoFlagAndNoNotice(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	courier := &recordingCourier{sentCopy: true}
+	box := departingAccount(t, config, fake, courier)
+	if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+		t.Fatalf("depart = %v", err)
+	}
+	for range 2 {
+		if err := box.outbox().departDue(t.Context()); err != nil {
+			t.Fatalf("departDue = %v", err)
+		}
+	}
+	if len(courier.sends) != 1 || len(courier.keeps) != 1 {
+		t.Fatalf("sends = %d, keeps = %d, want one each", len(courier.sends), len(courier.keeps))
+	}
+	if recordOf(t, config, draft.ID).CopyPending {
+		t.Fatal("the copy flag survived a kept copy")
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
+		t.Fatalf("notices = %+v, want none", notices)
+	}
+}
+
+func TestACopyThatFailsAfterTheSentStateIsReportedOnceAfterSeveralSyncs(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	courier := &recordingCourier{sentCopy: true, keepErr: errors.New("sent folder unreachable")}
+	box := departingAccount(t, config, fake, courier)
+	for range 4 {
+		if err := box.outbox().departDue(t.Context()); err != nil {
+			t.Fatalf("departDue = %v", err)
+		}
+	}
+	if len(courier.sends) != 1 || len(courier.keeps) != 1 {
+		t.Fatalf("sends = %d, keeps = %d, want one each", len(courier.sends), len(courier.keeps))
+	}
+	if count := noticesWithKey(pendingNotices(t, conn, config), keyNoticeCopy); count != 1 {
+		t.Fatalf("copy notices = %d, want one", count)
+	}
+	if recordOf(t, config, draft.ID).CopyPending {
+		t.Fatal("the copy flag survived its notice")
+	}
+}
+
+func TestAGmailSentMessageNeverCarriesTheCopyFlag(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	var pendingAtKeep bool
+	courier := &recordingCourier{beforeKeep: func() { pendingAtKeep = recordOf(t, config, draft.ID).CopyPending }}
+	box := departingAccount(t, config, fake, courier)
+	if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+		t.Fatalf("depart = %v", err)
+	}
+	if len(courier.keeps) != 1 || pendingAtKeep || recordOf(t, config, draft.ID).CopyPending {
+		t.Fatalf("keeps = %d, copy pending at keep %v, want one keep without any flag", len(courier.keeps), pendingAtKeep)
+	}
+}
+
+func TestAStopWhoseCopyNoticeCannotBeRecordedKeepsTheFlagForTheNextSync(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	crashed := &recordingCourier{sentCopy: true, beforeKeep: func() { panic(processStopped{}) }}
+	departUntilStopped(t, departingAccount(t, config, fake, crashed), draft.ID)
+	noticesFile := filepath.Join(instanceRoot(config), "notices.json")
+	if err := os.WriteFile(noticesFile, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	box := departingAccount(t, config, fake, &recordingCourier{sentCopy: true})
+	if err := box.outbox().departDue(t.Context()); err == nil {
+		t.Fatal("departDue succeeded although the notices file is unreadable")
+	}
+	if !recordOf(t, config, draft.ID).CopyPending {
+		t.Fatal("the copy flag was cleared although its notice could not be recorded")
+	}
+	if err := os.Remove(noticesFile); err != nil {
+		t.Fatal(err)
+	}
+	if err := box.outbox().departDue(t.Context()); err != nil {
+		t.Fatalf("departDue = %v", err)
+	}
+	if count := noticesWithKey(pendingNotices(t, conn, config), keyNoticeCopy); count != 1 {
+		t.Fatalf("copy notices = %d, want one", count)
+	}
+	if recordOf(t, config, draft.ID).CopyPending {
+		t.Fatal("the copy flag survived its recorded notice")
+	}
+}
+
+func TestTheGmailTransportNeverNeedsASentCopyAndSMTPAlwaysDoes(t *testing.T) {
+	if (gmailTransport{}).needsSentCopy() {
+		t.Fatal("gmail files its own sent copy, yet the copy flag was asked for")
+	}
+	if !(smtpTransport{}).needsSentCopy() {
+		t.Fatal("smtp files no sent copy, yet the copy flag was not asked for")
 	}
 }

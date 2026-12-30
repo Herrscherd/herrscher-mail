@@ -105,6 +105,9 @@ Sending:
   `\Sent`, unless a message with the same Message-ID is already there. If that copy
   cannot be stored, the message stays sent, an operator notice says so, and it is
   not sent again. A mailbox without a `\Sent` folder gets that notice on every send.
+  If the process stops after the send is recorded and before its copy is kept,
+  the next start raises that same notice once: the copy may already be there, so
+  the sent folder must be checked, and nothing is sent again.
 
 The `aliases` setting is the only list of the other addresses of a mailbox, since
 IMAP has no command that lists them: your other addresses, comma-separated. Each

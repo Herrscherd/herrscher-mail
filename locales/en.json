@@ -671,8 +671,8 @@
   },
   {
     "id": "mail.notice.copy",
-    "description": "Operator notice of a sent message whose copy is missing from the sent folder",
-    "other": "the message {{.id}} was sent but its copy is not in the sent folder: check the sent folder"
+    "description": "Operator notice of a sent message whose copy in the sent folder is not confirmed",
+    "other": "the message {{.id}} was sent, its copy in the sent folder is not confirmed: check the sent folder"
   },
   {
     "id": "mail.notice.blocked",

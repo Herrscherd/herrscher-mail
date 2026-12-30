@@ -671,8 +671,8 @@
   },
   {
     "id": "mail.notice.copy",
-    "description": "Avis à l'opérateur d'un message envoyé dont la copie manque dans le dossier des envois",
-    "other": "le message {{.id}} a été envoyé mais sa copie n'est pas dans le dossier des envois : vérifiez ce dossier"
+    "description": "Avis à l'opérateur d'un message envoyé dont la copie dans le dossier des envois n'est pas confirmée",
+    "other": "le message {{.id}} a été envoyé, sa copie dans le dossier des envois n'est pas confirmée : vérifiez ce dossier"
   },
   {
     "id": "mail.notice.blocked",

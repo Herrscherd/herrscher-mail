@@ -235,3 +235,47 @@ func TestTheFinalAnswerIsAwaitedWithinTheFinalTimeout(t *testing.T) {
 		t.Fatalf("send = %v, want the final answer read within Final", err)
 	}
 }
+
+func TestALineBreakInTheSenderAddressIsRefusedBeforeAnyEnvelopeCommand(t *testing.T) {
+	server := newFakeServer(t)
+	client, err := Dial(context.Background(), server.config(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err = client.Auth("alice", "hunter2"); err != nil {
+		t.Fatal(err)
+	}
+	err = client.Send("alice@example.test\r\nRCPT:x@y.test", []string{"bob@example.test"}, []byte("Subject: hi\r\n\r\nbody\r\n"))
+	if !errors.Is(err, ErrAddress) {
+		t.Fatalf("send = %v, want ErrAddress", err)
+	}
+	if server.sawCommand("MAIL") || server.sawCommand("RCPT") || server.sawCommand("DATA") {
+		t.Fatal("an envelope command reached the server for a refused sender")
+	}
+	if len(server.delivered()) != 0 {
+		t.Fatal("a body was sent for a refused sender")
+	}
+}
+
+func TestALineBreakInARecipientAddressIsRefusedBeforeTheData(t *testing.T) {
+	server := newFakeServer(t)
+	client, err := Dial(context.Background(), server.config(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err = client.Auth("alice", "hunter2"); err != nil {
+		t.Fatal(err)
+	}
+	err = client.Send("alice@example.test", []string{"bob@example.test\r\nRCPT:x@y.test"}, []byte("Subject: hi\r\n\r\nbody\r\n"))
+	if !errors.Is(err, ErrAddress) {
+		t.Fatalf("send = %v, want ErrAddress", err)
+	}
+	if server.sawCommand("RCPT TO:<X@Y.TEST>") {
+		t.Fatal("the injected recipient reached the server")
+	}
+	if server.sawCommand("DATA") || len(server.delivered()) != 0 {
+		t.Fatal("a body was sent for a refused recipient")
+	}
+}

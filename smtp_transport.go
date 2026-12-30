@@ -118,6 +118,10 @@ func (smtpTransport) carriesBcc() bool {
 	return false
 }
 
+func (smtpTransport) needsSentCopy() bool {
+	return true
+}
+
 func (t smtpTransport) close() {
 	t.client.Close()
 }

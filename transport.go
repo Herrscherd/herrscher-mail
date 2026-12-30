@@ -24,5 +24,6 @@ type transport interface {
 	keep(ctx context.Context, messageID string, raw []byte) error
 	sendAs(ctx context.Context) ([]Alias, error)
 	carriesBcc() bool
+	needsSentCopy() bool
 	close()
 }

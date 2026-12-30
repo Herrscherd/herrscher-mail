@@ -66,4 +66,8 @@ func (gmailTransport) carriesBcc() bool {
 	return true
 }
 
+func (gmailTransport) needsSentCopy() bool {
+	return false
+}
+
 func (gmailTransport) close() {}
