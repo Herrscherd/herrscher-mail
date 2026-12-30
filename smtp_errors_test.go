@@ -1,9 +1,13 @@
 package mail
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"text/template"
 
 	"github.com/Herrscherd/herrscher-mail/internal/smtp"
 )
@@ -58,4 +62,46 @@ func TestEverySMTPFailureReachesItsMessageKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTheRefusalMessageInFrenchNamesOnlyTheCode(t *testing.T) {
+	refused, ok := errors.AsType[*smtpRefusedError](translateSMTPError(&smtp.RefusedError{Code: 550, Stage: "RCPT"}))
+	if !ok {
+		t.Fatal("the refusal is not translated to its message")
+	}
+	want := "le serveur SMTP a refusé le message avec le code 550"
+	if got := frenchCatalogText(t, refused.MessageKey(), refused.MessageParams()); got != want {
+		t.Fatalf("French text = %q, want %q", got, want)
+	}
+}
+
+func frenchCatalogText(t *testing.T, key string, params map[string]any) string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("locales", "fr.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []struct {
+		ID    string `json:"id"`
+		Other string `json:"other"`
+	}
+	if err := json.Unmarshal(content, &entries); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.ID != key {
+			continue
+		}
+		tmpl, err := template.New(key).Option("missingkey=error").Parse(entry.Other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := tmpl.Execute(&out, params); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	t.Fatalf("the French catalog has no text for %q", key)
+	return ""
 }

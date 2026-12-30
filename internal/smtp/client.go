@@ -35,6 +35,7 @@ const (
 	smtpClassTemp    = 4
 	smtpReady        = 220
 	smtpFailure      = 400
+	smtpPermanent    = 500
 	codeLength       = 3
 	firstNonASCII    = 0x80
 )
@@ -272,10 +273,15 @@ func (c *Client) Send(sender string, recipients []string, message []byte) error 
 	if err != nil {
 		return &UncertainError{Cause: err}
 	}
-	if answer.code/100 != smtpClassOK {
+	switch {
+	case answer.code/100 == smtpClassOK:
+		return nil
+	case answer.code/100 == smtpClassTemp:
+		return &RefusedError{Code: answer.code, Stage: "delivery"}
+	case answer.code >= smtpPermanent:
 		return &RefusedError{Code: answer.code, Stage: "delivery"}
 	}
-	return nil
+	return &UncertainError{Cause: ErrMalformed}
 }
 
 func envelopeAddress(address string) bool {

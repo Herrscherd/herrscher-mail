@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -269,6 +270,9 @@ func TestAnExcludedRecipientIsBlockedAtDepartureWithoutDelivery(t *testing.T) {
 	if err := box.syncWith(box.excluding("partner.test")); err != nil {
 		t.Fatalf("sync = %v", err)
 	}
+	if connections := box.smtp.counts().connections; connections != 0 {
+		t.Fatalf("SMTP connections for an excluded recipient = %d, want none", connections)
+	}
 	if deliveries := box.smtp.sentDeliveries(); len(deliveries) != 0 {
 		t.Fatalf("deliveries of an excluded recipient = %+v, want none", deliveries)
 	}
@@ -309,12 +313,13 @@ func TestThePasswordIsAbsentFromErrorsNoticesAndWrittenFiles(t *testing.T) {
 
 func TestAnIMAPMailboxWithSMTPOpensNoSMTPConnectionOutsideSend(t *testing.T) {
 	box := newSMTPBox(t)
-	box.draft(nil)
-	if _, err := runDraftOp(t, box.instance, box.config, operationDrafts, nil); err != nil {
-		t.Fatalf("drafts = %v", err)
-	}
-	if _, err := runDraftOp(t, box.instance, box.config, operationOutbox, nil); err != nil {
-		t.Fatalf("outbox = %v", err)
+	draft := box.draft(nil)
+	for _, spec := range box.conn.Operations() {
+		if spec.Effect == contracts.EffectSend {
+			continue
+		}
+		_, err := runDraftOp(t, box.instance, box.config, spec.Name, map[string]string{paramID: draft.ID})
+		t.Logf("%s: %v", spec.Name, err)
 	}
 	for range 2 {
 		if err := box.sync(); err != nil {
@@ -323,5 +328,83 @@ func TestAnIMAPMailboxWithSMTPOpensNoSMTPConnectionOutsideSend(t *testing.T) {
 	}
 	if connections := box.smtp.counts().connections; connections != 0 {
 		t.Fatalf("SMTP connections without a send = %d, want none", connections)
+	}
+}
+
+func TestAnOversizedMessageIsRefusedBeforeAnyConnection(t *testing.T) {
+	box := newSMTPBox(t)
+	draft := box.draft(nil)
+	if _, err := attachTo(t, box.instance, box.config, draft.ID, "large.bin", bytes.NewReader(make([]byte, 20<<20))); err != nil {
+		t.Fatalf("attach = %v", err)
+	}
+	values := map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertExternalRecipient)}
+	_, err := runDraftOp(t, box.instance, box.config, operationSend, values)
+	if !errors.Is(err, ErrSMTPTooLarge) {
+		t.Fatalf("send = %v, want ErrSMTPTooLarge", err)
+	}
+	if connections := box.smtp.counts().connections; connections != 0 {
+		t.Fatalf("SMTP connections for an oversized message = %d, want none", connections)
+	}
+	if _, err := runDraftOp(t, box.instance, box.config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the draft is not intact after the refusal = %v", err)
+	}
+}
+
+func TestAnAnswerAfterTheDataThatIsNotFinalIsUncertainAndNeverSentAgain(t *testing.T) {
+	box := newSMTPBox(t)
+	box.smtp.behave(func(behaviour *smtpBehaviour) { behaviour.dataAnswer = "354 send more" })
+	draft := box.queue(nil)
+	if err := box.departNow(draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		backdate(t, box.config, draft.ID, time.Now().Add(-time.Minute))
+		if err := box.sync(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dataEnds := box.smtp.counts().dataEnds; dataEnds != 1 {
+		t.Fatalf("message bodies ended on the server = %d, want exactly one", dataEnds)
+	}
+	if got := noticesWithKey(box.notices(), keyNoticeUncert); got != 1 {
+		t.Fatalf("uncertain notices = %d, want one", got)
+	}
+}
+
+func TestATemporaryAnswerAfterTheDataIsRetriedWithoutAnyNotice(t *testing.T) {
+	box := newSMTPBox(t)
+	box.smtp.behave(func(behaviour *smtpBehaviour) { behaviour.dataAnswer = "451 try later" })
+	draft := box.queue(nil)
+	if err := box.departNow(draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, box.config, draft.ID, time.Now().Add(-time.Minute))
+	if err := box.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if dataEnds := box.smtp.counts().dataEnds; dataEnds < 2 {
+		t.Fatalf("message bodies ended on the server = %d, want a retry", dataEnds)
+	}
+	notices := box.notices()
+	if got := noticesWithKey(notices, keyNoticeUncert) + noticesWithKey(notices, keyNoticeRefused); got != 0 {
+		t.Fatalf("uncertain or refused notices after a temporary answer = %d, want none", got)
+	}
+}
+
+func TestAPermanentAnswerAfterTheDataReturnsTheDraftWithANotice(t *testing.T) {
+	box := newSMTPBox(t)
+	box.smtp.behave(func(behaviour *smtpBehaviour) { behaviour.dataAnswer = "554 rejected" })
+	draft := box.queue(nil)
+	if err := box.departNow(draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	if dataEnds := box.smtp.counts().dataEnds; dataEnds != 1 {
+		t.Fatalf("message bodies ended on the server = %d, want exactly one", dataEnds)
+	}
+	if got := noticesWithKey(box.notices(), keyNoticeRefused); got != 1 {
+		t.Fatalf("refused notices = %d, want one", got)
+	}
+	if _, err := runDraftOp(t, box.instance, box.config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the returned draft cannot be read = %v", err)
 	}
 }

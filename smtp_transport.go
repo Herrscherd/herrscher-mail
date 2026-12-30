@@ -22,7 +22,7 @@ type smtpCourier struct {
 
 func (c smtpCourier) accepts(size int) error {
 	if size > smtp.MaxMessageBytes {
-		return smtp.ErrTooLarge
+		return ErrSMTPTooLarge
 	}
 	return nil
 }

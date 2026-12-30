@@ -90,7 +90,7 @@ func (e *smtpRefusedError) MessageKey() string {
 }
 
 func (e *smtpRefusedError) MessageParams() map[string]any {
-	return map[string]any{"Code": e.code, "Stage": e.stage}
+	return map[string]any{"Code": e.code}
 }
 
 func (e *smtpRefusedError) Unwrap() error {

@@ -18,6 +18,7 @@ type smtpBehaviour struct {
 	rejectLogin     bool
 	refuseRecipient string
 	cutAfterData    bool
+	dataAnswer      string
 }
 
 type smtpDelivery struct {
@@ -218,7 +219,14 @@ func (s *smtpSession) data() bool {
 	if cut {
 		return false
 	}
-	return s.reply("250 queued")
+	return s.reply(s.fake.current().finalAnswer())
+}
+
+func (b smtpBehaviour) finalAnswer() string {
+	if b.dataAnswer == "" {
+		return "250 queued"
+	}
+	return b.dataAnswer
 }
 
 func readSMTPData(reader *bufio.Reader) (string, bool) {

@@ -99,7 +99,8 @@ Sending:
   accept the message. A 5xx code received after the data returns the draft with
   an operator notice.
 - A connection cut after the data was sent is uncertain: the message is marked
-  uncertain with an operator notice and is never sent again.
+  uncertain with an operator notice and is never sent again. So is any answer
+  after the data that is neither final nor an error (a 1xx or 3xx code).
 - After a successful send, the message is appended to the folder the server marks
   `\Sent`, unless a message with the same Message-ID is already there. If that copy
   cannot be stored, the message stays sent, an operator notice says so, and it is

@@ -31,6 +31,8 @@ type fakeServer struct {
 	refuseRCPT   string
 	cutAfterData bool
 	smuggle      bool
+	dataReply    string
+	dataDelay    time.Duration
 
 	cert tls.Certificate
 	pin  [sha256.Size]byte
@@ -211,8 +213,16 @@ func (c *session) data() bool {
 	if c.server.cutAfterData {
 		return true
 	}
-	c.write("250 queued")
+	time.Sleep(c.server.dataDelay)
+	c.write(dataAnswerOrDefault(c.server.dataReply))
 	return false
+}
+
+func dataAnswerOrDefault(answer string) string {
+	if answer == "" {
+		return "250 queued"
+	}
+	return answer
 }
 
 func (c *session) authenticate(argument string) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
 )
@@ -185,5 +186,52 @@ func TestPlaintextSentAfterTheSTARTTLSReplyIsRefusedBeforeAnyCredential(t *testi
 	}
 	if server.sawCommand("AUTH") {
 		t.Fatal("the password was sent after plaintext from the server")
+	}
+}
+
+func sendAfterData(t *testing.T, answer string) error {
+	t.Helper()
+	server := newFakeServer(t)
+	server.dataReply = answer
+	return sendTo(t, server, false, []string{"bob@example.test"}, []byte("x\r\n"))
+}
+
+func TestANonFinalAnswerAfterTheDataIsUncertainAndNeverRetried(t *testing.T) {
+	for _, answer := range []string{"150 keep going", "354 send more"} {
+		if _, uncertain := errors.AsType[*UncertainError](sendAfterData(t, answer)); !uncertain {
+			t.Fatalf("answer %q after the data: send is not an uncertain departure", answer)
+		}
+	}
+}
+
+func TestATemporaryAnswerAfterTheDataIsARefusalToRetry(t *testing.T) {
+	refused, ok := errors.AsType[*RefusedError](sendAfterData(t, "451 try later"))
+	if !ok || refused.Code != 451 {
+		t.Fatalf("answer 451 after the data: send is not a retryable refusal with code 451")
+	}
+}
+
+func TestAPermanentAnswerAfterTheDataIsARefusal(t *testing.T) {
+	refused, ok := errors.AsType[*RefusedError](sendAfterData(t, "554 rejected"))
+	if !ok || refused.Code != 554 {
+		t.Fatalf("answer 554 after the data: send is not a refusal with code 554")
+	}
+}
+
+func TestTheFinalAnswerIsAwaitedWithinTheFinalTimeout(t *testing.T) {
+	server := newFakeServer(t)
+	server.dataDelay = 2500 * time.Millisecond
+	config := server.config(false)
+	config.Timeouts = Timeouts{Handshake: 10 * time.Second, Command: time.Second, Final: 30 * time.Second}
+	client, err := Dial(context.Background(), config)
+	if err != nil {
+		t.Fatalf("dial = %v", err)
+	}
+	defer client.Close()
+	if err := client.Auth("alice", "hunter2"); err != nil {
+		t.Fatalf("auth = %v", err)
+	}
+	if err := client.Send("alice@example.test", []string{"bob@example.test"}, []byte("x\r\n")); err != nil {
+		t.Fatalf("send = %v, want the final answer read within Final", err)
 	}
 }
