@@ -111,11 +111,14 @@ Sync:
   another folder is a separate entry. A move made by this client keeps the
   identity when the server answers with COPYUID: each folder read applies the
   journal first, so the entry is at the arrival UID before that folder is
-  compared with the server. A move that lands after the arrival folder has applied
-  the journal, and before that folder is read, is journaled for the next pass
-  only: the copy read in that interval gets a provisional identity, which the next
-  pass replaces. A move made by another client, or one without COPYUID, appears
-  as a removal plus an addition.
+  compared with the server. The journal is applied at the next folder read, in the
+  same pass if one remains. A move that lands after the arrival folder has applied
+  the journal, and before that folder is read, gets a provisional identity from the
+  copy read in that interval. The journal replaces it, and the provisional copy is
+  removed when the arrival folder is read in full. Whatever was set on the
+  provisional copy during that interval is lost with it: the origin message's state
+  is kept. A move made by another client, or one without COPYUID, appears as a
+  removal plus an addition.
 - Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
   before the body is downloaded. When the header is cut at 64 KiB, the address
   fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are
@@ -168,7 +171,12 @@ Writes:
   applied only if both local messages have the same non-empty Message-ID. Any
   other case abandons the move before any change, so the move becomes a removal
   plus an addition, and a disk read error is returned. Outside such collisions,
-  COPYUID is trusted.
+  COPYUID is trusted. One accepted case remains: a COPYUID that names a UID held by
+  a live message with the same Message-ID. The resident message's identity is then
+  dropped locally, with its local state (snooze, labels, rules seen), the moved copy
+  takes the UID the server reported, and the other server UID is read as a new
+  message. After two passes both server UIDs have a readable local entry, and the
+  resident's local state is lost.
 - Before the first write, every folder where the change sets a flag or that a
   message leaves is selected read-write in the same session. Nothing at all is
   written when one of them opens read only (`ErrIMAPFolderReadOnly`), has

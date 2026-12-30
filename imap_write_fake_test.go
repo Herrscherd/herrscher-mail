@@ -144,7 +144,7 @@ func (s *fakeIMAPSession) placeCopy(uid uint32, target *fakeIMAPFolder, moving b
 			continue
 		}
 		s.fake.modseq++
-		arrival := nextUID(target)
+		arrival := allocUID(target)
 		appended := &fakeIMAPMessage{uid: arrival, raw: message.raw, flags: slices.Clone(message.flags), modseq: s.fake.modseq}
 		target.messages = append(target.messages, appended)
 		if moving {
@@ -164,13 +164,6 @@ func (s *fakeIMAPSession) copyUIDCode(target *fakeIMAPFolder, source, arrival ui
 		reported = s.fake.copyUIDLie
 	}
 	return fmt.Sprintf("[COPYUID %d %d %d] ", target.validity, source, reported)
-}
-
-func nextUID(folder *fakeIMAPFolder) uint32 {
-	if len(folder.messages) == 0 {
-		return 1
-	}
-	return folder.messages[len(folder.messages)-1].uid + 1
 }
 
 func (s *fakeIMAPSession) expunge(args string) {

@@ -47,6 +47,7 @@ type fakeIMAPFolder struct {
 	messages  []*fakeIMAPMessage
 	readOnly  bool
 	permanent string
+	uidNext   uint32
 }
 
 type fakeIMAP struct {
@@ -153,13 +154,15 @@ func (f *fakeIMAP) addFolder(name, attrs string) *fakeIMAPFolder {
 func (f *fakeIMAP) add(folder *fakeIMAPFolder, raw string, flags ...string) uint32 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	uid := uint32(len(folder.messages) + 1)
-	if len(folder.messages) > 0 {
-		uid = folder.messages[len(folder.messages)-1].uid + 1
-	}
+	uid := allocUID(folder)
 	f.modseq++
 	folder.messages = append(folder.messages, &fakeIMAPMessage{uid: uid, raw: raw, flags: flags, modseq: f.modseq})
 	return uid
+}
+
+func allocUID(folder *fakeIMAPFolder) uint32 {
+	folder.uidNext++
+	return folder.uidNext
 }
 
 func (f *fakeIMAP) remove(folder *fakeIMAPFolder, uid uint32) {

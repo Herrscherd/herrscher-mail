@@ -133,3 +133,38 @@ func TestIMAPLyingCOPYUIDOnAnOccupiedUIDKeepsTheLiveMessage(t *testing.T) {
 		t.Fatalf("the library holds %d messages, want the resident and the moved one", got)
 	}
 }
+
+func TestIMAPLyingCOPYUIDOnALiveSameMessageKeepsEveryServerUIDReadable(t *testing.T) {
+	box := newCarryBox(t)
+	resident := box.fake.add(box.archived, fakeRawFrom("bob@example.test", "Twin", "resident"))
+	moved := box.fake.add(box.inbox, fakeRawFrom("bob@example.test", "Twin", "moved"))
+	syncIMAP(t, box.a)
+	state := box.state(t)
+	residentID := state.Folders["Archive"].Known[resident]
+	movedID := state.Folders["INBOX"].Known[moved]
+	box.fake.setCopyUIDLie(resident)
+
+	if err := box.archive(t, movedID); err != nil {
+		t.Fatalf("archive = %v, want nil", err)
+	}
+	syncIMAP(t, box.a)
+	lib := syncIMAP(t, box.a)
+
+	archive := box.state(t).Folders["Archive"]
+	uids := box.fake.uidsIn(box.archived)
+	if len(uids) != 2 {
+		t.Fatalf("Archive holds %v, want the resident and the moved copy", uids)
+	}
+	for _, uid := range uids {
+		identity := archive.Known[uid]
+		if identity == "" {
+			t.Fatalf("server UID %d has no local entry", uid)
+		}
+		if _, err := lib.Get(identity); err != nil {
+			t.Fatalf("server UID %d points to %q, which is unreadable: %v", uid, identity, err)
+		}
+	}
+	if _, err := lib.Get(residentID); err == nil {
+		t.Fatal("the resident identity survives, want it dropped: the lying COPYUID made the moved copy take its UID")
+	}
+}
