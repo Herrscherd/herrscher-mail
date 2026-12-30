@@ -35,6 +35,7 @@ const (
 	keyIMAPFolderReadOnly = "mail.error.imap_folder_read_only"
 	keyIMAPValidity       = "mail.error.imap_validity"
 	keyIMAPMissingFolder  = "mail.error.imap_missing_folder"
+	keyIMAPMoves          = "mail.error.imap_moves"
 )
 
 var (
@@ -72,6 +73,8 @@ var (
 	ErrIMAPValidity = &messageError{text: "the IMAP folder changed since the last sync: nothing was changed, the mailbox is read again", key: keyIMAPValidity}
 	// ErrIMAPState reports a sync state file that cannot be read.
 	ErrIMAPState = &messageError{text: "the IMAP sync state is unreadable: remove its file to read the mailbox again", key: keyIMAPState}
+	// ErrIMAPMoves reports a moves journal that cannot be read, so no move is written or applied.
+	ErrIMAPMoves = &messageError{text: "the IMAP moves journal is unreadable: nothing was changed", key: keyIMAPMoves}
 	// ErrIMAPNetwork reports a connection lost, a timeout or an unreachable server, and wraps the cause.
 	ErrIMAPNetwork = &messageError{text: "the IMAP server could not be reached or stopped answering", key: keyIMAPNetwork}
 	// ErrIMAPListing reports a folder list that is empty or has no INBOX, so nothing is deleted.

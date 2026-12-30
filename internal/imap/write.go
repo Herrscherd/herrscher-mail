@@ -57,16 +57,55 @@ func (c *Client) SetFlag(uids []uint32, flag string, enabled bool) error {
 	return err
 }
 
-// Move moves one message of the selected folder to another folder in one command.
-func (c *Client) Move(uid uint32, destination string) error {
-	_, err := c.run(fmt.Sprintf("UID MOVE %d %s", uid, quoteIMAP(destination)))
-	return err
+// CopyUID is the place where the server put a message that was moved or copied, when the server reports it.
+type CopyUID struct {
+	Validity uint32
+	UID      uint32
+	Found    bool
 }
 
-// Copy copies one message of the selected folder into another folder.
-func (c *Client) Copy(uid uint32, destination string) error {
-	_, err := c.run(fmt.Sprintf("UID COPY %d %s", uid, quoteIMAP(destination)))
-	return err
+// Move moves one message of the selected folder to another folder in one command, and reports where it landed.
+func (c *Client) Move(uid uint32, destination string) (CopyUID, error) {
+	reply, err := c.run(fmt.Sprintf("UID MOVE %d %s", uid, quoteIMAP(destination)))
+	if err != nil {
+		return CopyUID{}, err
+	}
+	return copyUIDOf(reply, uid), nil
+}
+
+// Copy copies one message of the selected folder into another folder, and reports where the copy landed.
+func (c *Client) Copy(uid uint32, destination string) (CopyUID, error) {
+	reply, err := c.run(fmt.Sprintf("UID COPY %d %s", uid, quoteIMAP(destination)))
+	if err != nil {
+		return CopyUID{}, err
+	}
+	return copyUIDOf(reply, uid), nil
+}
+
+func copyUIDOf(reply commandReply, uid uint32) CopyUID {
+	for _, line := range append(reply.lines, reply.final) {
+		code := responseCode(line)
+		if code.name == "COPYUID" {
+			return parseCopyUID(code.argument, uid)
+		}
+	}
+	return CopyUID{}
+}
+
+const copyUIDFields = 3
+
+func parseCopyUID(argument string, uid uint32) CopyUID {
+	fields := strings.Fields(argument)
+	if len(fields) != copyUIDFields {
+		return CopyUID{}
+	}
+	validity, validityErr := parseUint32(fields[0])
+	source, sourceErr := parseUint32(fields[1])
+	target, targetErr := parseUint32(fields[2])
+	if errors.Join(validityErr, sourceErr, targetErr) != nil || validity == 0 || target == 0 || source != uid {
+		return CopyUID{}
+	}
+	return CopyUID{Validity: validity, UID: target, Found: true}
 }
 
 // Expunge removes one message of the selected folder, and only when it carries the deleted flag.

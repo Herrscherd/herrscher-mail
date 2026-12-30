@@ -1258,5 +1258,10 @@
     "id": "mail.error.imap_missing_folder",
     "description": "Erreur quand le serveur IMAP n'a pas de dossier de l'usage voulu",
     "other": "le serveur IMAP n'a pas de dossier marqué {{.Attr}} : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_moves",
+    "description": "Erreur quand le journal des déplacements IMAP est illisible",
+    "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
   }
 ]

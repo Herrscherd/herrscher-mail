@@ -1258,5 +1258,10 @@
     "id": "mail.error.imap_missing_folder",
     "description": "Error when the IMAP server has no folder with a special use",
     "other": "the IMAP server has no folder marked {{.Attr}}: nothing was changed"
+  },
+  {
+    "id": "mail.error.imap_moves",
+    "description": "Error when the IMAP moves journal cannot be read",
+    "other": "the IMAP moves journal is unreadable: nothing was changed"
   }
 ]
