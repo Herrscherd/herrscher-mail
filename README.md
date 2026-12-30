@@ -90,10 +90,14 @@ password is never sent in clear.
 
 Sending:
 - The envelope sender is the `address` setting or one of the `aliases`. Bcc
-  recipients are given to the server but are not written in the message headers.
+  recipients are given to the server but are not written in the message headers,
+  and the copy kept in the `\Sent` folder does not keep them either.
 - A refusal with a 5xx code before the message data is accepted (sender, one
   recipient, or the data) sends nothing and returns the draft with an operator
   notice. A 4xx code or a lost connection before the data is retried.
+- A 4xx code received after the data is retried, because the server did not
+  accept the message. A 5xx code received after the data returns the draft with
+  an operator notice.
 - A connection cut after the data was sent is uncertain: the message is marked
   uncertain with an operator notice and is never sent again.
 - After a successful send, the message is appended to the folder the server marks
@@ -101,10 +105,11 @@ Sending:
   cannot be stored, the message stays sent, an operator notice says so, and it is
   not sent again. A mailbox without a `\Sent` folder gets that notice on every send.
 
-IMAP has no command that lists the aliases of a mailbox, so `aliases` holds them:
-your other addresses, comma-separated. They only say which messages are yours, for
-the follow-ups and for the recipients of a reply. They are not offered as senders. An
-entry that is not a bare address is refused (`ErrIMAPAliases`).
+The `aliases` setting is the only list of the other addresses of a mailbox, since
+IMAP has no command that lists them: your other addresses, comma-separated. Each
+one is offered as a sender, like the `address`, and is accepted as the From of a
+draft and of a send. The follow-ups and the recipients of a reply also count them
+as yours. An entry that is not a bare address is refused (`ErrIMAPAliases`).
 
 Security:
 - Without a fingerprint, the certificate chain must verify for the host. A

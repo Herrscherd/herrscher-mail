@@ -82,16 +82,14 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if sendErr != nil {
 		return o.settle(record, sendErr)
 	}
+	settleErr := o.settle(record, nil)
 	keepErr := o.guard.writeRemote(ctx, func() error {
 		return link.keep(ctx, record.MessageID, composed.Data)
 	})
-	if err := o.settle(record, nil); err != nil {
-		return err
-	}
 	if keepErr != nil {
-		return o.guard.raise(o.store, copyNotice(record))
+		return errors.Join(settleErr, o.guard.raise(o.store, copyNotice(record)))
 	}
-	return nil
+	return settleErr
 }
 
 func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
@@ -102,7 +100,7 @@ func (o *outbox) departureSender(ctx context.Context, link transport, record mai
 	if own {
 		return nil
 	}
-	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
+	if err = o.box.provider.refreshSenders(ctx, link, o.store); err != nil {
 		return errors.Join(connector.ErrUnsent, err)
 	}
 	verified, err := o.box.senderVerified(record.Draft.From)

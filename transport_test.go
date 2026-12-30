@@ -23,13 +23,14 @@ type recordedSend struct {
 }
 
 type recordingCourier struct {
-	dialErr error
-	sendErr error
-	keepErr error
-	noBcc   bool
-	dials   int
-	sends   []recordedSend
-	keeps   []recordedSend
+	dialErr    error
+	sendErr    error
+	keepErr    error
+	noBcc      bool
+	beforeKeep func()
+	dials      int
+	sends      []recordedSend
+	keeps      []recordedSend
 }
 
 func (c *recordingCourier) accepts(int) error { return nil }
@@ -52,6 +53,9 @@ func (t recordingTransport) send(_ context.Context, mail outgoingMail) error {
 }
 
 func (t recordingTransport) keep(_ context.Context, _ string, raw []byte) error {
+	if t.courier.beforeKeep != nil {
+		t.courier.beforeKeep()
+	}
 	t.courier.keeps = append(t.courier.keeps, recordedSend{raw: raw})
 	return t.courier.keepErr
 }
@@ -235,5 +239,22 @@ func TestACopyThatFailsToBeKeptRaisesANoticeAndIsNeverResent(t *testing.T) {
 	}
 	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeCopy {
 		t.Fatalf("notices = %+v, want one copy notice", notices)
+	}
+}
+
+func TestTheSentStateIsSavedBeforeTheCopyIsKept(t *testing.T) {
+	instance, _, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	var stateAtKeep mailbox.OutgoingState
+	courier := &recordingCourier{beforeKeep: func() { stateAtKeep = recordOf(t, config, draft.ID).State }}
+	box := departingAccount(t, config, fake, courier)
+	if err := box.outbox().depart(t.Context(), draft.ID); err != nil {
+		t.Fatalf("depart = %v", err)
+	}
+	if len(courier.keeps) != 1 {
+		t.Fatalf("keeps = %d, want one", len(courier.keeps))
+	}
+	if stateAtKeep != mailbox.OutgoingSent {
+		t.Fatalf("state while the copy is kept = %s, want sent", stateAtKeep)
 	}
 }

@@ -54,8 +54,8 @@ func TestSMTPDefaultsToSTARTTLSOnThePort587AndTLSOnThePort465(t *testing.T) {
 
 func TestAnUnknownSMTPSecurityIsRefused(t *testing.T) {
 	_, err := parseIMAPSettings(imapSettingsWith(t, map[string]string{settingSMTPHost: "smtp.example.test", settingSMTPSecurity: "none"}).Settings)
-	if !errors.Is(err, ErrIMAPInsecure) {
-		t.Fatalf("parse = %v, want ErrIMAPInsecure", err)
+	if !errors.Is(err, ErrSMTPInsecure) {
+		t.Fatalf("parse = %v, want ErrSMTPInsecure", err)
 	}
 }
 

@@ -246,7 +246,11 @@ func (s *fakeIMAPSession) appendMessage(tag, rest string) bool {
 		s.write(tag + " BAD literal size\r\n")
 		return false
 	}
-	folder := s.lookup(unquoteIMAP(rest[:cut]))
+	mailbox := rest[:cut]
+	if flags := strings.LastIndex(mailbox, " ("); flags >= 0 && strings.HasSuffix(mailbox, ")") {
+		mailbox = mailbox[:flags]
+	}
+	folder := s.lookup(unquoteIMAP(mailbox))
 	if folder == nil {
 		s.write(tag + " NO [TRYCREATE] no such mailbox\r\n")
 		return false

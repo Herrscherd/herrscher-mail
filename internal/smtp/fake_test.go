@@ -26,6 +26,7 @@ type fakeServer struct {
 	authPlain    bool
 	password     string
 	loginReply   string
+	loginCode    string
 	refuseSender bool
 	refuseRCPT   string
 	cutAfterData bool
@@ -38,6 +39,8 @@ type fakeServer struct {
 	commands []string
 	data     []byte
 	port     string
+	listener net.Listener
+	serving  sync.Once
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -59,7 +62,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 		t.Fatal(err)
 	}
 	server.port = port
-	go server.accept(listener)
+	server.listener = listener
 	return server
 }
 
@@ -83,7 +86,15 @@ func fabricatedCertificate(t *testing.T) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
+func loginCodeOrDefault(code string) string {
+	if code == "" {
+		return "535"
+	}
+	return code
+}
+
 func (s *fakeServer) config(implicit bool) Config {
+	s.serving.Do(func() { go s.accept(s.listener) })
 	pin := s.pin
 	return Config{Host: "127.0.0.1", Port: s.port, ImplicitTLS: implicit, Pin: &pin, Timeouts: DefaultTimeouts()}
 }
@@ -213,7 +224,7 @@ func (c *session) authenticate(argument string) {
 	}
 	parts := strings.Split(string(decoded), "\x00")
 	if c.server.loginReply != "" {
-		c.write("535 " + c.server.loginReply)
+		c.write(loginCodeOrDefault(c.server.loginCode) + " " + c.server.loginReply)
 		return
 	}
 	if len(parts) == 3 && parts[2] == c.server.password {

@@ -1,10 +1,16 @@
 package imap
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+)
+
+const (
+	literalChunk = 64 << 10
+	maxUntagged  = 256
 )
 
 // Flags that the writer sets on a message, as the server names them.
@@ -120,7 +126,7 @@ func (c *Client) SearchMessageID(messageID string) (bool, error) {
 	return len(uids) > 0, err
 }
 
-// Append stores a message in a folder, and sends its bytes only once the server asks for them.
+// Append stores a message as read in a folder, and sends its bytes only once the server asks for them.
 func (c *Client) Append(folder string, message []byte) error {
 	if strings.ContainsAny(folder, lineBreaks) {
 		return ErrLineBreak
@@ -131,28 +137,77 @@ func (c *Client) Append(folder string, message []byte) error {
 	if err := c.armDeadline(); err != nil {
 		return networkError(err)
 	}
-	if _, err := fmt.Fprintf(c.conn, "%s APPEND %s {%d}\r\n", tag, quoteIMAP(folder), len(message)); err != nil {
+	if _, err := fmt.Fprintf(c.conn, "%s APPEND %s (%s) {%d}\r\n", tag, quoteIMAP(folder), FlagSeen, len(message)); err != nil {
 		return networkError(err)
 	}
-	line, err := c.readLine()
-	if err != nil {
-		return networkError(err)
+	if err := c.awaitContinuation(tag); err != nil {
+		return err
 	}
-	if isTagged(line, tag) {
-		if statusErr := statusError(line); statusErr != nil {
-			return statusErr
-		}
-		return ErrMalformed
+	if err := c.writeLiteral(message); err != nil {
+		return &UncertainError{Cause: err}
 	}
-	if len(line) == 0 || line[0].text != "+" {
-		return ErrMalformed
-	}
-	if _, err = io.WriteString(c.conn, string(message)+"\r\n"); err != nil {
+	if err := c.armDeadline(); err != nil {
 		return &UncertainError{Cause: networkError(err)}
 	}
-	_, err = c.readReply(tag)
+	_, err := c.readReply(tag)
 	if err != nil && !errors.Is(err, ErrRefused) {
 		return &UncertainError{Cause: err}
 	}
 	return err
+}
+
+func (c *Client) awaitContinuation(tag string) error {
+	for range maxUntagged {
+		line, err := c.readRawLine()
+		if err != nil {
+			return networkError(err)
+		}
+		switch {
+		case strings.HasPrefix(line, "+"):
+			return nil
+		case strings.HasPrefix(line, tag+" "):
+			return refusedStatus(line)
+		case !strings.HasPrefix(line, "*"):
+			return ErrMalformed
+		}
+	}
+	return ErrOversized
+}
+
+func refusedStatus(line string) error {
+	fields := strings.Fields(line)
+	if len(fields) >= 2 && isStatusOK(fields[1]) {
+		return ErrMalformed
+	}
+	return ErrRefused
+}
+
+func (c *Client) readRawLine() (string, error) {
+	line, err := c.reader.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		return "", ErrOversized
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(line), "\r\n"), nil
+}
+
+func (c *Client) writeLiteral(message []byte) error {
+	for start := 0; start < len(message); start += literalChunk {
+		end := min(start+literalChunk, len(message))
+		if err := c.armDeadline(); err != nil {
+			return networkError(err)
+		}
+		if _, err := c.conn.Write(message[start:end]); err != nil {
+			return networkError(err)
+		}
+	}
+	if err := c.armDeadline(); err != nil {
+		return networkError(err)
+	}
+	if _, err := io.WriteString(c.conn, "\r\n"); err != nil {
+		return networkError(err)
+	}
+	return nil
 }

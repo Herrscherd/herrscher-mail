@@ -20,6 +20,9 @@ type provider interface {
 	rulesable() bool
 	writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error)
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
+	knownAliases(lib *library) ([]Alias, error)
+	refreshSenders(ctx context.Context, link transport, lib *library) error
+	courier() courier
 }
 
 type providerDeps struct {
@@ -33,7 +36,7 @@ type providerDeps struct {
 }
 
 type gmailProvider struct {
-	courier    gmailCourier
+	gmail      gmailCourier
 	root       string
 	exclusions mailbox.Exclusions
 	guards     *guardTable
@@ -41,7 +44,7 @@ type gmailProvider struct {
 }
 
 func (p gmailProvider) pass(ctx context.Context, lib *library, between func()) (bool, error) {
-	client, err := p.courier.open(ctx)
+	client, err := p.gmail.open(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -97,7 +100,7 @@ func (gmailProvider) rulesable() bool {
 }
 
 func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change) (labelWriter, func(), error) {
-	client, err := p.courier.open(ctx)
+	client, err := p.gmail.open(ctx)
 	if err != nil {
 		return nil, nil, errors.Join(connector.ErrUnsent, err)
 	}
@@ -106,6 +109,18 @@ func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change)
 
 func (gmailProvider) liveCopies(*library) (func(mailbox.Message) bool, error) {
 	return func(mailbox.Message) bool { return true }, nil
+}
+
+func (p gmailProvider) knownAliases(lib *library) ([]Alias, error) {
+	return knownAliasesIn(lib)
+}
+
+func (p gmailProvider) refreshSenders(ctx context.Context, link transport, lib *library) error {
+	return refreshAliasesWith(ctx, link, lib)
+}
+
+func (p gmailProvider) courier() courier {
+	return p.gmail
 }
 
 type imapProvider struct {
@@ -137,6 +152,18 @@ func (p *imapProvider) courier() courier {
 	return smtpCourier{mailbox: p}
 }
 
+func (p *imapProvider) knownAliases(*library) ([]Alias, error) {
+	aliases := []Alias{{Address: p.settings.address, Primary: true}}
+	for _, address := range p.settings.aliases {
+		aliases = append(aliases, Alias{Address: address, Verification: verificationAccepted})
+	}
+	return aliases, nil
+}
+
+func (p *imapProvider) refreshSenders(context.Context, transport, *library) error {
+	return nil
+}
+
 func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, error) {
 	state, err := lib.imapState()
 	if err != nil {
@@ -153,7 +180,7 @@ func (p *imapProvider) liveCopies(lib *library) (func(mailbox.Message) bool, err
 
 func providerFor(config connector.Config, deps providerDeps) (provider, error) {
 	if config.Kind != kindIMAP {
-		return gmailProvider{courier: deps.courier, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, clock: deps.clock}, nil
+		return gmailProvider{gmail: deps.courier, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, clock: deps.clock}, nil
 	}
 	settings, err := parseIMAPSettings(config.Settings)
 	if err != nil {

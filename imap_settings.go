@@ -114,7 +114,7 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	}
 	settings.port = port
 	if raw := strings.TrimSpace(config.Get(settingFingerprint)); raw != "" {
-		pin, fingerprintErr := parseFingerprint(raw)
+		pin, fingerprintErr := parseFingerprint(raw, ErrIMAPFingerprint)
 		if fingerprintErr != nil {
 			return imapSettings{}, fingerprintErr
 		}
@@ -132,6 +132,9 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 func parseSMTPSettings(config contracts.PluginConfig) (smtpSettings, error) {
 	host := strings.TrimSpace(config.Get(settingSMTPHost))
 	if host == "" {
+		if strings.TrimSpace(config.Get(settingSMTPPort)) != "" || strings.TrimSpace(config.Get(settingSMTPSecurity)) != "" || strings.TrimSpace(config.Get(settingSMTPPin)) != "" {
+			return smtpSettings{}, ErrSMTPNoHost
+		}
 		return smtpSettings{}, nil
 	}
 	settings := smtpSettings{configured: true, host: host}
@@ -140,10 +143,10 @@ func parseSMTPSettings(config contracts.PluginConfig) (smtpSettings, error) {
 		security = securitySTARTTLS
 	}
 	if security != securityTLS && security != securitySTARTTLS {
-		return smtpSettings{}, ErrIMAPInsecure
+		return smtpSettings{}, ErrSMTPInsecure
 	}
 	if !plainToken(host) {
-		return smtpSettings{}, ErrIMAPSetting
+		return smtpSettings{}, ErrSMTPSetting
 	}
 	settings.implicit = security == securityTLS
 	port, err := smtpPort(config.Get(settingSMTPPort), settings.implicit)
@@ -152,7 +155,7 @@ func parseSMTPSettings(config contracts.PluginConfig) (smtpSettings, error) {
 	}
 	settings.port = port
 	if raw := strings.TrimSpace(config.Get(settingSMTPPin)); raw != "" {
-		pin, err := parseFingerprint(raw)
+		pin, err := parseFingerprint(raw, ErrSMTPFingerprint)
 		if err != nil {
 			return smtpSettings{}, err
 		}
@@ -169,7 +172,7 @@ func smtpPort(raw string, implicit bool) (string, error) {
 		}
 		return defaultSMTPPort, nil
 	}
-	return parsePort(raw)
+	return parsePort(raw, ErrSMTPSetting)
 }
 
 func imapPort(raw, security string) (string, error) {
@@ -179,23 +182,23 @@ func imapPort(raw, security string) (string, error) {
 		}
 		return defaultTLSPort, nil
 	}
-	return parsePort(raw)
+	return parsePort(raw, ErrIMAPSetting)
 }
 
-func parsePort(raw string) (string, error) {
+func parsePort(raw string, invalid error) (string, error) {
 	number, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || number < 1 || number > 65535 {
-		return "", ErrIMAPSetting
+		return "", invalid
 	}
 	return strconv.Itoa(number), nil
 }
 
-func parseFingerprint(raw string) ([sha256.Size]byte, error) {
+func parseFingerprint(raw string, invalid error) ([sha256.Size]byte, error) {
 	var pin [sha256.Size]byte
 	clean := strings.ReplaceAll(strings.ToLower(raw), ":", "")
 	decoded, err := hex.DecodeString(clean)
 	if err != nil || len(decoded) != sha256.Size {
-		return pin, ErrIMAPFingerprint
+		return pin, invalid
 	}
 	copy(pin[:], decoded)
 	return pin, nil

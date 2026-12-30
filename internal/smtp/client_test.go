@@ -92,6 +92,20 @@ func TestAConnectionCutAfterTheDataEndIsUncertain(t *testing.T) {
 	}
 }
 
+func TestATemporaryAuthRefusalIsNotAFinalLoginFailure(t *testing.T) {
+	server := newFakeServer(t)
+	server.loginCode = "454"
+	server.loginReply = "try again later"
+	client, err := Dial(context.Background(), server.config(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := client.Auth("alice", "hunter2"); !errors.Is(err, ErrAuthTemporary) {
+		t.Fatalf("auth = %v, want ErrAuthTemporary", err)
+	}
+}
+
 func TestALoginRefusalDoesNotEchoTheServerText(t *testing.T) {
 	server := newFakeServer(t)
 	server.loginReply = "bad password hunter2"

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,25 +25,30 @@ const (
 	maxReplyLines    = 256
 	handshakeTimeout = 30 * time.Second
 	commandTimeout   = 2 * time.Minute
+	finalTimeout     = 10 * time.Minute
+	quitTimeout      = 5 * time.Second
+	dataChunkBytes   = 64 << 10
 	ehloName         = "[127.0.0.1]"
 	lineBreaks       = "\r\n\x00"
 	smtpClassOK      = 2
 	smtpClassPending = 3
+	smtpClassTemp    = 4
 	smtpReady        = 220
 	smtpFailure      = 400
 	codeLength       = 3
 	firstNonASCII    = 0x80
 )
 
-// Timeouts bounds the opening of a connection and each command after it.
+// Timeouts bounds the opening of a connection, each command after it, and the final answer to the data.
 type Timeouts struct {
 	Handshake time.Duration
 	Command   time.Duration
+	Final     time.Duration
 }
 
-// DefaultTimeouts returns the timeouts of a normal mail server.
+// DefaultTimeouts returns the timeouts of a normal mail server, which RFC 5321 gives ten minutes for the final answer.
 func DefaultTimeouts() Timeouts {
-	return Timeouts{Handshake: handshakeTimeout, Command: commandTimeout}
+	return Timeouts{Handshake: handshakeTimeout, Command: commandTimeout, Final: finalTimeout}
 }
 
 // Config says which server to reach and how to trust it; Pin replaces the check of the authorities.
@@ -61,6 +67,7 @@ type Client struct {
 	reader   *bufio.Reader
 	stop     func() bool
 	timeout  time.Duration
+	final    time.Duration
 	keywords []string
 }
 
@@ -76,7 +83,7 @@ func Dial(ctx context.Context, config Config) (*Client, error) {
 	if err != nil {
 		return nil, networkError(err)
 	}
-	client := &Client{raw: raw, conn: raw, reader: bufio.NewReader(raw), timeout: config.Timeouts.Command}
+	client := &Client{raw: raw, conn: raw, reader: bufio.NewReader(raw), timeout: config.Timeouts.Command, final: config.Timeouts.Final}
 	client.stop = context.AfterFunc(ctx, func() { closeQuietly(raw) })
 	if err := raw.SetDeadline(time.Now().Add(config.Timeouts.Handshake)); err != nil {
 		client.Close()
@@ -202,25 +209,19 @@ func (c *Client) Auth(user, password string) error {
 	if err != nil {
 		return err
 	}
-	if answer.code/100 != smtpClassOK {
-		return ErrLogin
+	switch answer.code / 100 {
+	case smtpClassOK:
+		return nil
+	case smtpClassTemp:
+		return ErrAuthTemporary
 	}
-	return nil
+	return ErrLogin
 }
 
 func (c *Client) offersAuthPlain() bool {
 	for _, line := range c.keywords {
 		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] == "AUTH" && slicesContain(fields[1:], "PLAIN") {
-			return true
-		}
-	}
-	return false
-}
-
-func slicesContain(items []string, wanted string) bool {
-	for _, item := range items {
-		if item == wanted {
+		if len(fields) > 0 && fields[0] == "AUTH" && slices.Contains(fields[1:], "PLAIN") {
 			return true
 		}
 	}
@@ -264,6 +265,9 @@ func (c *Client) Send(sender string, recipients []string, message []byte) error 
 	if err := c.writeData(message); err != nil {
 		return err
 	}
+	if err := c.conn.SetDeadline(time.Now().Add(c.final)); err != nil {
+		return &UncertainError{Cause: networkError(err)}
+	}
 	answer, err := c.readReply()
 	if err != nil {
 		return &UncertainError{Cause: err}
@@ -271,7 +275,6 @@ func (c *Client) Send(sender string, recipients []string, message []byte) error 
 	if answer.code/100 != smtpClassOK {
 		return &RefusedError{Code: answer.code, Stage: "delivery"}
 	}
-	c.quit()
 	return nil
 }
 
@@ -299,11 +302,14 @@ func (c *Client) writeData(message []byte) error {
 		stuffed = append(stuffed, "\r\n"...)
 	}
 	stuffed = append(stuffed, ".\r\n"...)
-	if err := c.conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
-		return networkError(err)
-	}
-	if _, err := c.conn.Write(stuffed); err != nil {
-		return networkError(err)
+	for start := 0; start < len(stuffed); start += dataChunkBytes {
+		end := min(start+dataChunkBytes, len(stuffed))
+		if err := c.conn.SetDeadline(time.Now().Add(c.timeout)); err != nil {
+			return networkError(err)
+		}
+		if _, err := c.conn.Write(stuffed[start:end]); err != nil {
+			return networkError(err)
+		}
 	}
 	return nil
 }
@@ -328,14 +334,20 @@ func (c *Client) reset() {
 }
 
 func (c *Client) quit() {
-	if _, err := c.command("QUIT"); err != nil {
+	if err := c.conn.SetDeadline(time.Now().Add(quitTimeout)); err != nil {
+		return
+	}
+	if _, err := io.WriteString(c.conn, "QUIT\r\n"); err != nil {
 		return
 	}
 }
 
-// Close drops the connection.
+// Close says goodbye to an encrypted server for a few seconds at most, then drops the connection.
 func (c *Client) Close() {
 	c.stop()
+	if c.conn != c.raw {
+		c.quit()
+	}
 	closeQuietly(c.raw)
 }
 
