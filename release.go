@@ -23,7 +23,11 @@ func (s *snoozePass) release(ctx context.Context) error {
 	}
 	var failures []error
 	for _, identifier := range due {
-		failures = append(failures, s.releaseOne(ctx, identifier))
+		err := s.releaseOne(ctx, identifier)
+		failures = append(failures, err)
+		if stopsPass(ctx, err) {
+			break
+		}
 	}
 	return errors.Join(failures...)
 }
@@ -86,6 +90,10 @@ func (s *snoozePass) releaseDue(ctx context.Context, identifier string) error {
 	}
 	err = s.writer.relabel(ctx, []string{identifier}, mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
 	switch {
+	case errors.Is(err, ErrNoMessage):
+		return s.guard.mutate([]string{identifier}, func() error {
+			return errors.Join(s.guard.raiseLostReminder(s.library, identifier), s.library.forgetSnoozes(identifier))
+		})
 	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
 	case err != nil:
@@ -99,8 +107,11 @@ func (s *snoozePass) decideRelease(identifier string) (mailbox.SnoozeAction, err
 	err := s.guard.hold(func() error {
 		var err error
 		decision, err = s.library.releaseDecisionFor(identifier, s.clock())
-		if err != nil || decision != mailbox.SnoozeDrop {
+		if err != nil {
 			return err
+		}
+		if decision != mailbox.SnoozeDrop {
+			return nil
 		}
 		return s.library.forgetSnoozes(identifier)
 	})

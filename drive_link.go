@@ -360,29 +360,19 @@ func (o *outbox) releaseAccess(ctx context.Context, record mailbox.Outgoing) (ma
 }
 
 func linkAccessNotice(record mailbox.Outgoing) mailbox.Notice {
-	var files, addresses []string
+	var files []string
 	for _, grant := range record.Revocations() {
-		files = append(files, grant.Ref)
-		addresses = appendMissing(addresses, grant.Addresses)
+		files = append(files, grant.File)
 	}
 	return mailbox.Notice{
 		ID:  "link-access:" + record.ID + ":" + record.MessageID,
 		Key: keyNoticeLinkAccess,
 		Params: map[string]any{
 			paramLinkFile:      strings.Join(files, ", "),
-			paramLinkAddresses: strings.Join(addresses, ", "),
+			paramLinkAddresses: strings.Join(record.HeldAddresses(), ", "),
 			paramNoticeID:      record.ID,
 		},
 	}
-}
-
-func appendMissing(list, items []string) []string {
-	for _, item := range items {
-		if !slices.Contains(list, item) {
-			list = append(list, item)
-		}
-	}
-	return list
 }
 
 func fileAttachments(attachments []mailbox.DraftAttachment) []mailbox.DraftAttachment {

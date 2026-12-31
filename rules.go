@@ -81,9 +81,6 @@ func (l *library) Rules() ([]mailbox.Rule, error) {
 }
 
 func ruleSet(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
-	if err := box.refuseRules(); err != nil {
-		return connector.OperationOutput{}, err
-	}
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return connector.OperationOutput{}, err
@@ -110,6 +107,9 @@ func ruleSet(_ context.Context, box *account, call connector.OperationCall) (con
 		}
 	}
 	rule := mailbox.Rule{Name: name, Created: time.Now().UTC(), Conditions: conditions, Actions: actions}
+	if refused := box.provider.checkRule(rule.Change(labels)); refused != nil {
+		return connector.OperationOutput{}, refused
+	}
 	err = box.guards.of(box.root).hold(func() error {
 		stored, readErr := lib.Rules()
 		if readErr != nil {
@@ -128,9 +128,6 @@ func ruleSet(_ context.Context, box *account, call connector.OperationCall) (con
 }
 
 func ruleRemove(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
-	if err := box.refuseRules(); err != nil {
-		return connector.OperationOutput{}, err
-	}
 	name, err := ruleNameOf(call)
 	if err != nil {
 		return connector.OperationOutput{}, err

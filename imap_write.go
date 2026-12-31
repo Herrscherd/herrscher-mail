@@ -22,9 +22,10 @@ type imapFlagWrite struct {
 }
 
 type imapPlan struct {
-	flags []imapFlagWrite
-	attr  string
-	inbox bool
+	flags  []imapFlagWrite
+	attr   string
+	inbox  bool
+	snooze bool
 }
 
 func (p imapPlan) moves(folder string) bool {
@@ -50,10 +51,13 @@ func isIMAPWrittenLabel(label string) bool {
 }
 
 func planIMAP(change mailbox.Change) (imapPlan, error) {
-	if !change.Until.IsZero() {
-		return imapPlan{}, ErrIMAPNoSnooze
-	}
 	for _, label := range slices.Concat(change.Add, change.Remove) {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			if !isIMAPAtom(keyword) {
+				return imapPlan{}, ErrIMAPKeyword
+			}
+			continue
+		}
 		if !isIMAPWrittenLabel(label) {
 			return imapPlan{}, ErrIMAPNoLabel
 		}
@@ -61,6 +65,7 @@ func planIMAP(change mailbox.Change) (imapPlan, error) {
 	var plan imapPlan
 	plan.flags = flagWrites(change)
 	plan.attr, plan.inbox = destinationOf(change)
+	plan.snooze = !change.Until.IsZero()
 	if plan.attr == "" && !plan.inbox && mentionsFolderLabel(change) {
 		return imapPlan{}, ErrIMAPNoLabel
 	}
@@ -80,6 +85,16 @@ func flagWrites(change mailbox.Change) []imapFlagWrite {
 	}
 	if slices.Contains(change.Remove, mailbox.StarredLabel) {
 		writes = append(writes, imapFlagWrite{flag: imap.FlagFlagged, on: false})
+	}
+	for _, label := range change.Add {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			writes = append(writes, imapFlagWrite{flag: keyword, on: true})
+		}
+	}
+	for _, label := range change.Remove {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			writes = append(writes, imapFlagWrite{flag: keyword, on: false})
+		}
 	}
 	return writes
 }
@@ -135,13 +150,14 @@ func (g imapGroup) uids() []uint32 {
 }
 
 type imapWriter struct {
-	link    *imapLink
-	caps    imap.Capabilities
-	boxes   []imap.Folder
-	lib     *library
-	guard   *mailboxGuard
-	plan    imapPlan
-	written bool
+	link      *imapLink
+	caps      imap.Capabilities
+	boxes     []imap.Folder
+	lib       *library
+	guard     *mailboxGuard
+	plan      imapPlan
+	written   bool
+	untracked []string
 }
 
 func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error) {
@@ -160,6 +176,10 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 	if err != nil {
 		closer()
 		return nil, nil, unsent(err)
+	}
+	if !change.Until.IsZero() && !writer.caps.UIDPlus {
+		closer()
+		return nil, nil, unsent(ErrIMAPNoSnooze)
 	}
 	return writer, closer, nil
 }
@@ -184,7 +204,11 @@ func (w *imapWriter) relabel(_ context.Context, ids []string, change mailbox.Cha
 	if err != nil {
 		return unsent(err)
 	}
-	return w.writeAll(groups, destination)
+	err = w.writeAll(groups, destination)
+	if len(w.untracked) > 0 {
+		return errors.Join(err, &untrackedSnoozeError{identities: slices.Clone(w.untracked)})
+	}
+	return err
 }
 
 func (w *imapWriter) prepare(ids []string, change mailbox.Change) ([]imapGroup, string, error) {
@@ -194,6 +218,7 @@ func (w *imapWriter) prepare(ids []string, change mailbox.Change) ([]imapGroup, 
 	}
 	w.plan = plan
 	w.written = false
+	w.untracked = nil
 	groups, err := w.groupsOf(ids)
 	if err != nil {
 		return nil, "", err
@@ -256,27 +281,34 @@ func (w *imapWriter) groupsOf(ids []string) ([]imapGroup, error) {
 }
 
 func (w *imapWriter) places() (map[string]imapPlace, error) {
-	places := make(map[string]imapPlace)
+	var places map[string]imapPlace
 	err := w.guard.hold(func() error {
-		state, err := w.lib.imapState()
-		if err != nil {
-			return err
-		}
-		for name, folder := range state.Folders {
-			for uid, identity := range folder.Known {
-				places[identity] = imapPlace{identity: identity, folder: name, uid: uid, validity: folder.Validity}
-			}
-		}
-		moves, err := w.lib.imapMoves()
-		if err != nil {
-			return err
-		}
-		for _, move := range moves {
-			places[move.Identity] = imapPlace{identity: move.Identity, folder: move.Folder, uid: move.UID, validity: move.Validity}
-		}
-		return nil
+		var err error
+		places, err = w.lib.imapPlaces()
+		return err
 	})
 	return places, err
+}
+
+func (l *library) imapPlaces() (map[string]imapPlace, error) {
+	state, err := l.imapState()
+	if err != nil {
+		return nil, err
+	}
+	moves, err := l.imapMoves()
+	if err != nil {
+		return nil, err
+	}
+	places := make(map[string]imapPlace)
+	for name, folder := range state.Folders {
+		for uid, identity := range folder.Known {
+			places[identity] = imapPlace{identity: identity, folder: name, uid: uid, validity: folder.Validity}
+		}
+	}
+	for _, move := range moves {
+		places[move.Identity] = imapPlace{identity: move.Identity, folder: move.Folder, uid: move.UID, validity: move.Validity}
+	}
+	return places, nil
 }
 
 func (w *imapWriter) destination() (string, error) {
@@ -373,6 +405,9 @@ func (w *imapWriter) relocate(place imapPlace, destination string) error {
 
 func (w *imapWriter) carry(place imapPlace, destination string, copied imap.CopyUID) error {
 	if !copied.Found {
+		if w.plan.snooze {
+			w.untracked = append(w.untracked, place.identity)
+		}
 		return nil
 	}
 	move := imapMove{Identity: place.identity, Folder: destination, Validity: copied.Validity, UID: copied.UID}

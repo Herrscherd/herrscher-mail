@@ -21,7 +21,7 @@ func imapSettingsWith(t *testing.T, extra map[string]string) connector.Config {
 	return connector.Config{Instance: mustName(t), Kind: kindIMAP, Settings: contracts.PluginConfig{Settings: settings}, Dir: t.TempDir()}
 }
 
-func TestAnIMAPMailboxSendsOnlyOnceSMTPIsConfiguredAndNeverRunsRules(t *testing.T) {
+func TestAnIMAPMailboxSendsOnlyOnceSMTPIsConfigured(t *testing.T) {
 	unconfigured := imapAccount(t, imapSettingsWith(t, nil), "")
 	if err := unconfigured.refuseSends(); !errors.Is(err, ErrIMAPReadOnly) {
 		t.Fatalf("send without SMTP = %v, want ErrIMAPReadOnly", err)
@@ -29,9 +29,6 @@ func TestAnIMAPMailboxSendsOnlyOnceSMTPIsConfiguredAndNeverRunsRules(t *testing.
 	configured := imapAccount(t, imapSettingsWith(t, map[string]string{settingSMTPHost: "smtp.example.test"}), "")
 	if err := configured.refuseSends(); err != nil {
 		t.Fatalf("send with SMTP = %v, want none", err)
-	}
-	if err := configured.refuseRules(); !errors.Is(err, ErrIMAPReadOnly) {
-		t.Fatalf("rules on IMAP = %v, want ErrIMAPReadOnly", err)
 	}
 }
 

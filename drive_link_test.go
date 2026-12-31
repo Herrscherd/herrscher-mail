@@ -89,7 +89,7 @@ func TestSendAndScheduleRefuseALinkWithARecipientInCopyHidden(t *testing.T) {
 }
 
 func TestSendNeedsTheLinkAccessAcceptedAndNamesNoAddressInTheRefusal(t *testing.T) {
-	instance, _, config, _ := outboxFixture(t)
+	instance, _, config, _ := driveOutbox(t, fakePeers{value: newFakeDrive()}, "drive")
 	draft := linkDraft(t, instance, config, "")
 	err := runSend(t, instance, config, draft.ID)
 	var pending alertsPendingError

@@ -358,7 +358,7 @@ func (o *outbox) completeReturn(ctx context.Context, identifier string) error {
 func (o *outbox) returningRecord(identifier string) (mailbox.Outgoing, bool, error) {
 	var record mailbox.Outgoing
 	found := false
-	err := o.guard.mutate([]string{identifier}, func() error {
+	err := o.guard.hold(func() error {
 		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil

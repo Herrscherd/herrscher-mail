@@ -157,7 +157,7 @@ func (s *fakeIMAPSession) placeCopy(uid uint32, target *fakeIMAPFolder, moving b
 }
 
 func (s *fakeIMAPSession) copyUIDCode(target *fakeIMAPFolder, source, arrival uint32) string {
-	if !s.fake.uidPlus || s.fake.copyUIDGone {
+	if !s.fake.uidPlus || s.fake.copyUIDGone || s.fake.copyUIDGoneOf == source {
 		return ""
 	}
 	reported := arrival
@@ -190,6 +190,12 @@ func (f *fakeIMAP) setRefuseWrites(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refuseWrites = on
+}
+
+func (f *fakeIMAP) setRefuseLogin(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseLogin = on
 }
 
 func (f *fakeIMAP) setRefuseVerb(verb string) {

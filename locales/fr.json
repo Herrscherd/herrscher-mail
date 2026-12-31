@@ -710,6 +710,11 @@
     "other": "le message {{.id}} n'a pas pu être construit et est revenu dans les brouillons"
   },
   {
+    "id": "mail.notice.reminder_lost",
+    "description": "Avis à l'opérateur : un message en attente d'une boîte IMAP a quitté son dossier sans que cette boîte le déplace",
+    "other": "Un message en attente a quitté son dossier sans que cette boîte le déplace : son rappel du {{.until}} est abandonné. Si vous ne l'avez ni déplacé ni supprimé vous-même, cherchez-le dans les autres dossiers."
+  },
+  {
     "id": "mail.notice.rules_uncertain",
     "description": "Avis à l'opérateur d'un lot de règles dont l'issue chez Gmail est inconnue",
     "other": "Gmail n'a pas confirmé les règles {{.rules}} sur {{.count}} message(s) : elles ne seront pas rejouées, vérifiez ces messages : {{.id}}"
@@ -1101,8 +1106,8 @@
   },
   {
     "id": "mail.error.imap_read_only",
-    "description": "Erreur quand une règle ou un envoi est demandé sur une boîte IMAP",
-    "other": "les règles ne sont pas disponibles sur une boîte IMAP, et les envois exigent les réglages SMTP"
+    "description": "Erreur quand un envoi est demandé sur une boîte IMAP sans les réglages SMTP",
+    "other": "une boîte IMAP n'envoie qu'avec les réglages SMTP : rien n'a été envoyé"
   },
   {
     "id": "mail.error.smtp_login",
@@ -1317,12 +1322,12 @@
   {
     "id": "mail.error.imap_no_label",
     "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
-    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori et les déplacements vers la boîte de réception, les archives, la corbeille ou le spam sont écrits"
+    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, les déplacements vers la boîte de réception, les archives, la corbeille ou le spam, et les mots-clés sont écrits"
   },
   {
     "id": "mail.error.imap_no_snooze",
     "description": "Erreur quand une mise en attente est demandée sur une boîte IMAP",
-    "other": "les mises en attente ne peuvent pas encore être enregistrées sur une boîte IMAP : rien n'a été modifié"
+    "other": "les mises en attente demandent l'extension UIDPLUS sur le serveur IMAP : rien n'a été modifié"
   },
   {
     "id": "mail.error.imap_no_move",
@@ -1472,7 +1477,7 @@
   {
     "id": "mail.error.drive_undeclared",
     "description": "Message de mail.error.drive_undeclared",
-    "other": "aucun drive n'est réglé : renseigne le réglage drive avec un connecteur de drive"
+    "other": "aucun drive n'est réglé : renseignez le réglage drive avec un connecteur de drive"
   },
   {
     "id": "mail.error.drive_absent",
@@ -1487,17 +1492,17 @@
   {
     "id": "mail.error.drive_not_permitted",
     "description": "Message de mail.error.drive_not_permitted",
-    "other": "le connecteur de drive ne permet pas à cette boîte de déposer des fichiers : accorde-lui ce droit"
+    "other": "le connecteur de drive ne permet pas à cette boîte de déposer des fichiers : accordez-lui ce droit"
   },
   {
     "id": "mail.error.drive_access",
     "description": "Message de mail.error.drive_access",
-    "other": "le compte de drive refuse de recevoir des fichiers : reconnecte-le ou rétablis ses droits"
+    "other": "le compte de drive refuse de recevoir des fichiers : reconnectez-le ou rétablissez ses droits"
   },
   {
     "id": "mail.error.drive_unavailable",
     "description": "Message de mail.error.drive_unavailable",
-    "other": "le drive ne peut pas être utilisé pour l'instant, réessaie plus tard"
+    "other": "le drive ne peut pas être utilisé pour l'instant, réessayez plus tard"
   },
   {
     "id": "mail.error.drive_no_sharing",
@@ -1517,11 +1522,21 @@
   {
     "id": "mail.notice.link_access",
     "description": "Message mail.notice.link_access",
-    "other": "l'accès au fichier {{.file}} sur le drive reste donné à {{.addresses}} : reprends-le sur le drive"
+    "other": "l'accès au fichier {{.file}} sur le drive reste donné à {{.addresses}} : reprenez-le sur le drive"
   },
   {
     "id": "mail.notice.link_no_sharing",
     "description": "Message mail.notice.link_no_sharing",
     "other": "le drive ne peut pas partager avec des adresses nommées : rien n'a été déposé, le message est revenu au brouillon et rien n'a été envoyé"
+  },
+  {
+    "id": "mail.error.imap_keyword",
+    "description": "Erreur quand un mot-clé n'est pas un atome IMAP",
+    "other": "ce mot-clé n'est pas un atome IMAP : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_snooze_untracked",
+    "description": "Erreur quand le serveur IMAP déplace un message en attente sans indiquer sa nouvelle place",
+    "other": "le serveur IMAP a déplacé le message sans indiquer sa nouvelle place : sa date de retour est perdue, vérifiez le dossier d'archive"
   }
 ]

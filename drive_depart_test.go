@@ -306,13 +306,17 @@ func TestASharingUnsupportedAtShareReturnsTheDraftWithoutAccess(t *testing.T) {
 	}
 }
 
-func TestALinkWithoutADriveSettingIsRefusedBeforeAnyDeposit(t *testing.T) {
+func TestALinkWithoutADriveSettingIsRefusedBeforeItIsQueued(t *testing.T) {
 	drive := newFakeDrive()
-	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, "")
+	instance, conn, config, _ := driveOutbox(t, fakePeers{value: drive}, "")
 	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
-	sendAndDepart(t, instance, conn, config, fake, draft)
-	if drive.depositCount() != 0 || fake.sendAttempts() != 0 {
-		t.Fatalf("deposits = %d, sends = %d, want none", drive.depositCount(), fake.sendAttempts())
+	accept := string(mailbox.AlertLinkAccess) + "," + string(mailbox.AlertExternalRecipient)
+	_, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: accept})
+	if !errors.Is(err, ErrDriveUndeclared) || !errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("send = %v, want ErrDriveUndeclared, unsent", err)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 || drive.depositCount() != 0 {
+		t.Fatalf("notices = %+v, deposits = %d, want none", notices, drive.depositCount())
 	}
 }
 

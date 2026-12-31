@@ -45,6 +45,7 @@ const (
 // LinkGrant names the addresses that have read access to one file of the drive, so they can be taken back.
 type LinkGrant struct {
 	Ref       string
+	File      string
 	Addresses []string
 }
 
@@ -208,7 +209,7 @@ func (o Outgoing) Revocations() []LinkGrant {
 			addresses = appendMissing(addresses, link.Asked)
 		}
 		if len(addresses) > 0 && link.Ref != "" {
-			grants = append(grants, LinkGrant{Ref: link.Ref, Addresses: addresses})
+			grants = append(grants, LinkGrant{Ref: link.Ref, File: link.Deposit, Addresses: addresses})
 		}
 	}
 	return grants

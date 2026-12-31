@@ -246,9 +246,10 @@ func (a *account) snooze(ctx context.Context, writer labelWriter, lib *library, 
 	}
 	remoteErr := writer.relabel(ctx, ids, edit)
 	if remoteErr != nil {
+		lost := untrackedIdentities(remoteErr)
 		return errors.Join(remoteErr, guard.mutate(ids, func() error {
 			if !definitelyNotApplied(remoteErr) {
-				return settleDates(lib, ids, edit)
+				return errors.Join(settleDates(lib, idsExcept(ids, lost), edit), lib.forgetSnoozes(lost...))
 			}
 			return lib.withSnoozes(func(snoozes mailbox.Snoozes) {
 				restorePrior(snoozes, ids, prior)
@@ -256,6 +257,24 @@ func (a *account) snooze(ctx context.Context, writer labelWriter, lib *library, 
 		}))
 	}
 	return guard.mutate(ids, func() error { return a.applyEdit(ids, edit) })
+}
+
+func untrackedIdentities(err error) []string {
+	untracked, found := errors.AsType[*untrackedSnoozeError](err)
+	if !found {
+		return nil
+	}
+	return untracked.identities
+}
+
+func idsExcept(ids, dropped []string) []string {
+	var kept []string
+	for _, identifier := range ids {
+		if !slices.Contains(dropped, identifier) {
+			kept = append(kept, identifier)
+		}
+	}
+	return kept
 }
 
 func restorePrior(snoozes mailbox.Snoozes, ids []string, prior mailbox.Snoozes) {

@@ -2,8 +2,10 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
@@ -11,18 +13,20 @@ import (
 )
 
 const (
-	keyNoticeLate    = "mail.notice.late"
-	keyNoticeRefused = "mail.notice.refused"
-	keyNoticeUncert  = "mail.notice.uncertain"
-	keyNoticeBlocked = "mail.notice.blocked"
-	keyNoticeUnread  = "mail.notice.unreadable"
-	keyNoticeUnbuild = "mail.notice.unbuildable"
-	keyNoticeRules   = "mail.notice.rules_uncertain"
-	keyNoticeCopy    = "mail.notice.copy"
-	paramNoticeID    = "id"
-	paramNoticeRules = "rules"
-	paramNoticeCount = "count"
-	maxNoticeIDs     = 10
+	keyNoticeLate     = "mail.notice.late"
+	keyNoticeRefused  = "mail.notice.refused"
+	keyNoticeUncert   = "mail.notice.uncertain"
+	keyNoticeBlocked  = "mail.notice.blocked"
+	keyNoticeUnread   = "mail.notice.unreadable"
+	keyNoticeUnbuild  = "mail.notice.unbuildable"
+	keyNoticeRules    = "mail.notice.rules_uncertain"
+	keyNoticeCopy     = "mail.notice.copy"
+	keyNoticeReminder = "mail.notice.reminder_lost"
+	paramNoticeUntil  = "until"
+	paramNoticeID     = "id"
+	paramNoticeRules  = "rules"
+	paramNoticeCount  = "count"
+	maxNoticeIDs      = 10
 )
 
 func lateNotice(record mailbox.Outgoing) mailbox.Notice {
@@ -73,6 +77,20 @@ func uncertainRulesNotice(verdicts []mailbox.Verdict) mailbox.Notice {
 
 func recordNotice(id, key, identifier string) mailbox.Notice {
 	return mailbox.Notice{ID: id, Key: key, Params: map[string]any{paramNoticeID: identifier}}
+}
+
+func (g *mailboxGuard) raiseLostReminder(store *library, identifier string) error {
+	snoozes, err := store.Snoozes()
+	if errors.Is(err, ErrSnoozesUnreadable) {
+		return nil
+	}
+	until, waiting := snoozes[identifier]
+	if err != nil || !waiting {
+		return err
+	}
+	return g.raise(store, mailbox.Notice{ID: "reminder:" + identifier, Key: keyNoticeReminder, Params: map[string]any{
+		paramNoticeUntil: until.UTC().Format(time.RFC3339),
+	}})
 }
 
 func (g *mailboxGuard) raise(store *library, notice mailbox.Notice) error {

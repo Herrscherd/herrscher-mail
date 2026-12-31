@@ -158,8 +158,14 @@ func TestAnUnshareFailureKeepsTheDraftAndNamesTheAccess(t *testing.T) {
 	if _, err := runDraftOp(t, box.instance, box.config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
 		t.Fatalf("the draft is not back after a failed take back: %v", err)
 	}
-	if notices := box.notices(); noticesWithKey(notices, keyNoticeLinkAccess) != 1 {
+	notices := box.notices()
+	if noticesWithKey(notices, keyNoticeLinkAccess) != 1 {
 		t.Fatalf("notices = %+v, want one access notice", notices)
+	}
+	for _, notice := range notices {
+		if notice.Key == keyNoticeLinkAccess && notice.Params[paramLinkFile] != drive.deposits[0] {
+			t.Fatalf("file named = %v, want the name of the file on the drive %q", notice.Params[paramLinkFile], drive.deposits[0])
+		}
 	}
 }
 
