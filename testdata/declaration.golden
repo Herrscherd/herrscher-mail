@@ -179,6 +179,24 @@ operation digest-remove help=mail.op.digest-remove resource=boîte effect=write 
   param id help=mail.param.id role=value required=true operator_only=false
 operation digests help=mail.op.digests resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation untriaged help=mail.op.untriaged resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation triage help=mail.op.triage resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+  param as help=mail.param.triage_as role=value required=true operator_only=false
+  param reason help=mail.param.reason role=value required=false operator_only=false
+operation to-reply help=mail.op.to-reply resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation day-write help=mail.op.day-write resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param day help=mail.param.day role=value required=true operator_only=false
+  param text help=mail.param.day_text role=value required=true operator_only=false
+  param ids help=mail.param.ids role=value required=true operator_only=false
+operation days help=mail.op.days resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
 operation link help=mail.op.link resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param folder help=mail.param.folder role=scoped_path required=true operator_only=false

@@ -174,7 +174,9 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.Prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
-	erasure := guard.hold(func() error { return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib)) })
+	erasure := guard.hold(func() error {
+		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib))
+	})
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)
 	}
@@ -232,6 +234,16 @@ func (a *account) evict(lib *library) error {
 	}
 	for _, link := range links {
 		protected.Protect(link.Message)
+	}
+	owed, err := a.owedReplies(lib)
+	if errors.Is(err, ErrTriageUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for index := range owed {
+		protected.Protect(owed[index].Message.ID)
 	}
 	return lib.evict(a.capacity, protected)
 }

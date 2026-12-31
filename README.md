@@ -1020,6 +1020,50 @@ have all left the store. A `digests.json` that cannot be read is reported by eac
 passes and by each operation on summaries, and is kept as it is: it does not stop the pass,
 and the excluded messages still leave the store.
 
+## Triage
+
+The plugin calls no model and schedules nothing. A scheduled task of the host runs the agent
+with the connections of the person who created it: the agent reads what is left to triage,
+decides, and writes its decisions and the summary of the day back to the box. Nothing is sent
+to the mail server.
+
+- `mail untriaged` lists the received messages of the inbox that have no decision yet, newest
+  first, at most 200 of them, with the total when the list is cut. The messages the box sent
+  are not listed.
+- `mail triage` records the decision on a message. `as` is `reply` when the message needs an
+  answer and `none` when it does not; `reason` is an optional line of at most 300 bytes. A new
+  decision replaces the previous one. The folder it names must hold the message, and a message
+  the box sent is refused.
+- `mail to-reply` lists the messages decided `reply` that the box has not answered yet, the
+  oldest first, with their reason and their age in hours. A message the box wrote in the thread
+  after it, from one of its addresses or an alias, leaves the list; the decision stays, so the
+  message comes back if that reply leaves the box. A reply from someone else does not count.
+- `mail day-write` writes the summary of a day: `day` as YYYY-MM-DD, a `text` of at most 8 KiB,
+  and the `ids` of the messages it summarises, which the folder it names must hold. A new summary
+  replaces the one of the same day. The box keeps 60 days at most: a new day drops the oldest,
+  and a day older than all of them is refused.
+- `mail days` lists the summaries, the most recent day first, with their text.
+
+A message that still waits for a reply is never evicted. Writing a decision drops those whose
+message has left the store. A summary of a day stays when its messages are deleted or evicted.
+
+- An excluded message is in none of these operations. Its decision, and a day summary that
+  covers it, are hidden at once, and the next pass that reads the server erases them, even when
+  the message has already left the store.
+- A failed sync and an eviction delete no decision of a message that is still visible.
+- A move made by the plugin with COPYUID keeps the decision of the moved message.
+- A `triage.json` or `days.json` that cannot be read is reported by each pass that reads the
+  server and by each operation on it, and is kept as it is; it does not stop the pass. Nothing
+  is evicted while `triage.json` is unreadable.
+- Two writes at the same time keep both decisions.
+
+An instruction for a scheduled task that triages and then writes the summary of the day:
+
+> Each weekday morning, run `mail untriaged` on the box. For each message, record a decision
+> with `mail triage`: `reply` when it asks me something or needs a decision from me, `none`
+> otherwise, with a short reason. Then write today's summary with `mail day-write`, covering
+> the messages you read, in a few lines.
+
 ## Links
 
 The box can link a message to a session, an issue, an event, a drive folder or a project. A
