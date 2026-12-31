@@ -1095,7 +1095,6 @@ The target forms, each refused with an error that names the form expected:
 
 No target holds a control character or an invisible format character, except, in a
 project name, the joiner (U+200D) placed between two symbols, as in a composed emoji.
-A joiner between two symbols is accepted, not only between two emojis.
 
 A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
 Past a bound the operation is refused with an error, and no link is dropped.
@@ -1132,7 +1131,7 @@ the message holds one attachment; with several, the call names one, and a name h
 refused.
 
 The previous version is the attachment of the same file name in the newest visible message
-received before this one. The name matches without regard to case, and a trailing version
+received before this one, a copy of this message in another folder left aside. The name matches without regard to case, and a trailing version
 marker counts as the same name: `v2`, `_v3`, `(1)` and `-final` are removed from the stem before
 the comparison, so `budget_v2.xlsx` and `Budget.xlsx` share one name. The search looks first in
 the thread of the message, then among the messages of its sender. An excluded message is never
@@ -1142,14 +1141,16 @@ there. A message without an earlier version is an answer, not an error.
 The answer names the two messages compared, with their identifier, date, file name and size,
 and says whether the bytes are identical. For a readable type the answer gives a line diff:
 
-- text (`text/*`, `application/json`, `application/xml`), decoded with the charset of its part;
+- text (`text/*`, `application/json`, `application/xml`, or a file named `.txt`, `.csv`, `.md`,
+  `.json` or `.xml` whatever type its part declares), decoded with the charset of its part;
 - Word documents (`.docx`), whose paragraphs are read from the main part of the archive, with
   tabs and line breaks kept.
 
 Any other type, a PDF for example, is compared by its bytes and its sizes only, and the answer
 says it is not read. The diff lists the removed lines with `-` and the added ones with `+`. It
 is cut at 64 KiB and the cut is announced. When either side has more than 2000 lines, the
-content is not compared line by line, and the answer says so.
+content is not compared line by line, and the answer says so. When only the formatting of a
+Word document changed, the answer says that the text is the same.
 
 The bounds:
 

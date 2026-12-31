@@ -18,6 +18,7 @@ func TestVersionKeyIgnoresATrailingVersionMarker(t *testing.T) {
 		{"budget(2).xlsx", "budget.xlsx"},
 		{"budget.v4.xlsx", "budget.xlsx"},
 		{"budget_v2 final.xlsx", "budget.xlsx"},
+		{"semifinal.xlsx", "semifinal.xlsx"},
 		{"budget2.xlsx", "budget2.xlsx"},
 		{"v2.pdf", "v2.pdf"},
 		{"budget_v2.pdf", "budget.pdf"},
@@ -108,5 +109,16 @@ func TestFindPreviousSkipsAMessageWithoutAFromAddress(t *testing.T) {
 	}
 	if _, ok := FindPrevious(current, VersionKey("plan.docx"), []Message{older}); ok {
 		t.Fatal("FindPrevious matched on an unreadable sender, want none")
+	}
+}
+
+func TestFindPreviousNeverTakesACopyOfTheMessageItself(t *testing.T) {
+	day := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	files := []Attachment{{Part: "1", Name: "plan.docx"}}
+	current := Message{ID: "a", MessageID: "<now@shop.example>", Thread: "t1", From: "ana@shop.example", Date: day, Attachments: files}
+	twin := current
+	twin.ID = "b"
+	if found, ok := FindPrevious(current, VersionKey("plan.docx"), []Message{current, twin}); ok {
+		t.Fatalf("FindPrevious = %s, want no version in a copy of the same message", found.Message.ID)
 	}
 }

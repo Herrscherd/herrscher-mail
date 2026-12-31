@@ -82,10 +82,10 @@ func paragraphs(raw []byte) (string, error) {
 }
 
 type paragraphWalker struct {
-	lines       []string
-	current     strings.Builder
-	inParagraph bool
-	inText      bool
+	lines   []string
+	current strings.Builder
+	runs    int
+	inText  bool
 }
 
 func (w *paragraphWalker) feed(token xml.Token) {
@@ -108,24 +108,37 @@ func (w *paragraphWalker) feed(token xml.Token) {
 func (w *paragraphWalker) start(name string) {
 	switch name {
 	case "p":
-		w.inParagraph = true
-		w.current.Reset()
+		if w.current.Len() > 0 {
+			w.flush()
+		}
+	case "r":
+		w.runs++
 	case "t":
 		w.inText = true
 	case "tab":
-		_ = w.current.WriteByte('\t')
+		w.mark('\t')
 	case "br":
-		_ = w.current.WriteByte('\n')
+		w.mark('\n')
 	}
+}
+
+func (w *paragraphWalker) mark(separator byte) {
+	if w.runs > 0 {
+		_ = w.current.WriteByte(separator)
+	}
+}
+
+func (w *paragraphWalker) flush() {
+	w.lines = append(w.lines, w.current.String())
+	w.current.Reset()
 }
 
 func (w *paragraphWalker) end(name string) {
 	switch name {
 	case "p":
-		if w.inParagraph {
-			w.lines = append(w.lines, w.current.String())
-		}
-		w.inParagraph = false
+		w.flush()
+	case "r":
+		w.runs--
 	case "t":
 		w.inText = false
 	}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -202,6 +203,61 @@ func TestCompareReadsTheParagraphsOfAWordDocument(t *testing.T) {
 	}
 }
 
+func TestCompareReadsAFileByItsNameWhenItsDeclaredTypeSaysNothing(t *testing.T) {
+	fake := newFakeGmail()
+	when := syncWhen()
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), testFile{part: "1", name: "prix.csv", mediaType: "application/octet-stream", data: []byte("a;1\n")})
+	fake.addWithFiles("cb", "ana@shop.example", when, testFile{part: "1", name: "prix_v2.CSV", mediaType: "application/vnd.ms-excel", data: []byte("a;2\n")})
+	instance, config := comparedMailbox(t, fake)
+	got, err := runCompare(t, instance, config, "cb", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Read || got.Diff != "- a;1\n+ a;2" {
+		t.Fatalf("comparison = read %t diff %q, want the changed line", got.Read, got.Diff)
+	}
+}
+
+func TestCompareReadsTheAttachmentThatIsTheWholeGmailMessage(t *testing.T) {
+	fake := newFakeGmail()
+	when := syncWhen()
+	for id, text := range map[string]string{"ca": "un\n", "cb": "deux\n"} {
+		raw := gmailMessage(id, "ana@shop.example", "Scan", "", []string{"INBOX"}, when.Add(time.Duration(len(text))*time.Hour))
+		raw.Payload.PartID, raw.Payload.MimeType, raw.Payload.Filename, raw.Payload.Parts = "", "text/plain", "scan.txt", nil
+		raw.Payload.Body = partBody{AttachmentID: "att", Size: int64(len(text))}
+		fake.attachments[id+"/att"] = []byte(text)
+		fake.add(raw)
+	}
+	instance, config := comparedMailbox(t, fake)
+	got, err := runCompare(t, instance, config, "cb", "")
+	if err != nil || got.Diff != "- un\n+ deux" {
+		t.Fatalf("comparison = %+v, %v, want the diff of the two files", got, err)
+	}
+}
+
+func TestCompareSaysWhenOnlyTheFormattingChanged(t *testing.T) {
+	fake := newFakeGmail()
+	when := syncWhen()
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), testFile{part: "1", name: "a.docx", mediaType: docxMediaType, data: docxBytes(t, "Durée")})
+	fake.addWithFiles("cb", "ana@shop.example", when, testFile{part: "1", name: "a_v2.docx", mediaType: docxMediaType, data: docxBytes(t, "Du</w:t><w:t>rée")})
+	instance, config := comparedMailbox(t, fake)
+	output, err := instance.Run(context.Background(), operationCompare, connector.OperationCall{Target: config.Instance, Values: map[string]string{paramID: "cb"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded[comparison](t, output.Data); got.Identical || !got.Read || got.Diff != "" {
+		t.Fatalf("comparison = %+v, want different bytes and no changed line", got)
+	}
+	raw, err := json.Marshal(output.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := compareText(connector.TextView{Data: raw, Text: func(key string, _ map[string]any) string { return key }})
+	if err != nil || !strings.HasSuffix(text, keyCompareSameText) {
+		t.Fatalf("text = %q, %v, want it to say that the text is the same", text, err)
+	}
+}
+
 func TestCompareSaysWhenTheContentHasTooManyLines(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
@@ -255,8 +311,7 @@ func TestCompareRefusesAnAttachmentAboveTheLimitBeforeDownloadingIt(t *testing.T
 }
 
 func isAttachmentTooLarge(err error) bool {
-	var tooLarge attachmentTooLargeError
-	return errors.As(err, &tooLarge) && tooLarge.limit == mailbox.MaxAttachmentBytes
+	return errors.Is(err, ErrAttachmentTooLarge)
 }
 
 func TestCompareReportsAMessageGoneFromGmail(t *testing.T) {

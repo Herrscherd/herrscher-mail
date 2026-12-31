@@ -33,8 +33,8 @@ func gmailAttachmentError(err error) error {
 	if errors.Is(err, gmail.ErrNoPart) {
 		return ErrAttachmentGone
 	}
-	if tooLarge, found := errors.AsType[gmail.AttachmentTooLargeError](err); found {
-		return attachmentTooLargeError{size: tooLarge.Size, limit: tooLarge.Limit}
+	if _, found := errors.AsType[gmail.AttachmentTooLargeError](err); found {
+		return ErrAttachmentTooLarge
 	}
 	if isNotFound(err) {
 		return ErrMessageGone
@@ -44,7 +44,7 @@ func gmailAttachmentError(err error) error {
 
 func (p *imapProvider) attachmentContent(ctx context.Context, lib *library, message mailbox.Message, part mailbox.Attachment) (attachmentBytes, error) {
 	if part.Size > mailbox.MaxAttachmentBytes {
-		return attachmentBytes{}, attachmentTooLargeError{size: part.Size, limit: mailbox.MaxAttachmentBytes}
+		return attachmentBytes{}, ErrAttachmentTooLarge
 	}
 	place, known, err := p.place(lib, message.ID)
 	if err != nil {
@@ -76,12 +76,12 @@ func (p *imapProvider) attachmentContent(ctx context.Context, lib *library, mess
 	case section.Missing:
 		return attachmentBytes{}, ErrAttachmentGone
 	case section.Truncated:
-		return attachmentBytes{}, attachmentTooLargeError{size: part.Size, limit: mailbox.MaxAttachmentBytes}
+		return attachmentBytes{}, ErrAttachmentTooLarge
 	}
 	decoded, err := mimetext.DecodePart([]byte(section.Header), []byte(section.Body), mailbox.MaxAttachmentBytes)
 	switch {
 	case errors.Is(err, mimetext.ErrPartTooLarge):
-		return attachmentBytes{}, attachmentTooLargeError{size: part.Size, limit: mailbox.MaxAttachmentBytes}
+		return attachmentBytes{}, ErrAttachmentTooLarge
 	case err != nil:
 		return attachmentBytes{}, ErrAttachmentUnreadable
 	}

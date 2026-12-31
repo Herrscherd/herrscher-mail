@@ -3,6 +3,8 @@ package mail
 import (
 	"fmt"
 	"strconv"
+
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 type returnPendingError struct {
@@ -127,6 +129,8 @@ const (
 	keyPartNeeded           = "mail.error.part_needed"
 )
 
+const bytesPerMiB = 1 << 20
+
 var (
 	// ErrSignInExpired reports an account whose access Gmail refused: the operator signs in again.
 	ErrSignInExpired = &messageError{text: "the Gmail sign in of this mailbox expired: sign in again", key: keySignInExpired}
@@ -247,6 +251,12 @@ var (
 	ErrAttachmentGone = &messageError{text: "the attachment is no longer on the server: nothing was compared", key: keyAttachmentGone}
 	// ErrMessageGone reports a message the server no longer holds, so nothing is compared.
 	ErrMessageGone = &messageError{text: "the message is no longer on the server: nothing was compared", key: keyMessageGone}
+	// ErrAttachmentTooLarge refuses an attachment above the size the comparison reads.
+	ErrAttachmentTooLarge = &messageError{
+		text:   fmt.Sprintf("the attachment is above %d MiB: nothing was compared", mailbox.MaxAttachmentBytes/bytesPerMiB),
+		key:    keyAttachmentTooLarge,
+		params: map[string]any{"MiB": mailbox.MaxAttachmentBytes / bytesPerMiB},
+	}
 	// ErrAttachmentUnreadable reports an attachment whose transfer encoding cannot be decoded.
 	ErrAttachmentUnreadable = &messageError{text: "the attachment cannot be decoded: nothing was compared", key: keyAttachmentUnreadable}
 	// ErrNoAttachmentCompare reports a message with no attachment that the part or file name names.
@@ -329,21 +339,4 @@ func (e *apiError) MessageKey() string {
 
 func (e *apiError) MessageParams() map[string]any {
 	return map[string]any{"Status": e.code}
-}
-
-type attachmentTooLargeError struct {
-	size  int64
-	limit int64
-}
-
-func (e attachmentTooLargeError) Error() string {
-	return fmt.Sprintf("the attachment weighs %d bytes, above the %d bytes the comparison accepts", e.size, e.limit)
-}
-
-func (e attachmentTooLargeError) MessageKey() string {
-	return keyAttachmentTooLarge
-}
-
-func (e attachmentTooLargeError) MessageParams() map[string]any {
-	return map[string]any{"size": e.size, "limit": e.limit}
 }

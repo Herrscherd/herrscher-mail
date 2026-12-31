@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ const (
 	keyComparePrevious = "mail.compare.previous"
 	keyCompareSame     = "mail.compare.identical"
 	keyCompareDiffers  = "mail.compare.differs"
+	keyCompareSameText = "mail.compare.same_text"
 	keyCompareNotRead  = "mail.compare.not_read"
 	keyCompareTooLong  = "mail.compare.too_long"
 	keyCompareCut      = "mail.compare.diff_cut"
@@ -100,6 +102,8 @@ func compare(ctx context.Context, box *account, call connector.OperationCall) (c
 	if view.Identical {
 		return connector.OperationOutput{Data: view}, nil
 	}
+	before.Type = readableType(before.Type, earlier.Name)
+	now.Type = readableType(now.Type, view.Current.Name)
 	return connector.OperationOutput{Data: withDiff(view, before, now)}, nil
 }
 
@@ -128,6 +132,19 @@ func readContent(content attachmentBytes) (string, bool) {
 		return mimetext.DecodeCharset(content.Charset, content.Data), true
 	}
 	return "", false
+}
+
+func readableType(declared, name string) string {
+	if declared == docxMediaType || isTextMedia(declared) {
+		return declared
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".docx":
+		return docxMediaType
+	case ".txt", ".csv", ".md", ".json", ".xml":
+		return "text/plain"
+	}
+	return declared
 }
 
 func isTextMedia(mediaType string) bool {
@@ -187,6 +204,8 @@ func compareText(view connector.TextView) (string, error) {
 		lines = append(lines, view.Text(keyCompareNotRead, nil))
 	case found.TooLong:
 		lines = append(lines, view.Text(keyCompareTooLong, nil))
+	case found.Diff == "" && !found.DiffCut:
+		lines = append(lines, view.Text(keyCompareSameText, nil))
 	default:
 		lines = append(lines, view.Text(keyCompareDiffers, nil))
 		if found.Diff != "" {

@@ -52,6 +52,18 @@ func TestTextKeepsOneLinePerParagraphWithTabsAndBreaks(t *testing.T) {
 	}
 }
 
+func TestTextKeepsTheTextAroundATextBoxAndIgnoresTabStops(t *testing.T) {
+	body := `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>avant</w:t></w:r>` +
+		`<w:r><w:txbxContent><w:p><w:r><w:t>encadré</w:t></w:r></w:p></w:txbxContent></w:r><w:r><w:t>après</w:t></w:r></w:p>`
+	got, err := Text(archiveOf(t, documentOf(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "avant\nencadré\naprès"; got != want {
+		t.Fatalf("Text() = %q, want %q", got, want)
+	}
+}
+
 func TestTextRefusesAFileThatIsNotAnArchive(t *testing.T) {
 	if _, err := Text([]byte("pas une archive")); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("Text() on plain bytes = %v, want ErrUnreadable", err)

@@ -70,7 +70,7 @@ func (c *Client) attachmentData(ctx context.Context, identifier string, body par
 }
 
 func findPart(part messagePart, identifier string) (messagePart, bool) {
-	if part.PartID == identifier && identifier != "" {
+	if part.PartID == identifier {
 		return part, true
 	}
 	for index := range part.Parts {

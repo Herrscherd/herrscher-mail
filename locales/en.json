@@ -1675,6 +1675,11 @@
     "other": "The two files differ. Lines removed (-) and added (+):"
   },
   {
+    "id": "mail.compare.same_text",
+    "description": "Line of a comparison whose bytes differ but whose text is the same",
+    "other": "The two files differ, but their text is the same."
+  },
+  {
     "id": "mail.compare.not_read",
     "description": "Line of a comparison whose type is not read",
     "other": "This type is not read: only the sizes and whether the bytes are identical are compared."
@@ -1702,7 +1707,7 @@
   {
     "id": "mail.error.attachment_too_large",
     "description": "Error of an attachment above the size the comparison accepts",
-    "other": "the attachment weighs {{.size}} bytes, above the {{.limit}} bytes the comparison accepts"
+    "other": "the attachment is above {{.MiB}} MiB: nothing was compared"
   },
   {
     "id": "mail.error.attachment_unreadable",

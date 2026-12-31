@@ -1675,6 +1675,11 @@
     "other": "Les deux fichiers diffèrent. Lignes retirées (-) et ajoutées (+) :"
   },
   {
+    "id": "mail.compare.same_text",
+    "description": "Ligne d'une comparaison dont les octets diffèrent mais dont le texte est le même",
+    "other": "Les deux fichiers diffèrent, mais leur texte est le même."
+  },
+  {
     "id": "mail.compare.not_read",
     "description": "Ligne d'une comparaison dont le type n'est pas lu",
     "other": "Ce type n'est pas lu : seules les tailles et l'identité des octets sont comparées."
@@ -1702,7 +1707,7 @@
   {
     "id": "mail.error.attachment_too_large",
     "description": "Erreur d'une pièce au-dessus de la taille acceptée par la comparaison",
-    "other": "la pièce jointe pèse {{.size}} octets, au-delà des {{.limit}} octets acceptés par la comparaison"
+    "other": "la pièce jointe dépasse {{.MiB}} Mio : rien n'a été comparé"
   },
   {
     "id": "mail.error.attachment_unreadable",

@@ -106,3 +106,24 @@ func TestFetchPartRefusesAPartNumberThatIsNotOne(t *testing.T) {
 		}
 	}
 }
+
+func TestFetchPartTakesTheMessageHeaderWhenItsOnlyPartHasNone(t *testing.T) {
+	header := "Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+	c := partClient(t, new(string), func(string) string {
+		return fmt.Sprintf("* 1 FETCH (UID 7 BODY[HEADER]<0> {%d}\r\n%s BODY[1.MIME]<0> NIL BODY[1]<0> {4}\r\nQUJD)\r\nT1 OK FETCH completed\r\n", len(header), header)
+	})
+	section, found, err := c.FetchPart(7, "1", 64)
+	if err != nil || !found || section.Header != header || section.Body != "QUJD" {
+		t.Fatalf("FetchPart() = %+v, %t, %v, want the header of the message", section, found, err)
+	}
+}
+
+func TestFetchPartReportsANilBodyAsAMissingPart(t *testing.T) {
+	c := partClient(t, new(string), func(string) string {
+		return "* 1 FETCH (UID 7 BODY[2.MIME]<0> NIL BODY[2]<0> NIL)\r\nT1 OK FETCH completed\r\n"
+	})
+	section, found, err := c.FetchPart(7, "2", 64)
+	if err != nil || !found || !section.Missing {
+		t.Fatalf("FetchPart() = %+v, %t, %v, want the part missing, not the word NIL as its content", section, found, err)
+	}
+}

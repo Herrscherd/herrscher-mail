@@ -23,6 +23,10 @@ type value struct {
 	truncated bool
 }
 
+func (v value) isNil() bool {
+	return v.bare && strings.EqualFold(v.text, "NIL")
+}
+
 func (c *Client) readLine() ([]value, error) {
 	return c.readValues(0)
 }

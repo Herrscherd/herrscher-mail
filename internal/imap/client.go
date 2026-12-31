@@ -15,6 +15,7 @@ const HeaderKeep = 64 << 10
 var partNumber = regexp.MustCompile(`^\d+(\.\d+)*$`)
 
 const (
+	onlyPart     = "1"
 	bodyKeep     = 2 << 20
 	addressKeep  = 64 << 10
 	addressBlock = "FROM SENDER REPLY-TO TO CC BCC"
@@ -158,7 +159,7 @@ func (c *Client) FetchBody(uid uint32) (Section, bool, error) {
 	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[]<0.%d>", bodyKeep), "BODY[]")
 }
 
-// PartSection is a MIME part of a message as the server sent it: its raw header and its raw body, the body cut at the limit when Truncated is set, and Missing when the server sent no such part.
+// PartSection is a MIME part of a message as the server sent it: its raw header and its raw body, the body cut at the limit when Truncated is set, the header being the one of the message when its only part has none, and Missing when the server sent no such part.
 type PartSection struct {
 	Header    string
 	Body      string
@@ -173,7 +174,7 @@ func (c *Client) FetchPart(uid uint32, part string, limit int) (PartSection, boo
 	}
 	c.wide = true
 	defer func() { c.wide = false }()
-	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID BODY.PEEK[%s.MIME]<0.%d> BODY.PEEK[%s]<0.%d>)", uid, part, HeaderKeep, part, limit+1))
+	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID BODY.PEEK[HEADER]<0.%d> BODY.PEEK[%s.MIME]<0.%d> BODY.PEEK[%s]<0.%d>)", uid, HeaderKeep, part, HeaderKeep, part, limit+1))
 	if err != nil {
 		return PartSection{}, false, err
 	}
@@ -181,18 +182,27 @@ func (c *Client) FetchPart(uid uint32, part string, limit int) (PartSection, boo
 		if owner, ok := record.UID(); !ok || owner != uid {
 			continue
 		}
-		body, found := record.fields["BODY["+part+"]"]
-		if !found {
-			return PartSection{Missing: true}, true, nil
-		}
-		section := PartSection{Body: body.text}
-		if len(section.Body) > limit {
-			section.Body, section.Truncated = section.Body[:limit], true
-		}
-		section.Header = record.fields["BODY["+part+".MIME]"].text
-		return section, true, nil
+		return record.part(part, limit), true, nil
 	}
 	return PartSection{}, false, nil
+}
+
+func (f Fetch) part(number string, limit int) PartSection {
+	body, found := f.fields["BODY["+number+"]"]
+	if !found || body.isNil() {
+		return PartSection{Missing: true}
+	}
+	section := PartSection{Body: body.text}
+	if len(section.Body) > limit {
+		section.Body, section.Truncated = section.Body[:limit], true
+	}
+	if header := f.fields["BODY["+number+".MIME]"]; !header.isNil() {
+		section.Header = header.text
+	}
+	if number == onlyPart && strings.TrimSpace(section.Header) == "" {
+		section.Header = f.fields["BODY[HEADER]"].text
+	}
+	return section
 }
 
 func (c *Client) fetchSection(uid uint32, section, key string) (Section, bool, error) {
