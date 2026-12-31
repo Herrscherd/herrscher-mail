@@ -379,6 +379,39 @@ func TestASharedLinkDoesNotNeedTheDriveToSend(t *testing.T) {
 	}
 }
 
+func TestAStopDuringAShareReturnsTheDraftAndTakesBackTheAskedAccess(t *testing.T) {
+	drive := newFakeDrive()
+	instance, _, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)
+	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
+	accept := string(mailbox.AlertLinkAccess) + "," + string(mailbox.AlertExternalRecipient)
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: accept}); err != nil {
+		t.Fatal(err)
+	}
+	record := recordOf(t, config, draft.ID)
+	record.State = mailbox.OutgoingSending
+	record = record.StartDeposit(0, "rapport-abcd1234.pdf").FinishDeposit(0, "ref-1").StartShare(0, []string{"alice@partner.test"})
+	if err := draftStore(instanceRoot(config)).SaveOutgoing(record); err != nil {
+		t.Fatal(err)
+	}
+	name, err := parseDrive(testDrive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := &account{root: instanceRoot(config), guards: newGuardTable(0), files: disk.OSFiles(), drive: name, peers: fakePeers{value: drive}}
+	if err := box.outbox().departOne(t.Context(), draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := drive.unsharedAddresses(); !containsAll(got, "alice@partner.test") {
+		t.Fatalf("unshared = %v, want the asked address in the same pass", got)
+	}
+	if _, err := draftStore(instanceRoot(config)).Outgoing(draft.ID); !errors.Is(err, mailbox.ErrAbsent) && !errors.Is(err, ErrNoOutgoing) {
+		t.Fatalf("outbox = %v, want the message back in the drafts in the same pass", err)
+	}
+	if fake.sendAttempts() != 0 || drive.shares != 0 || drive.depositCount() != 0 {
+		t.Fatal("a stopped share was replayed or its message sent")
+	}
+}
+
 func TestAStaleSendingDepositIsReturnedNotUncertain(t *testing.T) {
 	drive := newFakeDrive()
 	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)

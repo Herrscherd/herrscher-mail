@@ -346,17 +346,21 @@ func linkNotice(record mailbox.Outgoing, failure *linkFailureError) mailbox.Noti
 	}
 }
 
-func (o *outbox) releaseAccess(ctx context.Context, record mailbox.Outgoing) (mailbox.Outgoing, error) {
+func (o *outbox) releaseAccess(ctx context.Context, record mailbox.Outgoing) error {
+	released := o.takeBack(ctx, record)
+	if len(released.Revocations()) == 0 {
+		return nil
+	}
+	return o.guard.raise(o.store, linkAccessNotice(released))
+}
+
+func (o *outbox) takeBack(ctx context.Context, record mailbox.Outgoing) mailbox.Outgoing {
 	if len(record.Revocations()) == 0 {
-		return record, nil
+		return record
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), driveTimeout)
 	defer cancel()
-	released := o.unwind(ctx, record)
-	if len(released.Revocations()) == 0 {
-		return released, nil
-	}
-	return released, o.guard.raise(o.store, linkAccessNotice(released))
+	return o.unwind(ctx, record)
 }
 
 func linkAccessNotice(record mailbox.Outgoing) mailbox.Notice {

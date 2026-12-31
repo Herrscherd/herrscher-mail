@@ -78,7 +78,7 @@ func TestAPassingFailureAfterTheShareReusesTheLink(t *testing.T) {
 	}
 }
 
-func TestAnExclusionAfterAPassingFailureBlocksAndCancelTakesBackTheAccess(t *testing.T) {
+func TestAnExclusionAfterAPassingFailureBlocksAndTakesBackTheAccess(t *testing.T) {
 	drive := newFakeDrive()
 	box := imapDriveBox(t, drive)
 	box.smtp.behave(func(b *smtpBehaviour) { b.deferRecipient = smtpFriend })
@@ -86,17 +86,62 @@ func TestAnExclusionAfterAPassingFailureBlocksAndCancelTakesBackTheAccess(t *tes
 	if err := box.departNow(draft.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := box.syncWith(box.excluding("partner.test")); err != nil {
+	if err := box.syncWith(box.excludingPartners()); err != nil {
 		t.Fatal(err)
 	}
 	if got := recordOf(t, box.config, draft.ID).State; got != mailbox.OutgoingBlocked {
 		t.Fatalf("state = %s, want blocked", got)
 	}
+	if got := drive.unsharedAddresses(); !containsAll(got, smtpFriend, "bob@partner.test") {
+		t.Fatalf("unshared = %v, want the access given to both recipients taken back", got)
+	}
 	if _, err := box.instance.Run(t.Context(), operationCancel, draftCall(t, box.config, map[string]string{paramID: draft.ID})); err != nil {
 		t.Fatalf("cancel = %v", err)
 	}
-	if got := drive.unsharedAddresses(); !containsAll(got, smtpFriend, "bob@partner.test") {
-		t.Fatalf("unshared = %v, want the access given to both recipients taken back", got)
+	if got := len(drive.unshares); got != 1 {
+		t.Fatalf("take backs = %d, want the one made when the message was blocked", got)
+	}
+}
+
+func TestABlockedMessageTriesAgainToTakeBackTheAccess(t *testing.T) {
+	drive := newFakeDrive()
+	box := imapDriveBox(t, drive)
+	box.smtp.behave(func(b *smtpBehaviour) { b.deferRecipient = smtpFriend })
+	draft := driveQueue(t, box, "rapport.pdf")
+	if err := box.departNow(draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	drive.unshareErr = errors.New("the drive is down")
+	excluding := box.excludingPartners()
+	if err := box.syncWith(excluding); err != nil {
+		t.Fatal(err)
+	}
+	if got := noticesWithKey(box.notices(), keyNoticeLinkAccess); got != 1 {
+		t.Fatalf("access notices = %d, want one", got)
+	}
+	drive.unshareErr = nil
+	if err := box.syncWith(excluding); err != nil {
+		t.Fatal(err)
+	}
+	record := recordOf(t, box.config, draft.ID)
+	if record.State != mailbox.OutgoingBlocked || len(record.HeldAddresses()) != 0 {
+		t.Fatalf("state = %s, addresses still held = %v, want blocked and none", record.State, record.HeldAddresses())
+	}
+}
+
+func TestAnExcludedRecipientBlocksBeforeAnyDeposit(t *testing.T) {
+	drive := newFakeDrive()
+	box := imapDriveBox(t, drive)
+	draft := driveQueue(t, box, "rapport.pdf")
+	backdate(t, box.config, draft.ID, time.Now().Add(-time.Second))
+	if err := box.syncWith(box.excludingPartners()); err != nil {
+		t.Fatal(err)
+	}
+	if got := recordOf(t, box.config, draft.ID).State; got != mailbox.OutgoingBlocked {
+		t.Fatalf("state = %s, want blocked", got)
+	}
+	if drive.depositCount() != 0 || drive.shares != 0 {
+		t.Fatalf("deposits = %d, shares = %d, want none", drive.depositCount(), drive.shares)
 	}
 }
 

@@ -651,6 +651,8 @@ between the return and the take back is finished by the next pass.
   the files on the drive and the addresses that keep access, so the operator can
   take it back on the drive.
 - A recipient in an excluded domain blocks the departure before any deposit.
+  When the domain is excluded after a share, the message is blocked and the access is
+  taken back at once; a take back that fails is notified, then tried at each pass.
 - With two links, a failure on the second takes back the access of the first.
 
 Google Drive is the only drive that gives read access to named addresses. The
