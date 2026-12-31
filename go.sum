@@ -1,5 +1,7 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/Herrscherd/herrscher-calendar/calendarapi v0.2.0 h1:y/1LFYfPMn+LytUBwZ1O2469e4GMzyZ7n/+GVtc1EKY=
+github.com/Herrscherd/herrscher-calendar/calendarapi v0.2.0/go.mod h1:E76cCI3/2dIh87KbjjBh5C8MQd6WUZqEuOv5l/15qMo=
 github.com/Herrscherd/herrscher-contracts v0.144.0 h1:KaMtQZjtYPOjL7sNhGO5yeviVPhcSygMw/41fChJ//A=
 github.com/Herrscherd/herrscher-contracts v0.144.0/go.mod h1:PBkn9zC/t1c6VMo7BvsbUZJODrI2aSPrOa3e4XymUfI=
 github.com/Herrscherd/herrscher-mail/mailapi v0.1.0 h1:LjsWB+5+aWPgTHWzohrBfLjpFgj2uPJ82hXmPhpCJHw=

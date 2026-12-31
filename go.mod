@@ -5,6 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	github.com/Herrscherd/herrscher-calendar/calendarapi v0.2.0
 	github.com/Herrscherd/herrscher-contracts v0.144.0
 	github.com/Herrscherd/herrscher-mail/mailapi v0.1.0
 	golang.org/x/net v0.65.0

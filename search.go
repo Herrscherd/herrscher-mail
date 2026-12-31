@@ -169,7 +169,7 @@ func parseSearch(call connector.OperationCall) (searchRequest, error) {
 	if query, err = flagged.WithDates(since, until); err != nil {
 		return searchRequest{}, criterionRefusal(err)
 	}
-	limit, err := limitOf(call)
+	limit, err := searchLimit(call)
 	if err != nil {
 		return searchRequest{}, err
 	}
@@ -220,13 +220,24 @@ func optionalDate(call connector.OperationCall, name string) (mailbox.Optional[t
 	return mailbox.Optional[time.Time]{Value: day, Set: true}, nil
 }
 
-func limitOf(call connector.OperationCall) (int, error) {
+func searchLimit(call connector.OperationCall) (int, error) {
+	limit, err := limitOr(call, defaultSearchLimit)
+	if err != nil {
+		return 0, err
+	}
+	if limit > ListMessages {
+		return 0, badParamError{name: paramLimit}
+	}
+	return limit, nil
+}
+
+func limitOr(call connector.OperationCall, fallback int) (int, error) {
 	raw := valueOf(call, paramLimit)
 	if raw == "" {
-		return defaultSearchLimit, nil
+		return fallback, nil
 	}
 	limit, err := strconv.Atoi(raw)
-	if err != nil || limit < 1 || limit > ListMessages {
+	if err != nil || limit < 1 {
 		return 0, badParamError{name: paramLimit}
 	}
 	return limit, nil

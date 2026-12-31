@@ -1335,6 +1335,106 @@
     "other": "le serveur IMAP n'a pas de dossier marqué {{.Attr}} : rien n'a été modifié"
   },
   {
+    "id": "mail.op.slots",
+    "description": "Aide de mail.op.slots",
+    "other": "écrire un brouillon jamais envoyé : ajoute au corps les créneaux libres du calendrier réglé dans le réglage calendar"
+  },
+  {
+    "id": "mail.param.slot_from",
+    "description": "Aide de mail.param.slot_from",
+    "other": "début de la fenêtre, en RFC 3339, comme 2026-01-05T09:00:00+01:00"
+  },
+  {
+    "id": "mail.param.slot_to",
+    "description": "Aide de mail.param.slot_to",
+    "other": "fin de la fenêtre, après from, 31 jours au plus"
+  },
+  {
+    "id": "mail.param.slot_zone",
+    "description": "Aide de mail.param.slot_zone",
+    "other": "fuseau horaire IANA des créneaux, comme Europe/Paris, UTC par défaut"
+  },
+  {
+    "id": "mail.param.minutes",
+    "description": "Aide de mail.param.minutes",
+    "other": "créneau libre le plus court, en minutes, de 1 à 1440"
+  },
+  {
+    "id": "mail.param.slot_limit",
+    "description": "Aide de mail.param.slot_limit",
+    "other": "le nombre maximal de créneaux ajoutés, 5 par défaut, 50 au plus"
+  },
+  {
+    "id": "mail.setting.calendar",
+    "description": "Aide de mail.setting.calendar",
+    "other": "connecteur de calendrier dont l'opération slots lit les créneaux libres, vide pour aucun"
+  },
+  {
+    "id": "mail.error.calendar_undeclared",
+    "description": "Erreur de mail.error.calendar_undeclared",
+    "other": "aucun calendrier réglé : réglez le réglage calendar sur un connecteur de calendrier"
+  },
+  {
+    "id": "mail.error.calendar_absent",
+    "description": "Erreur de mail.error.calendar_absent",
+    "other": "le connecteur de calendrier nommé dans les réglages est absent"
+  },
+  {
+    "id": "mail.error.calendar_not_offered",
+    "description": "Erreur de mail.error.calendar_not_offered",
+    "other": "le connecteur de calendrier nommé dans les réglages n'offre pas de créneaux libres"
+  },
+  {
+    "id": "mail.error.calendar_not_permitted",
+    "description": "Erreur de mail.error.calendar_not_permitted",
+    "other": "le connecteur de calendrier n'autorise pas cette boîte à lire ses créneaux libres : accordez-lui cette autorisation"
+  },
+  {
+    "id": "mail.error.calendar_access",
+    "description": "Erreur de mail.error.calendar_access",
+    "other": "le compte de calendrier refuse la lecture de ses calendriers : reconnectez-vous ou rétablissez les droits"
+  },
+  {
+    "id": "mail.error.calendar_unavailable",
+    "description": "Erreur de mail.error.calendar_unavailable",
+    "other": "le calendrier est illisible pour l'instant, réessayez plus tard"
+  },
+  {
+    "id": "mail.error.occupations_capped",
+    "description": "Erreur de mail.error.occupations_capped",
+    "other": "l'agenda liste trop d'occupations sur cette fenêtre pour trouver des créneaux libres"
+  },
+  {
+    "id": "mail.error.slot_window_long",
+    "description": "Erreur de mail.error.slot_window_long",
+    "other": "la fenêtre d'une recherche de créneaux dépasse {{.Days}} jours"
+  },
+  {
+    "id": "mail.error.bad_calendar",
+    "description": "Erreur de mail.error.bad_calendar",
+    "other": "le réglage calendar n'est pas un nom de connecteur"
+  },
+  {
+    "id": "mail.slots.none",
+    "description": "Ligne de réponse de mail.slots.none",
+    "other": "aucun créneau libre sur cette fenêtre, le brouillon est inchangé"
+  },
+  {
+    "id": "mail.slots.added",
+    "description": "Ligne de réponse de mail.slots.added",
+    "other": "créneaux libres ajoutés au brouillon :"
+  },
+  {
+    "id": "mail.slots.synced",
+    "description": "Ligne de réponse de mail.slots.synced",
+    "other": "calendriers lus plus tôt, à {{.Value}}"
+  },
+  {
+    "id": "mail.slots.partial",
+    "description": "Ligne de réponse de mail.slots.partial",
+    "other": "attention : un calendrier a été refusé ou est illisible, un créneau peut être pris dans celui laissé de côté"
+  },
+  {
     "id": "mail.error.imap_moves",
     "description": "Erreur quand le journal des déplacements IMAP est illisible",
     "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
