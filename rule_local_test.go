@@ -630,6 +630,45 @@ func TestALocalActionWaitsForItsMarkToBeWritten(t *testing.T) {
 	}
 }
 
+func TestALocalActionCutByAStopIsReportedAndNotReplayed(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("facture.pdf", pdfBytes()))
+	if err := setRule(instance, config, "shop", "label:Projets", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.modifyRefused = true
+	if err := syncErr(conn, config, fake); err == nil {
+		t.Fatal("the refused labels went unreported")
+	}
+	if err := setRule(instance, config, "shop", "group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := lib.Get("p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message.RulesLocal, message.RulesStarted = []string{"shop"}, []string{"shop"}
+	if err = errors.Join(lib.Put(message), lib.dropIndex()); err != nil {
+		t.Fatal(err)
+	}
+	fake.modifyRefused = false
+	ruleSync(t, conn, config, fake)
+	if members, got := storedMembers(t, config), drive.depositCount(); len(members) != 0 || got != 0 {
+		t.Errorf("members = %+v, deposits = %d, want nothing replayed", members, got)
+	}
+	if !slices.ContainsFunc(heldNotices(t, config), func(notice mailbox.Notice) bool { return notice.ID == ruleActionNoticeFor("shop").ID }) {
+		t.Error("the cut action raised no notice")
+	}
+	if message, err = lib.Get("p1"); err != nil || len(message.RulesStarted) != 0 {
+		t.Errorf("started = %v, %v, want the cut reported once", message.RulesStarted, err)
+	}
+}
+
 func TestAFullTrackingKeepsTheRecordOfAPDFWhoseNoticeIsUnread(t *testing.T) {
 	_, _, _, config := localMailbox(t, nil, "")
 	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())

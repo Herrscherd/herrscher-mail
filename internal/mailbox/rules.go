@@ -222,6 +222,7 @@ func UnmarkVerdict(message Message, verdict Verdict) Message {
 func ForgetRule(message Message, name string) Message {
 	message.RulesSeen = withoutName(message.RulesSeen, name)
 	message.RulesLocal = withoutName(message.RulesLocal, name)
+	message.RulesStarted = withoutName(message.RulesStarted, name)
 	message.RulesMatched = withoutName(message.RulesMatched, name)
 	return message
 }

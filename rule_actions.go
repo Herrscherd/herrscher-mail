@@ -32,14 +32,16 @@ func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error)
 		if err != nil {
 			return err
 		}
+		refused = message.RulesStarted
 		fresh := freshWork(message, verdict.Local)
-		if len(fresh) == 0 {
+		if len(fresh) == 0 && len(refused) == 0 {
 			return nil
 		}
 		rules := rulesOf(fresh)
 		message.RulesLocal = mailbox.UnionIDs(message.RulesLocal, rules)
-		if err := errors.Join(s.library.Put(message), s.library.dropIndex()); err != nil {
-			refused = rules
+		message.RulesStarted = rules
+		if err := s.putLocal(message); err != nil {
+			refused = append(refused, rules...)
 			return err
 		}
 		for _, work := range fresh {
@@ -47,9 +49,14 @@ func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error)
 				refused = append(refused, work.Rule)
 			}
 		}
-		return nil
+		message.RulesStarted = nil
+		return s.putLocal(message)
 	})
 	return slices.Compact(refused), err
+}
+
+func (s *rulesPass) putLocal(message mailbox.Message) error {
+	return errors.Join(s.library.Put(message), s.library.dropIndex())
 }
 
 func freshWork(message mailbox.Message, works []mailbox.LocalWork) []mailbox.LocalWork {

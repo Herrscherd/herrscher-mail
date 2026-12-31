@@ -256,6 +256,7 @@ func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) 
 	message.RulesSeen = previous.RulesSeen
 	message.RulesMatched = previous.RulesMatched
 	message.RulesLocal = previous.RulesLocal
+	message.RulesStarted = previous.RulesStarted
 	message.RulesClosed = previous.RulesClosed
 	return message, nil
 }

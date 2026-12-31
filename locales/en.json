@@ -1877,7 +1877,7 @@
   {
     "id": "mail.notice.rule_action",
     "description": "Text of mail.notice.rule_action",
-    "other": "the rule {{.rule}} could not apply one of its actions to a message: the other actions were applied, and the message is not replayed"
+    "other": "the rule {{.rule}} could not apply one or more of its actions to a message, and does not try them again"
   },
   {
     "id": "mail.notice.rule_file_unknown",
