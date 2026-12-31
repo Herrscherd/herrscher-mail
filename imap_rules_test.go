@@ -398,7 +398,7 @@ func TestIMAPUndoKeepsIdentityRulesSeenAndKeywords(t *testing.T) {
 	}
 }
 
-func TestIMAPReleaseNeverMovesAMessageThatBecameExcluded(t *testing.T) {
+func TestIMAPReminderOfAMessageExcludedSinceComesBackAtItsDate(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	fake.setMoveSupport(true, true)
 	config, a, message, inbox := imapWriteMailbox(t, fake)
@@ -409,24 +409,58 @@ func TestIMAPReleaseNeverMovesAMessageThatBecameExcluded(t *testing.T) {
 		t.Fatalf("snooze = %v, want nil", err)
 	}
 	syncIMAP(t, a)
-	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
 	config.Settings.Settings[settingExclude] = "example.test"
 	a = imapAccount(t, config, fakeIMAPPassword)
-	stores := len(fake.commandsContaining("UID MOVE"))
-	syncIMAP(t, a)
-	syncIMAP(t, a)
-	if got := len(fake.commandsContaining("UID MOVE")); got != stores {
-		t.Fatalf("the release moved an excluded message: %d MOVE commands, was %d", got, stores)
-	}
-	if len(fake.uidsIn(inbox)) != 0 || len(fake.uidsIn(archive)) != 1 {
-		t.Fatal("the excluded message left the archive")
+	for range 3 {
+		syncIMAP(t, a)
 	}
 	lib, err := a.openLibrary()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dates := snoozesOf(t, lib); dates.Holds(message.ID) {
-		t.Fatal("the reminder of the excluded message is still held")
+	if lib.Has(message.ID) {
+		t.Fatal("the excluded message is still stored")
+	}
+	if !snoozesOf(t, lib).Holds(message.ID) || len(fake.uidsIn(archive)) != 1 {
+		t.Fatal("the reminder left before its date")
+	}
+	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
+	syncIMAP(t, a)
+	if len(fake.uidsIn(inbox)) != 1 || len(fake.uidsIn(archive)) != 0 {
+		t.Fatalf("inbox %d, archive %d; want the message back in the inbox", len(fake.uidsIn(inbox)), len(fake.uidsIn(archive)))
+	}
+	if snoozesOf(t, lib).Holds(message.ID) {
+		t.Fatal("the reminder is still held after the release")
+	}
+	syncIMAP(t, a)
+	if lib.Has(message.ID) || len(lib.List()) != 0 {
+		t.Fatal("the released message is stored although its domain is excluded")
+	}
+}
+
+func TestIMAPReminderSurvivesAnExclusionAddedThenLifted(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, _ := imapWriteMailbox(t, fake)
+	fake.addFolder("Archive", imapFolderArchive)
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+	if _, err := snooze(t.Context(), a, call); err != nil {
+		t.Fatalf("snooze = %v, want nil", err)
+	}
+	syncIMAP(t, a)
+	for _, exclude := range []string{"example.test", ""} {
+		config.Settings.Settings[settingExclude] = exclude
+		a = imapAccount(t, config, fakeIMAPPassword)
+		syncIMAP(t, a)
+		syncIMAP(t, a)
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !lib.Has(message.ID) || !snoozesOf(t, lib).Holds(message.ID) {
+		t.Fatal("the message lost its identity or its reminder")
 	}
 }
 

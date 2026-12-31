@@ -71,7 +71,7 @@ func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, 
 	defer writes.close()
 	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, guard, p.examinable)
 	pass.rules = &rulesPass{library: lib, exclusions: p.exclusions, guard: guard, writer: writes}
-	pass.snoozes = &snoozePass{library: lib, guard: guard, clock: p.clock, writer: writes, exclusions: p.exclusions}
+	pass.snoozes = &snoozePass{library: lib, guard: guard, clock: p.clock, writer: writes}
 	if err := pass.run(ctx); err != nil {
 		return false, err
 	}
@@ -487,7 +487,7 @@ func headersByUID(records []imap.Fetch) map[uint32]imap.Fetch {
 }
 
 func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, record imap.Fetch) error {
-	identity := imapIdentity(info.Name, state.Validity, uid)
+	identity := state.identityOf(info.Name, uid)
 	labels := labelsFor(info, record.Flags())
 	internal := internalDate(record.InternalDate())
 	if !s.excluded.Empty() {
@@ -496,8 +496,7 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 			return err
 		}
 		if excluded {
-			state.Known[uid] = ""
-			return nil
+			return s.hide(state, uid, identity)
 		}
 	}
 	body, found, err := s.conn.fetchBody(uid)
@@ -517,6 +516,25 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 		return err
 	}
 	state.Known[uid] = identity
+	return nil
+}
+
+func (f *imapFolder) identityOf(name string, uid uint32) string {
+	if identity := f.Known[uid]; identity != "" {
+		return identity
+	}
+	return imapIdentity(name, f.Validity, uid)
+}
+
+func (s *imapSync) hide(state *imapFolder, uid uint32, identity string) error {
+	waiting, err := s.snoozes.waits(identity)
+	if err != nil {
+		return err
+	}
+	state.Known[uid] = ""
+	if waiting {
+		state.Known[uid] = identity
+	}
 	return nil
 }
 

@@ -9,12 +9,11 @@ import (
 )
 
 type snoozePass struct {
-	library    *library
-	guard      *mailboxGuard
-	clock      func() time.Time
-	writer     labelWriter
-	refresh    func(ctx context.Context, identifier string) error
-	exclusions mailbox.Exclusions
+	library *library
+	guard   *mailboxGuard
+	clock   func() time.Time
+	writer  labelWriter
+	refresh func(ctx context.Context, identifier string) error
 }
 
 func (s *snoozePass) release(ctx context.Context) error {
@@ -107,20 +106,12 @@ func (s *snoozePass) decideRelease(identifier string) (mailbox.SnoozeAction, err
 		if err != nil {
 			return err
 		}
-		if decision == mailbox.SnoozeRelease && s.excludes(identifier) {
-			decision = mailbox.SnoozeWait
-		}
 		if decision != mailbox.SnoozeDrop {
 			return nil
 		}
 		return s.library.forgetSnoozes(identifier)
 	})
 	return decision, err
-}
-
-func (s *snoozePass) excludes(identifier string) bool {
-	message, err := s.library.Get(identifier)
-	return err == nil && s.exclusions.ExcludesMessage(message)
 }
 
 func (s *snoozePass) putReleased(identifier string) error {

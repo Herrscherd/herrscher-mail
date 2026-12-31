@@ -161,6 +161,10 @@ Sync:
   missing or cut, the message is excluded: the check fails closed. Reading never
   sets `\Seen`. A message whose body the server does not return is skipped and
   not stored.
+- A snoozed message whose domain is excluded afterwards leaves the store, but its
+  place on the server is kept until its date. It then goes back to the inbox, unread,
+  as on Gmail, and is still never stored. Its headers are checked again at each pass
+  until then.
 - Windows are read newest first, and the budget of 5000 examined messages is
   shared across folders. Flags are refreshed with CONDSTORE (`CHANGEDSINCE`)
   when the server has it. A MODSEQ that goes backwards refreshes every flag.
