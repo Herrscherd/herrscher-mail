@@ -308,7 +308,7 @@ func ruleOperations() []connector.Operation[*account] {
 			Name: operationRules, Help: "mail.op.rules", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, rulesList).WithText(rulesText),
+		}, rulesList).WithText(shownText(rulesText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationRuleSet, Help: "mail.op.rule_set", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
 			Params:       ruleSetParams(),
@@ -323,6 +323,6 @@ func ruleOperations() []connector.Operation[*account] {
 			Name: operationRuleTest, Help: "mail.op.rule_test", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       ruleParams(),
 			MaxDataBytes: listDataBytes,
-		}, ruleTest).WithText(searchText),
+		}, ruleTest).WithText(shownText(searchText)),
 	}
 }

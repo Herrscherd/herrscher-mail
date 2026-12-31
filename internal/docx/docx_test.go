@@ -108,3 +108,10 @@ func TestTextNeverResolvesAnExternalEntity(t *testing.T) {
 		t.Fatalf("Text() error = %v, want ErrUnreadable or no external content", err)
 	}
 }
+
+func TestTextRefusesADocumentNestedTooDeep(t *testing.T) {
+	deep := strings.Repeat("<w:x>", maxDepth+1) + strings.Repeat("</w:x>", maxDepth+1)
+	if _, err := Text(archiveOf(t, documentOf(deep))); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("Text() nested above %d levels = %v, want ErrUnreadable", maxDepth, err)
+	}
+}

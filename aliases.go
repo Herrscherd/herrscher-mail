@@ -259,5 +259,5 @@ func aliasOperation() connector.Operation[*account] {
 		Name: operationAliases, Help: "mail.op.aliases", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, aliasList).WithText(aliasesText)
+	}, aliasList).WithText(shownText(aliasesText))
 }

@@ -63,7 +63,7 @@ func compareOperation() connector.Operation[*account] {
 			{Name: paramPart, Help: "mail.param.part", Role: connector.ParamValue},
 		},
 		MaxDataBytes: messageDataBytes,
-	}, compare).WithText(compareText)
+	}, compare).WithText(shownText(compareText))
 }
 
 func compare(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {

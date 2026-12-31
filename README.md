@@ -1158,14 +1158,21 @@ The bounds:
   and a content above 25 MiB is refused as it is read;
 - an IMAP part is read up to twice that size on the wire, so a part whose encoding is larger
   than that is refused;
-- a `.docx` whose main part decompresses above 8 MiB, or whose archive holds more than 1000
-  entries, is not read;
+- a `.docx` whose main part decompresses above 8 MiB or nests its elements more than 256 levels
+  deep, or whose archive holds more than 1000 entries, is not read;
 - neither the content of an attachment, nor its file name, nor a token appears in an error or
   a log.
 
 An error says why nothing was compared: the message or the attachment is gone from the server,
 the UIDVALIDITY of an IMAP folder changed since the last sync, an attachment is too large, or
 its encoding cannot be decoded.
+
+## Text on a terminal
+
+The text of an operation holds what other people wrote. Every control character except the tab
+and the line break, and every character that changes the direction of the text, is replaced
+with `�`, so a message or a file cannot drive the terminal that shows it. The data of the
+answer keeps what was received.
 
 ## Errors
 
