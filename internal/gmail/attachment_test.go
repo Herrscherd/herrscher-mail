@@ -128,3 +128,20 @@ func TestAttachmentRefusesContentLargerThanItsDeclaredSize(t *testing.T) {
 		t.Fatalf("Attachment() with 1500 bytes under a declared 10 = %v, want an AttachmentTooLargeError", err)
 	}
 }
+
+func TestAttachmentReportsAMissingAttachmentAsGone(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/attachments/att-1") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(strings.Replace(attachedMessage, "%d", "3", 1)))
+	}))
+	t.Cleanup(server.Close)
+	client := New(server.URL, server.Client(), "token", time.Millisecond)
+	_, err := client.Attachment(context.Background(), "m1", "1", 1<<20)
+	if !errors.Is(err, ErrNoPart) {
+		t.Fatalf("Attachment() with the attachment gone = %v, want ErrNoPart", err)
+	}
+}
