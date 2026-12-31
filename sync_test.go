@@ -66,6 +66,7 @@ type fakeGmail struct {
 	release       chan struct{}
 	sendAs        []map[string]any
 	sendAsFailing bool
+	attachments   map[string][]byte
 }
 
 type failure struct {
@@ -75,7 +76,7 @@ type failure struct {
 }
 
 func newFakeGmail() *fakeGmail {
-	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: make(map[string]bool), poisoned: make(map[string]string)}
+	return &fakeGmail{token: "access-1", messages: make(map[string]rawMessage), unavailable: make(map[string]bool), poisoned: make(map[string]string), attachments: make(map[string][]byte)}
 }
 
 func (f *fakeGmail) labelsOf(id string) []string {
@@ -361,6 +362,10 @@ func pageStart(r *http.Request) (int, bool) {
 }
 
 func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id string) {
+	if messageID, attachmentID, found := strings.Cut(id, "/attachments/"); found {
+		f.writeAttachment(w, messageID, attachmentID)
+		return
+	}
 	if f.unavailable[id] {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -385,6 +390,15 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	writeJSON(w, raw)
+}
+
+func (f *fakeGmail) writeAttachment(w http.ResponseWriter, messageID, attachmentID string) {
+	data, ok := f.attachments[messageID+"/"+attachmentID]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	writeJSON(w, map[string]any{"size": len(data), "data": base64.RawURLEncoding.EncodeToString(data)})
 }
 
 func onlyHeaders(raw rawMessage, names []string) rawMessage {

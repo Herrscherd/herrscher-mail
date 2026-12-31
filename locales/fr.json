@@ -1638,5 +1638,85 @@
     "id": "mail.error.imap_snooze_untracked",
     "description": "Erreur quand le serveur IMAP déplace un message en attente sans indiquer sa nouvelle place",
     "other": "le serveur IMAP a déplacé le message sans indiquer sa nouvelle place : sa date de retour est perdue, vérifiez le dossier d'archive"
+  },
+  {
+    "id": "mail.op.compare",
+    "description": "Aide de l'opération mail compare",
+    "other": "comparer une pièce jointe d'un message à sa version précédente dans la boîte"
+  },
+  {
+    "id": "mail.param.part",
+    "description": "Aide du paramètre part de compare",
+    "other": "la pièce jointe : son identifiant de partie ou son nom de fichier ; facultatif si le message n'en a qu'une"
+  },
+  {
+    "id": "mail.compare.none",
+    "description": "Ligne d'une comparaison sans version précédente",
+    "other": "aucune version précédente de {{.Name}} dans cette boîte"
+  },
+  {
+    "id": "mail.compare.current",
+    "description": "Ligne qui nomme la pièce comparée",
+    "other": "Actuelle : {{.ID}}, {{.Date}}, {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.compare.previous",
+    "description": "Ligne qui nomme la version précédente comparée",
+    "other": "Précédente : {{.ID}}, {{.Date}}, {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.compare.identical",
+    "description": "Ligne d'une comparaison dont les fichiers sont identiques",
+    "other": "Les deux fichiers sont identiques."
+  },
+  {
+    "id": "mail.compare.differs",
+    "description": "Ligne d'une comparaison dont les fichiers diffèrent",
+    "other": "Les deux fichiers diffèrent. Lignes retirées (-) et ajoutées (+) :"
+  },
+  {
+    "id": "mail.compare.not_read",
+    "description": "Ligne d'une comparaison dont le type n'est pas lu",
+    "other": "Ce type n'est pas lu : seules les tailles et l'identité des octets sont comparées."
+  },
+  {
+    "id": "mail.compare.too_long",
+    "description": "Ligne d'une comparaison trop grande pour être lue ligne à ligne",
+    "other": "Le contenu est trop grand pour être comparé ligne à ligne."
+  },
+  {
+    "id": "mail.compare.diff_cut",
+    "description": "Ligne qui annonce la coupure du diff",
+    "other": "Le diff est coupé à 64 Kio."
+  },
+  {
+    "id": "mail.error.attachment_gone",
+    "description": "Erreur d'une pièce que le serveur ne détient plus",
+    "other": "la pièce jointe n'est plus sur le serveur : rien n'a été comparé"
+  },
+  {
+    "id": "mail.error.message_gone",
+    "description": "Erreur d'un message que le serveur ne détient plus",
+    "other": "le message n'est plus sur le serveur : rien n'a été comparé"
+  },
+  {
+    "id": "mail.error.attachment_too_large",
+    "description": "Erreur d'une pièce au-dessus de la taille acceptée par la comparaison",
+    "other": "la pièce jointe pèse {{.size}} octets, au-delà des {{.limit}} octets acceptés par la comparaison"
+  },
+  {
+    "id": "mail.error.attachment_unreadable",
+    "description": "Erreur d'une pièce dont l'encodage ne se décode pas",
+    "other": "la pièce jointe ne se décode pas : rien n'a été comparé"
+  },
+  {
+    "id": "mail.error.no_attachment_compare",
+    "description": "Erreur d'un nom de pièce que le message ne porte pas",
+    "other": "ce message n'a aucune pièce jointe portant cet identifiant ni ce nom de fichier"
+  },
+  {
+    "id": "mail.error.part_needed",
+    "description": "Erreur d'un message à plusieurs pièces sans pièce nommée",
+    "other": "ce message a plusieurs pièces jointes : nommez-en une avec le paramètre part, par son identifiant de partie ou son nom de fichier"
   }
 ]

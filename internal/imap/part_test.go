@@ -1,0 +1,106 @@
+package imap
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+func partClient(t *testing.T, reply func(command string) string) (*Client, *string) {
+	t.Helper()
+	client, server := net.Pipe()
+	t.Cleanup(func() { closeQuietly(client); closeQuietly(server) })
+	var sent string
+	go func() {
+		line, err := bufio.NewReader(server).ReadString('\n')
+		if err != nil {
+			return
+		}
+		sent = line
+		_, _ = fmt.Fprint(server, reply(line))
+	}()
+	c := &Client{raw: client, conn: client, reader: bufio.NewReader(client), stop: func() bool { return true }, command: 5 * time.Second}
+	t.Cleanup(c.Close)
+	return c, &sent
+}
+
+func partReply(uid int, header, body string) string {
+	return fmt.Sprintf("* 1 FETCH (UID %d BODY[2.MIME]<0> {%d}\r\n%s BODY[2]<0> {%d}\r\n%s)\r\nT1 OK FETCH completed\r\n",
+		uid, len(header), header, len(body), body)
+}
+
+func TestFetchPartReturnsTheHeaderAndTheBodyWithoutMarkingAnything(t *testing.T) {
+	c, sent := partClient(t, func(string) string {
+		return partReply(7, "Content-Type: text/csv\r\n\r\n", "a;b\r\n")
+	})
+	section, found, err := c.FetchPart(7, "2", 64)
+	if err != nil || !found || section.Missing || section.Truncated {
+		t.Fatalf("FetchPart() = %+v, %t, %v, want the part found and whole", section, found, err)
+	}
+	if section.Header != "Content-Type: text/csv\r\n\r\n" || section.Body != "a;b\r\n" {
+		t.Fatalf("FetchPart() = header %q body %q, want the header and the body of part 2", section.Header, section.Body)
+	}
+	if !strings.Contains(*sent, "BODY.PEEK[2.MIME]") || !strings.Contains(*sent, "BODY.PEEK[2]<0.65") || strings.Contains(*sent, "BODY[2]") {
+		t.Fatalf("command = %q, want PEEK sections of part 2 with a bound", *sent)
+	}
+}
+
+func TestFetchPartCutsTheBodyAtTheLimit(t *testing.T) {
+	c, _ := partClient(t, func(string) string {
+		return partReply(7, "Content-Type: text/plain\r\n\r\n", "01234")
+	})
+	section, found, err := c.FetchPart(7, "2", 4)
+	if err != nil || !found {
+		t.Fatalf("FetchPart() = %v, %t, want the part found", err, found)
+	}
+	if section.Body != "0123" || !section.Truncated {
+		t.Fatalf("FetchPart() body %q truncated %t, want %q truncated", section.Body, section.Truncated, "0123")
+	}
+}
+
+func TestFetchPartKeepsALiteralLargerThanTheDefaultBound(t *testing.T) {
+	body := strings.Repeat("z", literalKeep+1024)
+	c, _ := partClient(t, func(string) string {
+		return partReply(7, "Content-Type: application/octet-stream\r\n\r\n", body)
+	})
+	section, found, err := c.FetchPart(7, "2", len(body)+1)
+	if err != nil || !found {
+		t.Fatalf("FetchPart() = %v, %t, want the part found", err, found)
+	}
+	if len(section.Body) != len(body) || section.Truncated {
+		t.Fatalf("FetchPart() kept %d bytes truncated %t, want the whole %d bytes", len(section.Body), section.Truncated, len(body))
+	}
+}
+
+func TestFetchPartReportsAPartTheServerDoesNotSend(t *testing.T) {
+	c, _ := partClient(t, func(string) string {
+		return "* 1 FETCH (UID 7 FLAGS (\\Seen))\r\nT1 OK FETCH completed\r\n"
+	})
+	section, found, err := c.FetchPart(7, "2", 64)
+	if err != nil || !found || !section.Missing {
+		t.Fatalf("FetchPart() = %+v, %t, %v, want the message found and the part missing", section, found, err)
+	}
+}
+
+func TestFetchPartReportsAMessageTheServerNoLongerHolds(t *testing.T) {
+	c, _ := partClient(t, func(string) string {
+		return "T1 OK FETCH completed\r\n"
+	})
+	_, found, err := c.FetchPart(7, "2", 64)
+	if err != nil || found {
+		t.Fatalf("FetchPart() of a gone message = found %t, %v, want not found and no error", found, err)
+	}
+}
+
+func TestFetchPartRefusesAPartNumberThatIsNotOne(t *testing.T) {
+	for _, part := range []string{"", "2)", "2 BODY[]", "a", "1..2", "1.", ".1"} {
+		c := &Client{}
+		if _, _, err := c.FetchPart(7, part, 64); !errors.Is(err, ErrMalformed) {
+			t.Errorf("FetchPart(%q) = %v, want ErrMalformed before anything is sent", part, err)
+		}
+	}
+}

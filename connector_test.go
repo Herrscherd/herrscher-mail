@@ -54,6 +54,7 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationLs:           contracts.EffectRead,
 		operationSearch:       contracts.EffectRead,
 		operationRead:         contracts.EffectRead,
+		operationCompare:      contracts.EffectRead,
 		operationLabels:       contracts.EffectRead,
 		operationFolders:      contracts.EffectRead,
 		operationAliases:      contracts.EffectRead,

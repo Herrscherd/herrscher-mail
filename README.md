@@ -1050,7 +1050,8 @@ The target forms, each refused with an error that names the form expected:
 - `project`: a name, trimmed of its blanks.
 
 No target holds a control character or an invisible format character, except, in a
-project name, the joiner between the two symbols of a composed emoji.
+project name, the joiner (U+200D) placed between two symbols, as in a composed emoji.
+A joiner between two symbols is accepted, not only between two emojis.
 
 A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
 Past a bound the operation is refused with an error, and no link is dropped.
@@ -1073,6 +1074,53 @@ A `links.json` that cannot be read is reported by each pass and refuses each ope
 links. `read` and `thread` still show the messages and say that their links cannot be read.
 The file is kept as it is, does not stop the pass, and the excluded messages still leave
 the store.
+
+## Attachment comparison
+
+`mail compare` reads the content of one attachment of a message and compares it with its
+previous version in the mailbox. It writes nothing: no store, no server. Gmail is read with
+`messages.get` in full format, then `messages.attachments.get`; IMAP is read with `EXAMINE`
+and `UID FETCH` of the part with `BODY.PEEK`, so no message is marked as read.
+
+It takes the `mailbox`, the message `id`, and the optional `part`. The `part` names the
+attachment by its part identifier or by its file name, in any case. It may be left out when
+the message holds one attachment; with several, the call names one, and a name held twice is
+refused.
+
+The previous version is the attachment of the same file name in the newest visible message
+received before this one. The name matches without regard to case, and a trailing version
+marker counts as the same name: `v2`, `_v3`, `(1)` and `-final` are removed from the stem before
+the comparison, so `budget_v2.xlsx` and `Budget.xlsx` share one name. The search looks first in
+the thread of the message, then among the messages of its sender. An excluded message is never
+the previous version, and it is never named: its `id` gives the answer of a message that is not
+there. A message without an earlier version is an answer, not an error.
+
+The answer names the two messages compared, with their identifier, date, file name and size,
+and says whether the bytes are identical. For a readable type the answer gives a line diff:
+
+- text (`text/*`, `application/json`, `application/xml`), decoded with the charset of its part;
+- Word documents (`.docx`), whose paragraphs are read from the main part of the archive, with
+  tabs and line breaks kept.
+
+Any other type, a PDF for example, is compared by its bytes and its sizes only, and the answer
+says it is not read. The diff lists the removed lines with `-` and the added ones with `+`. It
+is cut at 64 KiB and the cut is announced. When either side has more than 2000 lines, the
+content is not compared line by line, and the answer says so.
+
+The bounds:
+
+- an attachment above 25 MiB is refused before any download, when its declared size says so,
+  and a content above 25 MiB is refused as it is read;
+- an IMAP part is read up to twice that size on the wire, so a part whose encoding is larger
+  than that is refused;
+- a `.docx` whose main part decompresses above 8 MiB, or whose archive holds more than 1000
+  entries, is not read;
+- neither the content of an attachment, nor its file name, nor a token appears in an error or
+  a log.
+
+An error says why nothing was compared: the message or the attachment is gone from the server,
+the UIDVALIDITY of an IMAP folder changed since the last sync, an attachment is too large, or
+its encoding cannot be decoded.
 
 ## Errors
 

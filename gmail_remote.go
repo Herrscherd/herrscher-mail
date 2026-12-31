@@ -87,6 +87,11 @@ func (r remote) SendAs(ctx context.Context) ([]gmail.SendAs, error) {
 	return entries, remoteError(err)
 }
 
+func (r remote) Attachment(ctx context.Context, identifier, part string, limit int64) (gmail.Content, error) {
+	content, err := r.client.Attachment(ctx, identifier, part, limit)
+	return content, remoteError(err)
+}
+
 func (r remote) SearchIDs(ctx context.Context, criteria string, limit int) ([]string, error) {
 	ids, err := r.client.SearchIDs(ctx, criteria, limit)
 	return ids, remoteError(err)

@@ -1,0 +1,80 @@
+package mailbox
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+var versionMarker = regexp.MustCompile(`[ _.-]*(v[0-9]+|final|\([0-9]+\))$`)
+
+// Version is an attachment of an earlier message, with the message that carries it.
+type Version struct {
+	Message    Message
+	Attachment Attachment
+}
+
+// VersionKey returns the lower-case name of a file with the version marker that ends its stem removed, so that names differing only by such a marker share one key.
+func VersionKey(name string) string {
+	lower := strings.ToLower(name)
+	ext := path.Ext(lower)
+	stem := strings.TrimSuffix(lower, ext)
+	if stem == "" {
+		stem, ext = lower, ""
+	}
+	for {
+		shorter := versionMarker.ReplaceAllString(stem, "")
+		if shorter == stem || shorter == "" {
+			break
+		}
+		stem = shorter
+	}
+	return stem + ext
+}
+
+// FindPrevious returns the newest earlier message that carries an attachment with the key, looking in the thread of current first and then among the messages of its sender.
+func FindPrevious(current Message, key string, messages []Message) (Version, bool) {
+	earlier := make([]Message, 0, len(messages))
+	for _, message := range messages {
+		if message.ID != current.ID && Earlier(message, current) {
+			earlier = append(earlier, message)
+		}
+	}
+	NewestFirst(earlier)
+	if version, found := newestCarrying(earlier, key, func(message Message) bool {
+		return current.Thread != "" && message.Thread == current.Thread
+	}); found {
+		return version, true
+	}
+	sender, known := SenderAddress(current.From)
+	if !known {
+		return Version{}, false
+	}
+	return newestCarrying(earlier, key, func(message Message) bool {
+		other, ok := SenderAddress(message.From)
+		return ok && strings.EqualFold(other, sender)
+	})
+}
+
+// Earlier reports whether a was received before b, in the order NewestFirst reverses.
+func Earlier(a, b Message) bool {
+	if !a.Date.Equal(b.Date) {
+		return a.Date.Before(b.Date)
+	}
+	return a.ID > b.ID
+}
+
+func newestCarrying(messages []Message, key string, accept func(Message) bool) (Version, bool) {
+	for _, message := range messages {
+		if !accept(message) {
+			continue
+		}
+		if index := slices.IndexFunc(message.Attachments, func(item Attachment) bool {
+			return VersionKey(item.Name) == key
+		}); index >= 0 {
+			return Version{Message: message, Attachment: message.Attachments[index]}, true
+		}
+	}
+	return Version{}, false
+}

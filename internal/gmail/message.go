@@ -25,8 +25,9 @@ type messagePart struct {
 }
 
 type partBody struct {
-	Data string `json:"data"`
-	Size int64  `json:"size"`
+	AttachmentID string `json:"attachmentId"`
+	Data         string `json:"data"`
+	Size         int64  `json:"size"`
 }
 
 type rawMessage struct {

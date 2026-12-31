@@ -222,6 +222,7 @@ func readingOperations() []connector.Operation[*account] {
 			MaxDataBytes: listDataBytes,
 		}, labels).WithText(labelsText),
 		aliasOperation(),
+		compareOperation(),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},

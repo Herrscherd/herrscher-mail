@@ -14,8 +14,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/textproto"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -669,10 +674,76 @@ func (s *fakeIMAPSession) writeRecord(out *strings.Builder, seq int, message *fa
 		if peek {
 			s.fake.bodyUIDs = append(s.fake.bodyUIDs, message.uid)
 		}
-		body := message.raw
+		body := cutByRequest(message.raw, peekBody.FindStringSubmatch(items))
 		fmt.Fprintf(out, " BODY[]<0> {%d}\r\n%s", len(body), body)
 	}
+	for _, request := range partRequests.FindAllStringSubmatch(items, -1) {
+		header, body, found := mimePartOf(message.raw, request[1])
+		switch {
+		case !found:
+		case request[2] != "":
+			fmt.Fprintf(out, " BODY[%s.MIME]<0> {%d}\r\n%s", request[1], len(header), header)
+		default:
+			body = cutByRequest(body, request)
+			fmt.Fprintf(out, " BODY[%s]<0> {%d}\r\n%s", request[1], len(body), body)
+		}
+	}
 	_, _ = out.WriteString(")\r\n")
+}
+
+var (
+	partRequests = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)(\.MIME)?\]<0\.([0-9]+)>`)
+	peekBody     = regexp.MustCompile(`BODY\.PEEK\[\]<0\.([0-9]+)>`)
+)
+
+func cutByRequest(text string, request []string) string {
+	if len(request) == 0 {
+		return text
+	}
+	limit, err := strconv.Atoi(request[len(request)-1])
+	if err != nil || limit >= len(text) {
+		return text
+	}
+	return text[:limit]
+}
+
+func mimePartOf(raw, part string) (string, string, bool) {
+	head, rest, _ := strings.Cut(raw, "\r\n\r\n")
+	header := textproto.MIMEHeader{}
+	for line := range strings.SplitSeq(head, "\r\n") {
+		name, value, found := strings.Cut(line, ":")
+		if found {
+			header.Add(textproto.CanonicalMIMEHeaderKey(name), strings.TrimSpace(value))
+		}
+	}
+	mediaType, params, _ := mime.ParseMediaType(header.Get("Content-Type"))
+	if !strings.HasPrefix(mediaType, "multipart/") {
+		if part != "1" {
+			return "", "", false
+		}
+		return head + "\r\n\r\n", rest, true
+	}
+	reader := multipart.NewReader(strings.NewReader(rest), params["boundary"])
+	for index := 1; ; index++ {
+		child, err := reader.NextRawPart()
+		if err != nil {
+			return "", "", false
+		}
+		if strconv.Itoa(index) != part {
+			continue
+		}
+		content, err := io.ReadAll(child)
+		if err != nil {
+			return "", "", false
+		}
+		var childHead strings.Builder
+		for _, name := range slices.Sorted(maps.Keys(child.Header)) {
+			for _, value := range child.Header[name] {
+				fmt.Fprintf(&childHead, "%s: %s\r\n", name, value)
+			}
+		}
+		return childHead.String() + "\r\n", string(content), true
+	}
 }
 
 func addressFields(header string) string {

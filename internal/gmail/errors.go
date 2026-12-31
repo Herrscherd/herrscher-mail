@@ -21,6 +21,8 @@ var (
 	ErrSendRefused = errors.New("gmail refused the message before storing it")
 	// ErrSendTooBig is returned when a message is larger than Gmail accepts.
 	ErrSendTooBig = errors.New("the message is larger than Gmail accepts")
+	// ErrNoPart is returned when a message holds no attachment with the part identifier asked.
+	ErrNoPart = errors.New("the message holds no attachment with this part identifier")
 )
 
 // StatusError is an answer of Gmail whose status is not a success.
@@ -57,4 +59,15 @@ func (e UncertainError) Error() string {
 // Unwrap returns the failure of the last attempt.
 func (e UncertainError) Unwrap() error {
 	return e.Err
+}
+
+// AttachmentTooLargeError is an attachment heavier than the reader accepts, with its size and the limit in bytes.
+type AttachmentTooLargeError struct {
+	Size  int64
+	Limit int64
+}
+
+// Error describes the size and the limit.
+func (e AttachmentTooLargeError) Error() string {
+	return fmt.Sprintf("the attachment weighs %d bytes, above the %d bytes the reader accepts", e.Size, e.Limit)
 }

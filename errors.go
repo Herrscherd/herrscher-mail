@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"fmt"
 	"strconv"
 )
 
@@ -118,6 +119,12 @@ const (
 	keyRuleSystemLabel      = "mail.error.rule_system_label"
 	keyBadRuleName          = "mail.error.bad_rule_name"
 	keyReturnPending        = "mail.error.return_pending"
+	keyAttachmentGone       = "mail.error.attachment_gone"
+	keyMessageGone          = "mail.error.message_gone"
+	keyAttachmentTooLarge   = "mail.error.attachment_too_large"
+	keyAttachmentUnreadable = "mail.error.attachment_unreadable"
+	keyNoAttachmentCompare  = "mail.error.no_attachment_compare"
+	keyPartNeeded           = "mail.error.part_needed"
 )
 
 var (
@@ -236,6 +243,16 @@ var (
 	ErrBadAttachmentName = &messageError{text: "an attachment name is a plain file name, without a path or a leading dot", key: keyBadAttachName}
 	// ErrNoAttachment reports an attachment the draft does not hold.
 	ErrNoAttachment = &messageError{text: "no such attachment in this draft", key: keyNoAttachment}
+	// ErrAttachmentGone reports an attachment the server no longer holds, so nothing is compared.
+	ErrAttachmentGone = &messageError{text: "the attachment is no longer on the server: nothing was compared", key: keyAttachmentGone}
+	// ErrMessageGone reports a message the server no longer holds, so nothing is compared.
+	ErrMessageGone = &messageError{text: "the message is no longer on the server: nothing was compared", key: keyMessageGone}
+	// ErrAttachmentUnreadable reports an attachment whose transfer encoding cannot be decoded.
+	ErrAttachmentUnreadable = &messageError{text: "the attachment cannot be decoded: nothing was compared", key: keyAttachmentUnreadable}
+	// ErrNoAttachmentCompare reports a message with no attachment that the part or file name names.
+	ErrNoAttachmentCompare = &messageError{text: "this message has no attachment with that part or file name", key: keyNoAttachmentCompare}
+	// ErrPartNeeded reports a message with several attachments, where the call must name one.
+	ErrPartNeeded = &messageError{text: "this message has several attachments: name one with the part parameter, by its part identifier or its file name", key: keyPartNeeded}
 	// ErrNoOutgoing reports a message that is not waiting in the outbox.
 	ErrNoOutgoing = &messageError{text: "no such message waiting to be sent", key: keyNoOutgoing}
 	// ErrAlreadyQueued reports a draft that is already waiting in the outbox.
@@ -312,4 +329,21 @@ func (e *apiError) MessageKey() string {
 
 func (e *apiError) MessageParams() map[string]any {
 	return map[string]any{"Status": e.code}
+}
+
+type attachmentTooLargeError struct {
+	size  int64
+	limit int64
+}
+
+func (e attachmentTooLargeError) Error() string {
+	return fmt.Sprintf("the attachment weighs %d bytes, above the %d bytes the comparison accepts", e.size, e.limit)
+}
+
+func (e attachmentTooLargeError) MessageKey() string {
+	return keyAttachmentTooLarge
+}
+
+func (e attachmentTooLargeError) MessageParams() map[string]any {
+	return map[string]any{"size": e.size, "limit": e.limit}
 }

@@ -8,6 +8,7 @@ import (
 
 const (
 	literalKeep     = 4 << 20
+	partKeep        = 64 << 20
 	maxDepth        = 16
 	maxValues       = 1 << 20
 	maxQuoted       = 64 << 10
@@ -240,7 +241,7 @@ func (c *Client) readLiteral() (value, error) {
 		return value{}, ErrOversized
 	}
 	c.left -= size
-	keep := min(size, literalKeep)
+	keep := min(size, c.literalLimit())
 	buf := make([]byte, keep)
 	if _, err := io.ReadFull(c.reader, buf); err != nil {
 		return value{}, err
@@ -250,6 +251,13 @@ func (c *Client) readLiteral() (value, error) {
 		return value{}, err
 	}
 	return value{text: string(buf), truncated: rest > 0}, nil
+}
+
+func (c *Client) literalLimit() int {
+	if c.wide {
+		return partKeep
+	}
+	return literalKeep
 }
 
 func (c *Client) readNumber() (int, error) {

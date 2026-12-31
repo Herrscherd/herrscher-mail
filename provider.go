@@ -23,6 +23,7 @@ type provider interface {
 	knownAliases(lib *library) ([]Alias, error)
 	refreshSenders(ctx context.Context, link transport, lib *library) error
 	courier() courier
+	attachmentContent(ctx context.Context, lib *library, message mailbox.Message, part mailbox.Attachment) (attachmentBytes, error)
 }
 
 type providerDeps struct {

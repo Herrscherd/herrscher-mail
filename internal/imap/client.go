@@ -3,6 +3,7 @@ package imap
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 // HeaderKeep is the number of bytes of a message header that FetchHeaders asks for.
 const HeaderKeep = 64 << 10
+
+var partNumber = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 
 const (
 	bodyKeep     = 2 << 20
@@ -153,6 +156,43 @@ func (c *Client) FetchAddresses(uid uint32) (Section, bool, error) {
 // FetchBody returns a message without marking it as read, and false when the message is gone.
 func (c *Client) FetchBody(uid uint32) (Section, bool, error) {
 	return c.fetchSection(uid, fmt.Sprintf("BODY.PEEK[]<0.%d>", bodyKeep), "BODY[]")
+}
+
+// PartSection is a MIME part of a message as the server sent it: its raw header and its raw body, the body cut at the limit when Truncated is set, and Missing when the server sent no such part.
+type PartSection struct {
+	Header    string
+	Body      string
+	Truncated bool
+	Missing   bool
+}
+
+// FetchPart returns the raw header and raw body of a MIME part without marking the message as read, the body cut at limit bytes, and false when the message is gone.
+func (c *Client) FetchPart(uid uint32, part string, limit int) (PartSection, bool, error) {
+	if !partNumber.MatchString(part) {
+		return PartSection{}, false, ErrMalformed
+	}
+	c.wide = true
+	defer func() { c.wide = false }()
+	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID BODY.PEEK[%s.MIME]<0.%d> BODY.PEEK[%s]<0.%d>)", uid, part, HeaderKeep, part, limit+1))
+	if err != nil {
+		return PartSection{}, false, err
+	}
+	for _, record := range records {
+		if owner, ok := record.UID(); !ok || owner != uid {
+			continue
+		}
+		body, found := record.fields["BODY["+part+"]"]
+		if !found {
+			return PartSection{Missing: true}, true, nil
+		}
+		section := PartSection{Body: body.text}
+		if len(section.Body) > limit {
+			section.Body, section.Truncated = section.Body[:limit], true
+		}
+		section.Header = record.fields["BODY["+part+".MIME]"].text
+		return section, true, nil
+	}
+	return PartSection{}, false, nil
 }
 
 func (c *Client) fetchSection(uid uint32, section, key string) (Section, bool, error) {
