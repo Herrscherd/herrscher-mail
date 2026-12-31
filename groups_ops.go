@@ -106,7 +106,8 @@ func groupsOp(_ context.Context, box *account, _ connector.OperationCall) (conne
 	}
 	live := mailbox.VisibleIndex(box.visibleIn(lib))
 	summaries := make(map[string]*groupSummary)
-	for _, member := range held {
+	for index := range held {
+		member := held[index]
 		summary, found := summaries[member.Group]
 		if !found {
 			summary = &groupSummary{Name: member.Group}
@@ -148,8 +149,8 @@ func groupOp(_ context.Context, box *account, call connector.OperationCall) (con
 		listing.Truncated = true
 		newest = newest[:ListMessages]
 	}
-	for _, member := range newest {
-		listing.Entries = append(listing.Entries, memberEntryOf(member, live))
+	for index := range newest {
+		listing.Entries = append(listing.Entries, memberEntryOf(newest[index], live))
 	}
 	return connector.OperationOutput{Data: listing}, nil
 }
@@ -178,8 +179,8 @@ func weekOp(_ context.Context, box *account, call connector.OperationCall) (conn
 	live := mailbox.VisibleIndex(box.visibleIn(lib))
 	listing := weekListing{Start: start, End: end, Total: len(inWeek), Groups: []weekGroup{}}
 	byGroup := make(map[string][]mailbox.Member)
-	for _, member := range inWeek {
-		byGroup[member.Group] = append(byGroup[member.Group], member)
+	for index := range inWeek {
+		byGroup[inWeek[index].Group] = append(byGroup[inWeek[index].Group], inWeek[index])
 	}
 	names := slices.Sorted(maps.Keys(byGroup))
 	if len(names) > maxWeekGroups {
@@ -189,8 +190,8 @@ func weekOp(_ context.Context, box *account, call connector.OperationCall) (conn
 	for _, name := range names {
 		members := mailbox.MemberSet(byGroup[name]).Newest()
 		group := weekGroup{Name: name, Total: len(members), Messages: []memberEntry{}}
-		for _, member := range members[:min(len(members), maxWeekMessages)] {
-			group.Messages = append(group.Messages, memberEntryOf(member, live))
+		for index := range members[:min(len(members), maxWeekMessages)] {
+			group.Messages = append(group.Messages, memberEntryOf(members[index], live))
 		}
 		listing.Groups = append(listing.Groups, group)
 	}

@@ -59,6 +59,7 @@ func ParseLocalAction(token string) (LocalAction, bool) {
 	switch LocalKind(kind) {
 	case LocalProject, LocalGroup:
 		return LocalAction{Kind: LocalKind(kind), Name: name}, true
+	case LocalPDF:
 	}
 	return LocalAction{}, false
 }
@@ -238,14 +239,14 @@ func (s DepositSet) Full() bool {
 
 // Due returns the indexes of the waiting records, oldest first, that fit in a pass of at most files records and bytes bytes:
 // the first record always fits, so a pass makes progress.
-func (s DepositSet) Due(files int, bytes int64) []int {
+func (s DepositSet) Due(files int, budget int64) []int {
 	var due []int
 	var used int64
 	for index := range s {
 		if s[index].Stage != DepositWaiting {
 			continue
 		}
-		if len(due) >= files || (len(due) > 0 && used+s[index].Size > bytes) {
+		if len(due) >= files || (len(due) > 0 && used+s[index].Size > budget) {
 			break
 		}
 		used += s[index].Size

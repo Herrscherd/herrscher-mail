@@ -55,9 +55,9 @@ func (a *account) depositFiles(ctx context.Context, lib *library, guard *mailbox
 
 func raiseUnreadableDeposits(guard *mailboxGuard, lib *library, set mailbox.DepositSet) error {
 	var failures []error
-	for _, record := range set {
-		if record.Stage == mailbox.DepositUnreadable {
-			failures = append(failures, guard.raise(lib, depositNotice(mailbox.DepositUnreadable, record)))
+	for index := range set {
+		if set[index].Stage == mailbox.DepositUnreadable {
+			failures = append(failures, guard.raise(lib, depositNotice(mailbox.DepositUnreadable, set[index])))
 		}
 	}
 	return errors.Join(failures...)
@@ -65,9 +65,9 @@ func raiseUnreadableDeposits(guard *mailboxGuard, lib *library, set mailbox.Depo
 
 func (a *account) finishDepositLinks(ctx context.Context, guard *mailboxGuard, lib *library, set mailbox.DepositSet) error {
 	var failures []error
-	for _, record := range set {
-		if record.Stage == mailbox.DepositDeposited {
-			failures = append(failures, a.linkDeposit(ctx, guard, lib, record))
+	for index := range set {
+		if set[index].Stage == mailbox.DepositDeposited {
+			failures = append(failures, a.linkDeposit(ctx, guard, lib, set[index]))
 		}
 	}
 	return errors.Join(failures...)

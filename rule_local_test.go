@@ -17,10 +17,13 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-var pdfBytes = []byte("%PDF-1.4 facture")
+func pdfBytes() []byte {
+	return []byte("%PDF-1.4 facture")
+}
 
 type journalDrive struct {
 	*fakeDrive
+
 	before func()
 }
 
@@ -134,7 +137,7 @@ func TestPDFIsDepositedOnceAndLinkedWithTheJournalWrittenFirst(t *testing.T) {
 	var instance *connector.Instance
 	var conn *connector.Connector
 	fake, instance, conn, config = localMailbox(t, fakePeers{value: peer}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,9 +161,9 @@ func TestPDFIsDepositedOnceAndLinkedWithTheJournalWrittenFirst(t *testing.T) {
 func TestPDFIsRecognisedByTypeAndSignatureNotByName(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("good", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "bon.pdf", pdfBytes))
+	fake.addWithFiles("good", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "bon.pdf", pdfBytes()))
 	fake.addWithFiles("text", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "faux.pdf", []byte("hello")))
-	fake.addWithFiles("name", "Shop <a@shop.example>", ruleFuture(), testFile{part: "1", name: "autre.pdf", mediaType: "text/plain", charset: "utf-8", data: pdfBytes})
+	fake.addWithFiles("name", "Shop <a@shop.example>", ruleFuture(), testFile{part: "1", name: "autre.pdf", mediaType: "text/plain", charset: "utf-8", data: pdfBytes()})
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +180,7 @@ func TestUnknownDepositOutcomeIsNeverReplayed(t *testing.T) {
 	drive := newFakeDrive()
 	drive.depositErr = errors.New("connection reset by peer")
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +202,7 @@ func TestDepositRefusedBeforeSendingIsRetriedNextPass(t *testing.T) {
 	drive := newFakeDrive()
 	drive.depositErr = connector.ErrUnsent
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +264,7 @@ func TestUnreadablePDFIsReportedEachPassAndKept(t *testing.T) {
 func TestLocalActionsAreNotReplayedAndRemovingTheRuleUndoesNothing(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "shop", "project:Dossier,group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +307,7 @@ func TestLocalActionsAreNotReplayedAndRemovingTheRuleUndoesNothing(t *testing.T)
 func TestExcludedMessageLeavesNoLocalTrace(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "shop", "project:Dossier,group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +336,7 @@ func TestExcludedMessageLeavesNoLocalTrace(t *testing.T) {
 func TestRuleFailingOneActionAppliesTheOthersAndSaysItOnce(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	if err := setRule(instance, config, "full", "project:Dossier,group:achats", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +389,7 @@ func TestDepositsAreBoundedPerPass(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
 	for index := range depositFilesPerPass + 1 {
-		fake.addWithFiles(fmt.Sprintf("m%d", index), "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+		fake.addWithFiles(fmt.Sprintf("m%d", index), "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes()))
 	}
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
@@ -402,17 +405,18 @@ func TestDepositsAreBoundedPerPass(t *testing.T) {
 }
 
 func TestPDFNamesOnDriveAreValidAndKeepTheExtension(t *testing.T) {
-	cases := map[string]string{
-		"facture.pdf":            "facture.pdf",
-		"Facture.PDF":            "Facture.pdf",
-		"a/b\\c\x01d.pdf":        "a_b_c_d.pdf",
-		"sans-extension":         "sans-extension.pdf",
-		"":                       "attachment.pdf",
-		"..":                     "attachment.pdf",
-		"  spaced  .pdf ":        "spaced.pdf",
-		strings.Repeat("é", 200): "",
+	cases := []struct{ raw, want string }{
+		{raw: "facture.pdf", want: "facture.pdf"},
+		{raw: "Facture.PDF", want: "Facture.pdf"},
+		{raw: "a/b\\c\x01d.pdf", want: "a_b_c_d.pdf"},
+		{raw: "sans-extension", want: "sans-extension.pdf"},
+		{raw: "", want: "attachment.pdf"},
+		{raw: "..", want: "attachment.pdf"},
+		{raw: "  spaced  .pdf ", want: "spaced.pdf"},
+		{raw: strings.Repeat("é", 200)},
 	}
-	for raw, want := range cases {
+	for _, tc := range cases {
+		raw, want := tc.raw, tc.want
 		got := mailbox.PDFDepositName(raw)
 		if want != "" && got != want {
 			t.Errorf("PDFDepositName(%q) = %q, want %q", raw, got, want)
@@ -430,7 +434,7 @@ func TestErrorsCarryNoFileNameOrContent(t *testing.T) {
 	drive := newFakeDrive()
 	drive.depositErr = errors.New("secret-facture-2026.pdf refused")
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
-	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "secret-facture-2026.pdf", pdfBytes))
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "secret-facture-2026.pdf", pdfBytes()))
 	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
 		t.Fatal(err)
 	}
