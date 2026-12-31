@@ -281,27 +281,34 @@ func (w *imapWriter) groupsOf(ids []string) ([]imapGroup, error) {
 }
 
 func (w *imapWriter) places() (map[string]imapPlace, error) {
-	places := make(map[string]imapPlace)
+	var places map[string]imapPlace
 	err := w.guard.hold(func() error {
-		state, err := w.lib.imapState()
-		if err != nil {
-			return err
-		}
-		for name, folder := range state.Folders {
-			for uid, identity := range folder.Known {
-				places[identity] = imapPlace{identity: identity, folder: name, uid: uid, validity: folder.Validity}
-			}
-		}
-		moves, err := w.lib.imapMoves()
-		if err != nil {
-			return err
-		}
-		for _, move := range moves {
-			places[move.Identity] = imapPlace{identity: move.Identity, folder: move.Folder, uid: move.UID, validity: move.Validity}
-		}
-		return nil
+		var err error
+		places, err = w.lib.imapPlaces()
+		return err
 	})
 	return places, err
+}
+
+func (l *library) imapPlaces() (map[string]imapPlace, error) {
+	state, err := l.imapState()
+	if err != nil {
+		return nil, err
+	}
+	moves, err := l.imapMoves()
+	if err != nil {
+		return nil, err
+	}
+	places := make(map[string]imapPlace)
+	for name, folder := range state.Folders {
+		for uid, identity := range folder.Known {
+			places[identity] = imapPlace{identity: identity, folder: name, uid: uid, validity: folder.Validity}
+		}
+	}
+	for _, move := range moves {
+		places[move.Identity] = imapPlace{identity: move.Identity, folder: move.Folder, uid: move.UID, validity: move.Validity}
+	}
+	return places, nil
 }
 
 func (w *imapWriter) destination() (string, error) {

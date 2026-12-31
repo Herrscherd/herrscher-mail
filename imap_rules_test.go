@@ -283,7 +283,7 @@ func TestIMAPFlagsRefreshedOnceAMessageIsStoredKeepTheirRulesSeen(t *testing.T) 
 	}
 }
 
-func TestIMAPMessageReadInTheProvisionalWindowIsSeenAsNewByARule(t *testing.T) {
+func TestIMAPRuleLeavesAProvisionalCopyAlone(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	fake.setMoveSupport(true, true)
 	config, a, inbox := imapRuleMailbox(t, fake)
@@ -314,15 +314,15 @@ func TestIMAPMessageReadInTheProvisionalWindowIsSeenAsNewByARule(t *testing.T) {
 	})
 	syncIMAP(t, a)
 	fake.setExamineHook(nil)
-	if got := len(fake.commandsContaining("UID STORE")); got == stores {
-		t.Fatal("the rule did not see the provisional copy as new")
+	if got := len(fake.commandsContaining("UID STORE")); got != stores {
+		t.Fatalf("the rule wrote %d STORE commands on the provisional copy, want none", got-stores)
 	}
 	lib = syncIMAP(t, a)
 	if _, err := lib.Get(origin); err != nil {
 		t.Fatalf("the origin identity is lost after the journal: %v", err)
 	}
-	if got := len(fake.commandsContaining("UID STORE")); got != stores+1 {
-		t.Fatalf("STORE commands after the journal pass = %d, want the one rule write", got-stores)
+	if got := len(fake.commandsContaining("UID STORE")); got != stores {
+		t.Fatalf("STORE commands after the journal pass = %d, want none", got-stores)
 	}
 }
 
@@ -424,6 +424,13 @@ func TestIMAPReminderOfAMessageExcludedSinceComesBackAtItsDate(t *testing.T) {
 	if !snoozesOf(t, lib).Holds(message.ID) || len(fake.uidsIn(archive)) != 1 {
 		t.Fatal("the reminder left before its date")
 	}
+	fake.addFolder("Zone", `\HasNoChildren`)
+	syncIMAP(t, a)
+	fake.dropFolder("Zone")
+	syncIMAP(t, a)
+	if state, err := lib.imapState(); err != nil || state.Folders["Zone"] != nil {
+		t.Fatalf("a folder gone from the server is still known: %v", err)
+	}
 	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
 	syncIMAP(t, a)
 	if len(fake.uidsIn(inbox)) != 1 || len(fake.uidsIn(archive)) != 0 {
@@ -461,6 +468,46 @@ func TestIMAPReminderSurvivesAnExclusionAddedThenLifted(t *testing.T) {
 	}
 	if !lib.Has(message.ID) || !snoozesOf(t, lib).Holds(message.ID) {
 		t.Fatal("the message lost its identity or its reminder")
+	}
+}
+
+func TestIMAPReminderLostOutsideTheBoxIsReportedOnce(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, _ := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+	if _, err := snooze(t.Context(), a, call); err != nil {
+		t.Fatalf("snooze = %v, want nil", err)
+	}
+	lib := syncIMAP(t, a)
+	wantLostReminders(t, lib)
+	other := fake.addFolder("Other", `\HasNoChildren`)
+	fake.remove(archive, fake.uidsIn(archive)[0])
+	fake.add(other, fakeRawDated("alice@example.test", "Colis"))
+	syncIMAP(t, a)
+	lib = syncIMAP(t, a)
+	if snoozesOf(t, lib).Holds(message.ID) {
+		t.Fatal("the reminder is still held for a message that left")
+	}
+	wantLostReminders(t, lib, until)
+}
+
+func wantLostReminders(t *testing.T, lib *library, dates ...string) {
+	t.Helper()
+	state, err := lib.Notices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lost []string
+	for _, notice := range state.Pending {
+		if notice.Key == keyNoticeReminder {
+			lost = append(lost, fmt.Sprint(notice.Params[paramNoticeUntil]))
+		}
+	}
+	if !slices.Equal(lost, dates) {
+		t.Fatalf("lost reminders reported = %v, want %v", lost, dates)
 	}
 }
 

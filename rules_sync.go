@@ -17,6 +17,7 @@ type rulesPass struct {
 	exclusions mailbox.Exclusions
 	guard      *mailboxGuard
 	writer     labelWriter
+	settled    func() (map[string]bool, error)
 }
 
 func (s *rulesPass) apply(ctx context.Context) error {
@@ -81,6 +82,10 @@ func appendRuleChecks(checks []mailbox.RuleCheck, pending []mailbox.Rule) ([]mai
 }
 
 func (s *rulesPass) commitRules(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
+	verdicts, err := s.settledOnly(verdicts)
+	if err != nil {
+		return err
+	}
 	var markOnly, active []mailbox.Verdict
 	for index := range verdicts {
 		verdict := verdicts[index]
@@ -104,6 +109,14 @@ func (s *rulesPass) commitRules(ctx context.Context, verdicts []mailbox.Verdict,
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (s *rulesPass) settledOnly(verdicts []mailbox.Verdict) ([]mailbox.Verdict, error) {
+	if s.settled == nil {
+		return verdicts, nil
+	}
+	settled, err := s.settled()
+	return slices.DeleteFunc(verdicts, func(verdict mailbox.Verdict) bool { return !settled[verdict.Message.ID] }), err
 }
 
 func (s *rulesPass) sendRules(ctx context.Context, verdicts []mailbox.Verdict, edit mailbox.Change) error {

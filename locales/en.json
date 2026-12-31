@@ -695,6 +695,11 @@
     "other": "the message {{.id}} could not be built and went back to the drafts"
   },
   {
+    "id": "mail.notice.reminder_lost",
+    "description": "Operator notice of a snoozed message of an IMAP box that left its folder without this box moving it",
+    "other": "A snoozed message left its folder without this box moving it: its reminder of {{.until}} is dropped. If you did not move or delete it yourself, look for it in the other folders."
+  },
+  {
     "id": "mail.notice.rules_uncertain",
     "description": "Operator notice of a rule batch whose outcome at Gmail is unknown",
     "other": "Gmail did not confirm the rules {{.rules}} on {{.count}} message(s): they are not applied again, check these messages: {{.id}}"

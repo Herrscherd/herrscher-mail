@@ -45,6 +45,7 @@ type imapSync struct {
 	conn      *imapLink
 	guard     *mailboxGuard
 	state     imapState
+	hidden    map[string]bool
 	observed  uint64
 	messages  int
 	bytes     int
@@ -55,7 +56,7 @@ type imapSync struct {
 }
 
 func newIMAPSync(lib *library, excluded mailbox.Exclusions, exclude string, conn *imapLink, guard *mailboxGuard, examinable int) *imapSync {
-	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
+	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable, hidden: make(map[string]bool)}
 }
 
 func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, error) {
@@ -70,7 +71,7 @@ func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, 
 	}}
 	defer writes.close()
 	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, guard, p.examinable)
-	pass.rules = &rulesPass{library: lib, exclusions: p.exclusions, guard: guard, writer: writes}
+	pass.rules = &rulesPass{library: lib, exclusions: p.exclusions, guard: guard, writer: writes, settled: pass.settledIdentities}
 	pass.snoozes = &snoozePass{library: lib, guard: guard, clock: p.clock, writer: writes}
 	if err := pass.run(ctx); err != nil {
 		return false, err
@@ -113,6 +114,27 @@ func (s *imapSync) applyRules(ctx context.Context) error {
 		return rulesErr
 	}
 	return errors.Join(rulesErr, s.snoozes.release(ctx))
+}
+
+func (s *imapSync) settledIdentities() (map[string]bool, error) {
+	settled := make(map[string]bool)
+	err := s.guard.hold(func() error {
+		places, err := s.lib.imapPlaces()
+		if err != nil {
+			return err
+		}
+		moves, err := s.lib.imapMoves()
+		for identity := range places {
+			settled[identity] = true
+		}
+		for _, move := range moves {
+			if provisional := imapIdentity(move.Folder, move.Validity, move.UID); provisional != move.Identity {
+				delete(settled, provisional)
+			}
+		}
+		return err
+	})
+	return settled, err
 }
 
 func (s *imapSync) applyMoves() error {
@@ -427,7 +449,7 @@ func (s *imapSync) held(state *imapFolder, uid uint32) bool {
 	if !known {
 		return false
 	}
-	return identity == "" || s.lib.Has(identity)
+	return identity == "" || s.hidden[identity] || s.lib.Has(identity)
 }
 
 func (s *imapSync) allHeld(state *imapFolder, uids []uint32) bool {
@@ -534,6 +556,7 @@ func (s *imapSync) hide(state *imapFolder, uid uint32, identity string) error {
 	state.Known[uid] = ""
 	if waiting {
 		state.Known[uid] = identity
+		s.hidden[identity] = true
 	}
 	return nil
 }
@@ -645,7 +668,12 @@ func incrementalSince(state *imapFolder, selection imap.Selection) uint64 {
 }
 
 func (s *imapSync) remove(identity string) (bool, error) {
-	return s.guard.commit(identity, s.observed, func() error { return s.lib.Remove(identity) })
+	return s.guard.commit(identity, s.observed, func() error {
+		if err := s.guard.raiseLostReminder(s.lib, identity); err != nil {
+			return err
+		}
+		return s.lib.Remove(identity)
+	})
 }
 
 func identitiesOf(known map[uint32]string) []string {

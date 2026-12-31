@@ -695,6 +695,11 @@
     "other": "le message {{.id}} n'a pas pu être construit et est revenu dans les brouillons"
   },
   {
+    "id": "mail.notice.reminder_lost",
+    "description": "Avis à l'opérateur : un message en attente d'une boîte IMAP a quitté son dossier sans que cette boîte le déplace",
+    "other": "Un message en attente a quitté son dossier sans que cette boîte le déplace : son rappel du {{.until}} est abandonné. Si vous ne l'avez ni déplacé ni supprimé vous-même, cherchez-le dans les autres dossiers."
+  },
+  {
     "id": "mail.notice.rules_uncertain",
     "description": "Avis à l'opérateur d'un lot de règles dont l'issue chez Gmail est inconnue",
     "other": "Gmail n'a pas confirmé les règles {{.rules}} sur {{.count}} message(s) : elles ne seront pas rejouées, vérifiez ces messages : {{.id}}"

@@ -90,7 +90,11 @@ func (s *snoozePass) releaseDue(ctx context.Context, identifier string) error {
 	}
 	err = s.writer.relabel(ctx, []string{identifier}, mailbox.Change{Add: []string{mailbox.InboxLabel, mailbox.UnreadLabel}})
 	switch {
-	case isNotFound(err), errors.Is(err, ErrNoMessage):
+	case errors.Is(err, ErrNoMessage):
+		return s.guard.mutate([]string{identifier}, func() error {
+			return errors.Join(s.guard.raiseLostReminder(s.library, identifier), s.library.forgetSnoozes(identifier))
+		})
+	case isNotFound(err):
 		return s.guard.mutate([]string{identifier}, func() error { return s.library.forgetSnoozes(identifier) })
 	case err != nil:
 		return err
