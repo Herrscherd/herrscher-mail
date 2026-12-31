@@ -50,17 +50,6 @@ type slotsOutcome struct {
 	SyncedAt *time.Time    `json:"synced_at,omitempty"`
 }
 
-func declaredCalendar(settings contracts.PluginConfig) ([]contracts.ConnectorName, error) {
-	name, err := parseCalendar(settings.Get(settingCalendar))
-	if err != nil {
-		return nil, err
-	}
-	if name.IsZero() {
-		return nil, nil
-	}
-	return []contracts.ConnectorName{name}, nil
-}
-
 func parseCalendar(raw string) (contracts.ConnectorName, error) {
 	if raw == "" {
 		return contracts.ConnectorName{}, nil

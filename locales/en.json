@@ -1370,6 +1370,11 @@
     "other": "calendar connector whose free slots the slots operation reads, empty for none"
   },
   {
+    "id": "mail.setting.drive",
+    "description": "Help of mail.setting.drive",
+    "other": "drive connector that deposits and shares the files sent as links, empty for none"
+  },
+  {
     "id": "mail.error.calendar_undeclared",
     "description": "Error of mail.error.calendar_undeclared",
     "other": "no calendar is set: set the calendar setting to a calendar connector"
@@ -1413,6 +1418,11 @@
     "id": "mail.error.bad_calendar",
     "description": "Error of mail.error.bad_calendar",
     "other": "the calendar setting is not a connector name"
+  },
+  {
+    "id": "mail.error.bad_drive",
+    "description": "Error of mail.error.bad_drive",
+    "other": "the drive setting is not a connector name"
   },
   {
     "id": "mail.slots.none",

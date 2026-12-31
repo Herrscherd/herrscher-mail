@@ -83,6 +83,7 @@ const (
 	keyOccupationsCapped    = "mail.error.occupations_capped"
 	keySlotWindowLong       = "mail.error.slot_window_long"
 	keyBadCalendar          = "mail.error.bad_calendar"
+	keyBadDrive             = "mail.error.bad_drive"
 	keyUnreadableDraft      = "mail.error.unreadable_draft"
 	keyBadAddress           = "mail.error.bad_address"
 	keyHeaderBreak          = "mail.error.header_break"
@@ -167,6 +168,8 @@ var (
 	ErrSlotWindowLong = &messageError{text: "the window of a slot search is longer than " + strconv.Itoa(slotWindowDays) + " days", key: keySlotWindowLong, params: map[string]any{textDays: slotWindowDays}}
 	// ErrBadCalendar reports a calendar setting that is not a connector name.
 	ErrBadCalendar = &messageError{text: "the calendar setting is not a connector name", key: keyBadCalendar}
+	// ErrBadDrive reports a drive setting that is not a connector name.
+	ErrBadDrive = &messageError{text: "the drive setting is not a connector name", key: keyBadDrive}
 	// ErrUnreadableDraft reports a stored draft that cannot be read: it is kept as it is, never replaced nor removed.
 	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
 	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.

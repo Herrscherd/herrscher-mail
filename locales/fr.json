@@ -1370,6 +1370,11 @@
     "other": "connecteur de calendrier dont l'opération slots lit les créneaux libres, vide pour aucun"
   },
   {
+    "id": "mail.setting.drive",
+    "description": "Aide de mail.setting.drive",
+    "other": "connecteur de drive qui dépose et partage les fichiers envoyés en lien, vide pour aucun"
+  },
+  {
     "id": "mail.error.calendar_undeclared",
     "description": "Erreur de mail.error.calendar_undeclared",
     "other": "aucun calendrier réglé : réglez le réglage calendar sur un connecteur de calendrier"
@@ -1413,6 +1418,11 @@
     "id": "mail.error.bad_calendar",
     "description": "Erreur de mail.error.bad_calendar",
     "other": "le réglage calendar n'est pas un nom de connecteur"
+  },
+  {
+    "id": "mail.error.bad_drive",
+    "description": "Erreur de mail.error.bad_drive",
+    "other": "le réglage drive n'est pas un nom de connecteur"
   },
   {
     "id": "mail.slots.none",
