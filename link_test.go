@@ -399,8 +399,9 @@ func TestAWriteDropsTheLinksOfMessagesThatLeftTheStore(t *testing.T) {
 	}
 	fake.remove("l2")
 	syncOK(t, conn, config, fake)
-	if !slices.Contains(linkedMessages(t, config), "l2") {
-		t.Fatal("the pass erased the link of a message that left the store")
+	syncOK(t, conn, config, fake)
+	if slices.Contains(storedIDs(t, config), "l2") || !slices.Contains(linkedMessages(t, config), "l2") {
+		t.Fatal("want l2 gone from the store and its link still on disk after the passes")
 	}
 	if _, err := runLink(t, instance, config, operationLink, "l1", linkSession, linkSession1); err != nil {
 		t.Fatal(err)
