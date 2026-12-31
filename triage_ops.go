@@ -190,8 +190,8 @@ func (a *account) decideNow(layout placement, folder string, decision mailbox.Tr
 	if err != nil {
 		return err
 	}
-	if err = a.checkMembers(lib, layout, folder, []string{decision.ID}); err != nil {
-		return err
+	if memberErr := a.checkMembers(lib, layout, folder, []string{decision.ID}); memberErr != nil {
+		return memberErr
 	}
 	return storeDecision(lib, decision)
 }

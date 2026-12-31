@@ -87,8 +87,8 @@ func (a *account) writeDayNow(layout placement, folder, day, text string, ids []
 	if err != nil {
 		return dayChange{}, err
 	}
-	if err = a.checkMembers(lib, layout, folder, ids); err != nil {
-		return dayChange{}, err
+	if memberErr := a.checkMembers(lib, layout, folder, ids); memberErr != nil {
+		return dayChange{}, memberErr
 	}
 	covered := make([]mailbox.Message, 0, len(ids))
 	for _, identifier := range ids {
