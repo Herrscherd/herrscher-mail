@@ -234,7 +234,7 @@ var (
 	// ErrTooManyRuleActions reports a rule given more actions than it may hold.
 	ErrTooManyRuleActions = &messageError{text: "a rule holds at most 5 actions", key: keyTooManyRuleActs}
 	// ErrBadRuleAction reports an action that is not one of the actions of a rule.
-	ErrBadRuleAction = &messageError{text: "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME", key: keyBadRuleAction}
+	ErrBadRuleAction = &messageError{text: "a rule action is star, unstar, read, unread, archive, trash, label:NAME, unlabel:NAME, project:NAME, group:NAME or file-pdf", key: keyBadRuleAction}
 	// ErrRuleSystemLabel reports a rule label that is a system label: archive, trash and spam are rule actions of their own.
 	ErrRuleSystemLabel = &messageError{text: "a rule acts on your own labels only, archive and trash are the rule actions for moving a message", key: keyRuleSystemLabel}
 	// ErrBadRuleName reports a rule name that is not a lowercase word of letters, digits, hyphens or underscores.

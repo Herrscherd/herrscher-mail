@@ -847,7 +847,7 @@
   {
     "id": "mail.error.bad_rule_action",
     "description": "Text of mail.error.bad_rule_action",
-    "other": "une action de règle est star, unstar, read, unread, archive, trash, label:NOM ou unlabel:NOM"
+    "other": "une action de règle est star, unstar, read, unread, archive, trash, label:NOM, unlabel:NOM, project:NOM, group:NOM ou file-pdf"
   },
   {
     "id": "mail.error.rule_system_label",
@@ -1833,5 +1833,95 @@
     "id": "mail.day.head",
     "description": "Tête d'un résumé du jour",
     "other": "résumé du {{.Day}}, écrit {{.Written}}, couvre {{.Covered}} messages"
+  },
+  {
+    "id": "mail.error.members_unreadable",
+    "description": "Message de mail.error.members_unreadable",
+    "other": "le fichier des regroupements ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.error.deposits_unreadable",
+    "description": "Message de mail.error.deposits_unreadable",
+    "other": "le fichier des PDF suivis ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.error.groups_full",
+    "description": "Message de mail.error.groups_full",
+    "other": "la boîte garde au plus 50 regroupements"
+  },
+  {
+    "id": "mail.error.members_full",
+    "description": "Message de mail.error.members_full",
+    "other": "la boîte garde au plus 5000 messages regroupés"
+  },
+  {
+    "id": "mail.error.deposits_full",
+    "description": "Message de mail.error.deposits_full",
+    "other": "la boîte suit au plus 500 fichiers PDF"
+  },
+  {
+    "id": "mail.error.rule_no_drive",
+    "description": "Message de mail.error.rule_no_drive",
+    "other": "une règle qui range des PDF demande un drive : réglez le réglage drive"
+  },
+  {
+    "id": "mail.error.deposit_retry",
+    "description": "Message de mail.error.deposit_retry",
+    "other": "le drive n'a pas pris un PDF : la passe suivante le retente"
+  },
+  {
+    "id": "mail.error.bad_group_name",
+    "description": "Message de mail.error.bad_group_name",
+    "other": "un nom de regroupement fait de 1 à 64 octets, sans espace aux bords ni caractère de contrôle ou invisible"
+  },
+  {
+    "id": "mail.error.no_group",
+    "description": "Message de mail.error.no_group",
+    "other": "aucun regroupement de ce nom dans cette boîte"
+  },
+  {
+    "id": "mail.notice.rule_action",
+    "description": "Message de mail.notice.rule_action",
+    "other": "la règle {{.rule}} n'a pas pu appliquer une de ses actions à un message : les autres actions ont été appliquées, et le message n'est pas rejoué"
+  },
+  {
+    "id": "mail.notice.rule_file_unknown",
+    "description": "Message de mail.notice.rule_file_unknown",
+    "other": "le PDF {{.file}} a peut-être atteint le drive : son issue est inconnue, il n'est pas envoyé à nouveau"
+  },
+  {
+    "id": "mail.notice.rule_file_unreadable",
+    "description": "Message de mail.notice.rule_file_unreadable",
+    "other": "le PDF {{.file}} d'un message ne peut pas être lu : il n'est pas déposé sur le drive"
+  },
+  {
+    "id": "mail.notice.rule_file_link",
+    "description": "Message de mail.notice.rule_file_link",
+    "other": "le PDF {{.file}} est sur le drive, mais son lien n'a pas pu être ajouté au message"
+  },
+  {
+    "id": "mail.op.groups",
+    "description": "Message de mail.op.groups",
+    "other": "liste les regroupements de la boîte avec leurs messages et leurs non lus, en local seulement"
+  },
+  {
+    "id": "mail.op.group",
+    "description": "Message de mail.op.group",
+    "other": "liste les messages d'un regroupement, du plus récent au plus ancien, en local seulement"
+  },
+  {
+    "id": "mail.op.week",
+    "description": "Message de mail.op.week",
+    "other": "résume les regroupements des sept derniers jours, ou des sept jours à partir de since, en local seulement"
+  },
+  {
+    "id": "mail.param.group_name",
+    "description": "Message de mail.param.group_name",
+    "other": "le nom d'un regroupement"
+  },
+  {
+    "id": "mail.param.week_since",
+    "description": "Message de mail.param.week_since",
+    "other": "le premier jour de la semaine, en date ou en instant RFC 3339, sept jours avant maintenant par défaut"
   }
 ]

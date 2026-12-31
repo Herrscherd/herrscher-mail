@@ -31,7 +31,7 @@ var (
 	// ErrRuleName refuses a rule name that is not a lowercase word of letters, digits, hyphens or underscores.
 	ErrRuleName = errors.New("a rule name is 1 to 64 lowercase letters, digits, hyphens or underscores, starting with a letter or a digit")
 	// ErrRuleAction refuses an action that is not one of the actions of a rule, or two moves in one rule.
-	ErrRuleAction = errors.New("a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME")
+	ErrRuleAction = errors.New("a rule action is star, unstar, read, unread, archive, trash, label:NAME, unlabel:NAME, project:NAME, group:NAME or file-pdf")
 	// ErrRuleNoAction refuses a rule without any action.
 	ErrRuleNoAction = errors.New("a rule needs at least one action")
 	// ErrRuleTooManyActions refuses a rule with more actions than it may hold.
@@ -66,6 +66,7 @@ type Verdict struct {
 	Seen    []string
 	Matched []string
 	Edit    Change
+	Local   []LocalWork
 }
 
 // Batch groups the verdicts that make the same change.
@@ -108,7 +109,7 @@ func ParseRuleActions(raw string) ([]string, error) {
 
 // CheckRuleAction refuses an action on a label the box does not hold or on a system label.
 func CheckRuleAction(token string, labels []Label) error {
-	if isFixedAction(token) {
+	if isFixedAction(token) || isLocalToken(token) {
 		return nil
 	}
 	_, name, _ := strings.Cut(token, ruleSeparator)
@@ -162,6 +163,7 @@ func EvaluateRules(message Message, checks []RuleCheck, labels []Label) Verdict 
 			continue
 		}
 		verdict.Matched = append(verdict.Matched, check.Rule.Name)
+		verdict.Local = append(verdict.Local, check.Rule.localWork()...)
 		destination := check.Rule.destination()
 		moves := destination == "" || claimedDestination == "" || claimedDestination == destination
 		if moves && destination != "" {
@@ -247,6 +249,16 @@ func (r Rule) edit(labels []Label, moves bool) Change {
 	return total
 }
 
+func (r Rule) localWork() []LocalWork {
+	var work []LocalWork
+	for _, token := range r.Actions {
+		if action, local := ParseLocalAction(token); local {
+			work = append(work, LocalWork{Rule: r.Name, Action: action})
+		}
+	}
+	return work
+}
+
 // Missing names the labels of the rule that the box does not hold.
 func (r Rule) Missing(labels []Label) []string {
 	var missing []string
@@ -262,8 +274,16 @@ func validRuleAction(token string) bool {
 	if isFixedAction(token) {
 		return true
 	}
+	if action, local := ParseLocalAction(token); local {
+		return action.Valid()
+	}
 	kind, name, found := strings.Cut(token, ruleSeparator)
 	return found && (kind == ruleLabel || kind == ruleUnlabel) && name != ""
+}
+
+func isLocalToken(token string) bool {
+	_, local := ParseLocalAction(token)
+	return local
 }
 
 func isFixedAction(token string) bool {
@@ -293,6 +313,9 @@ func actionChange(token string, labels []Label) Change {
 	if action, fixed := fixedChange(token); fixed {
 		return action
 	}
+	if isLocalToken(token) {
+		return Change{}
+	}
 	kind, name, _ := strings.Cut(token, ruleSeparator)
 	label, found := ruleLabelOf(labels, name)
 	if !found || label.Type != UserLabelType {
@@ -313,7 +336,7 @@ func ruleLabelOf(labels []Label, wanted string) (Label, bool) {
 }
 
 func missingLabel(token string, labels []Label) string {
-	if isFixedAction(token) {
+	if isFixedAction(token) || isLocalToken(token) {
 		return ""
 	}
 	_, name, _ := strings.Cut(token, ruleSeparator)

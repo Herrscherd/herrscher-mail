@@ -1,0 +1,454 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-rclone-drive/driveapi"
+
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+)
+
+var pdfBytes = []byte("%PDF-1.4 facture")
+
+type journalDrive struct {
+	*fakeDrive
+	before func()
+}
+
+func (d journalDrive) Deposit(ctx context.Context, deposit driveapi.Deposit) (driveapi.StoredFile, error) {
+	if d.before != nil {
+		d.before()
+	}
+	return d.fakeDrive.Deposit(ctx, deposit)
+}
+
+func mailRoot(config connector.Config) string {
+	return filepath.Join(config.Dir, config.Instance.String())
+}
+
+func pdfFile(part, name string, data []byte) testFile {
+	return testFile{part: part, name: name, mediaType: "application/pdf", data: data}
+}
+
+func localMailbox(t *testing.T, peers connector.PeerResolver, drive string) (*fakeGmail, *connector.Instance, *connector.Connector, connector.Config) {
+	t.Helper()
+	fake := newFakeGmail()
+	fake.labels = []mailbox.Label{{ID: "Label_1", Name: "Projets", Type: "user"}}
+	conn, config := mailboxConfigWith(t, fake, "bank.example", disk.OSFiles(), time.Now)
+	config.Settings.Settings[settingDrive] = drive
+	config.Peers = peers
+	if err := syncOnce(conn, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	instance, err := conn.Build(context.Background(), config, tokenSecrets{token: fake.token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := instance.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return fake, instance, conn, config
+}
+
+func heldNotices(t *testing.T, config connector.Config) []mailbox.Notice {
+	t.Helper()
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := lib.Notices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Pending
+}
+
+func noticeIDs(notices []mailbox.Notice) []string {
+	ids := make([]string, 0, len(notices))
+	for _, notice := range notices {
+		ids = append(ids, notice.ID)
+	}
+	return ids
+}
+
+func storedDeposits(t *testing.T, config connector.Config) mailbox.DepositSet {
+	t.Helper()
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := lib.Deposits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func storedMembers(t *testing.T, config connector.Config) mailbox.MemberSet {
+	t.Helper()
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := lib.Members()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+func storedLinksOf(t *testing.T, config connector.Config, message string) mailbox.LinkSet {
+	t.Helper()
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := lib.Links()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set.Of(message)
+}
+
+func TestPDFIsDepositedOnceAndLinkedWithTheJournalWrittenFirst(t *testing.T) {
+	drive := newFakeDrive()
+	var stages []mailbox.DepositStage
+	var config connector.Config
+	peer := journalDrive{fakeDrive: drive, before: func() {
+		for _, record := range storedDeposits(t, config) {
+			stages = append(stages, record.Stage)
+		}
+	}}
+	var fake *fakeGmail
+	var instance *connector.Instance
+	var conn *connector.Connector
+	fake, instance, conn, config = localMailbox(t, fakePeers{value: peer}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 1 {
+		t.Fatalf("deposits = %d, want exactly one across two passes", got)
+	}
+	if !slices.Contains(stages, mailbox.DepositDepositing) {
+		t.Errorf("stages seen by the drive = %v, want the decision written before the call", stages)
+	}
+	links := storedLinksOf(t, config, "p1")
+	if len(links) != 1 || links[0].Type != linkDrive {
+		t.Errorf("links of p1 = %+v, want one drive link", links)
+	}
+	if drive.shares != 0 {
+		t.Errorf("shares = %d, a PDF rule never shares", drive.shares)
+	}
+}
+
+func TestPDFIsRecognisedByTypeAndSignatureNotByName(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("good", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "bon.pdf", pdfBytes))
+	fake.addWithFiles("text", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "faux.pdf", []byte("hello")))
+	fake.addWithFiles("name", "Shop <a@shop.example>", ruleFuture(), testFile{part: "1", name: "autre.pdf", mediaType: "text/plain", charset: "utf-8", data: pdfBytes})
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 1 {
+		t.Errorf("deposits = %d, want only the PDF whose type and bytes agree", got)
+	}
+	if ids := noticeIDs(heldNotices(t, config)); !slices.Contains(ids, depositNoticeID("unreadable", "text", "1")) {
+		t.Errorf("notices = %v, want the unreadable PDF named", ids)
+	}
+}
+
+func TestUnknownDepositOutcomeIsNeverReplayed(t *testing.T) {
+	drive := newFakeDrive()
+	drive.depositErr = errors.New("connection reset by peer")
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	drive.depositErr = nil
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 1 {
+		t.Errorf("deposits = %d, an unknown outcome is never sent again", got)
+	}
+	if ids := noticeIDs(heldNotices(t, config)); !slices.Contains(ids, depositNoticeID("unknown", "p1", "1")) {
+		t.Errorf("notices = %v, want the unknown outcome named", ids)
+	}
+	if err := syncErr(conn, config, fake); err != nil {
+		t.Errorf("sync error = %v, want none", err)
+	}
+}
+
+func TestDepositRefusedBeforeSendingIsRetriedNextPass(t *testing.T) {
+	drive := newFakeDrive()
+	drive.depositErr = connector.ErrUnsent
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncErr(conn, config, fake); !errors.Is(err, ErrDepositRetry) {
+		t.Fatalf("first pass error = %v, want ErrDepositRetry", err)
+	}
+	drive.depositErr = nil
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 2 {
+		t.Errorf("deposit attempts = %d, want the refused PDF tried again by the next pass", got)
+	}
+	if links := storedLinksOf(t, config, "p1"); len(links) != 1 {
+		t.Errorf("links of p1 = %+v, want the drive link once the retry succeeds", links)
+	}
+}
+
+func TestUnreadablePDFIsReportedEachPassAndKept(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("bad", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "casse.pdf", []byte("pas un pdf")))
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	first := noticeIDs(heldNotices(t, config))
+	if err := syncErr(conn, config, fake); err != nil {
+		t.Errorf("sync error = %v, an unreadable PDF must not stop the pass", err)
+	}
+	if !slices.Contains(first, depositNoticeID("unreadable", "bad", "1")) {
+		t.Fatalf("first pass notices = %v, want the unreadable PDF named", first)
+	}
+	if kept := storedDeposits(t, config); len(kept) != 1 || kept[0].Stage != mailbox.DepositUnreadable {
+		t.Errorf("records = %+v, want the unreadable PDF kept", kept)
+	}
+	if drive.depositCount() != 0 {
+		t.Errorf("deposits = %d, an unreadable PDF is never deposited", drive.depositCount())
+	}
+}
+
+func TestLocalActionsAreNotReplayedAndRemovingTheRuleUndoesNothing(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "shop", "project:Dossier,group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	ruleSync(t, conn, config, fake)
+	if members := storedMembers(t, config); len(members) != 1 {
+		t.Errorf("members = %d, want one membership although two passes ran", len(members))
+	}
+	if links := storedLinksOf(t, config, "p1"); len(links) != 2 {
+		t.Errorf("links = %+v, want the project link and the drive link once each", links)
+	}
+	if drive.depositCount() != 1 {
+		t.Errorf("deposits = %d, want one", drive.depositCount())
+	}
+	if _, err := instance.Run(context.Background(), operationRuleRemove, ruleCall(config, map[string]string{paramRuleName: "shop"})); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	if members := storedMembers(t, config); len(members) != 1 {
+		t.Errorf("members = %d after the rule is removed, want the membership kept", len(members))
+	}
+	if drive.depositCount() != 1 {
+		t.Errorf("deposits = %d after the rule is removed, want no new deposit", drive.depositCount())
+	}
+}
+
+func TestExcludedMessageLeavesNoLocalTrace(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "shop", "project:Dossier,group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	if len(storedMembers(t, config)) != 1 || len(storedDeposits(t, config)) != 1 {
+		t.Fatal("the rule should have filed the message before the exclusion")
+	}
+	config.Settings.Settings[settingExclude] = "bank.example,shop.example"
+	ruleSync(t, conn, config, fake)
+	if members := storedMembers(t, config); len(members) != 0 {
+		t.Errorf("members = %+v, an excluded message leaves no membership", members)
+	}
+	if deposits := storedDeposits(t, config); len(deposits) != 0 {
+		t.Errorf("deposits = %+v, an excluded message leaves no PDF record", deposits)
+	}
+	if links := storedLinksOf(t, config, "p1"); len(links) != 0 {
+		t.Errorf("links = %+v, an excluded message leaves no link", links)
+	}
+	for _, id := range noticeIDs(heldNotices(t, config)) {
+		if strings.Contains(id, "p1") {
+			t.Errorf("notice %s still names the excluded message", id)
+		}
+	}
+}
+
+func TestRuleFailingOneActionAppliesTheOthersAndSaysItOnce(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	if err := setRule(instance, config, "full", "project:Dossier,group:achats", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full mailbox.LinkSet
+	for index := range mailbox.MaxLinksPerMessage {
+		full = append(full, mailbox.Link{Message: "p1", Type: linkProject, Target: fmt.Sprintf("P%02d", index)})
+	}
+	if err := lib.SaveLinks(full); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	ruleSync(t, conn, config, fake)
+	if members := storedMembers(t, config); len(members) != 1 {
+		t.Errorf("members = %d, the group must be applied although the project link was refused", len(members))
+	}
+	count := 0
+	for _, notice := range heldNotices(t, config) {
+		if notice.ID == ruleActionNotice+"full" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("rule action notices = %d, want the refusal said once", count)
+	}
+}
+
+func TestRuleNeedsADriveToFilePDFs(t *testing.T) {
+	_, instance, _, config := localMailbox(t, nil, "")
+	err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"})
+	if !errors.Is(err, ErrRuleNoDrive) {
+		t.Errorf("rule-set = %v, want ErrRuleNoDrive", err)
+	}
+}
+
+func TestGroupNamesHoldNoControlOrInvisibleCharacter(t *testing.T) {
+	_, instance, _, config := localMailbox(t, nil, "")
+	conditions := map[string]string{paramQuery: "Devis"}
+	for _, action := range []string{"group:a\u200bb", "group:a\x01b", "group: achats", "group:", "group:" + strings.Repeat("x", mailbox.MaxGroupNameBytes+1)} {
+		if err := setRule(instance, config, "groupe", action, conditions); !errors.Is(err, ErrBadRuleAction) {
+			t.Errorf("rule action %q = %v, want ErrBadRuleAction", action, err)
+		}
+	}
+}
+
+func TestDepositsAreBoundedPerPass(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	for index := range depositFilesPerPass + 1 {
+		fake.addWithFiles(fmt.Sprintf("m%d", index), "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "facture.pdf", pdfBytes))
+	}
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != depositFilesPerPass {
+		t.Errorf("first pass deposits = %d, want the per pass bound of %d", got, depositFilesPerPass)
+	}
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != depositFilesPerPass+1 {
+		t.Errorf("second pass deposits = %d, want the rest of the PDFs", got)
+	}
+}
+
+func TestPDFNamesOnDriveAreValidAndKeepTheExtension(t *testing.T) {
+	cases := map[string]string{
+		"facture.pdf":            "facture.pdf",
+		"Facture.PDF":            "Facture.pdf",
+		"a/b\\c\x01d.pdf":        "a_b_c_d.pdf",
+		"sans-extension":         "sans-extension.pdf",
+		"":                       "attachment.pdf",
+		"..":                     "attachment.pdf",
+		"  spaced  .pdf ":        "spaced.pdf",
+		strings.Repeat("é", 200): "",
+	}
+	for raw, want := range cases {
+		got := mailbox.PDFDepositName(raw)
+		if want != "" && got != want {
+			t.Errorf("PDFDepositName(%q) = %q, want %q", raw, got, want)
+		}
+		if _, err := driveapi.ParseFileName(mailbox.DepositName(got, "abcdef12")); err != nil {
+			t.Errorf("PDFDepositName(%q) = %q, not a valid drive name: %v", raw, got, err)
+		}
+		if !strings.HasSuffix(got, ".pdf") {
+			t.Errorf("PDFDepositName(%q) = %q, want a .pdf name", raw, got)
+		}
+	}
+}
+
+func TestErrorsCarryNoFileNameOrContent(t *testing.T) {
+	drive := newFakeDrive()
+	drive.depositErr = errors.New("secret-facture-2026.pdf refused")
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("1", "secret-facture-2026.pdf", pdfBytes))
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncErr(conn, config, fake); err != nil && strings.Contains(err.Error(), "secret-facture") {
+		t.Errorf("sync error %q carries a file name", err)
+	}
+}
+
+func syncErr(conn *connector.Connector, config connector.Config, fake *fakeGmail) error {
+	return conn.Sync(context.Background(), config, tokenSecrets{token: fake.token})
+}
+
+func TestGroupsAndTheWeekAreBounded(t *testing.T) {
+	_, instance, _, config := localMailbox(t, nil, "")
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	var set mailbox.MemberSet
+	for index := range 60 {
+		set = append(set, mailbox.Member{Group: "achats", Message: fmt.Sprintf("a%02d", index), From: "Shop", Subject: "Colis", Date: now.Add(-time.Duration(index+1) * time.Minute)})
+	}
+	for index := range 25 {
+		set = append(set, mailbox.Member{Group: fmt.Sprintf("g%02d", index), Message: fmt.Sprintf("g%02d", index), Date: now.Add(-time.Hour)})
+	}
+	set = append(set, mailbox.Member{Group: "ancien", Message: "old", Date: now.Add(-30 * 24 * time.Hour)})
+	if err := lib.SaveMembers(set); err != nil {
+		t.Fatal(err)
+	}
+	output, err := instance.Run(context.Background(), operationWeek, ruleCall(config, map[string]string{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	week := decoded[weekListing](t, output.Data)
+	if week.Total != 85 || len(week.Groups) != maxWeekGroups || !week.Truncated {
+		t.Errorf("week total %d, groups %d, truncated %t, want 85, %d, true", week.Total, len(week.Groups), week.Truncated, maxWeekGroups)
+	}
+	if len(week.Groups[0].Messages) != maxWeekMessages || week.Groups[0].Total != 60 {
+		t.Errorf("first group holds %d messages of %d, want %d of 60", len(week.Groups[0].Messages), week.Groups[0].Total, maxWeekMessages)
+	}
+	if _, err := instance.Run(context.Background(), operationGroup, ruleCall(config, map[string]string{paramGroupName: "absent"})); !errors.Is(err, ErrNoGroup) {
+		t.Errorf("group absent = %v, want ErrNoGroup", err)
+	}
+	groups, err := instance.Run(context.Background(), operationGroups, ruleCall(config, map[string]string{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listing := decoded[groupsListing](t, groups.Data)
+	if len(listing.Groups) != 27 {
+		t.Errorf("groups listed = %d, want every group of the box", len(listing.Groups))
+	}
+}

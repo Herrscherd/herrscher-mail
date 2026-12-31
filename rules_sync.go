@@ -86,6 +86,11 @@ func (s *rulesPass) commitRules(ctx context.Context, verdicts []mailbox.Verdict,
 	if err != nil {
 		return err
 	}
+	localErr := s.applyLocal(verdicts)
+	return errors.Join(localErr, s.commitLabels(ctx, verdicts, observed))
+}
+
+func (s *rulesPass) commitLabels(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
 	var markOnly, active []mailbox.Verdict
 	for index := range verdicts {
 		verdict := verdicts[index]

@@ -847,7 +847,7 @@
   {
     "id": "mail.error.bad_rule_action",
     "description": "Text of mail.error.bad_rule_action",
-    "other": "a rule action is star, unstar, read, unread, archive, trash, label:NAME or unlabel:NAME"
+    "other": "a rule action is star, unstar, read, unread, archive, trash, label:NAME, unlabel:NAME, project:NAME, group:NAME or file-pdf"
   },
   {
     "id": "mail.error.rule_system_label",
@@ -1833,5 +1833,95 @@
     "id": "mail.day.head",
     "description": "Head of a day summary",
     "other": "summary of {{.Day}}, written {{.Written}}, covering {{.Covered}} messages"
+  },
+  {
+    "id": "mail.error.members_unreadable",
+    "description": "Text of mail.error.members_unreadable",
+    "other": "the file of groups cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.error.deposits_unreadable",
+    "description": "Text of mail.error.deposits_unreadable",
+    "other": "the file of PDF records cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.error.groups_full",
+    "description": "Text of mail.error.groups_full",
+    "other": "the box holds at most 50 groups"
+  },
+  {
+    "id": "mail.error.members_full",
+    "description": "Text of mail.error.members_full",
+    "other": "the box holds at most 5000 grouped messages"
+  },
+  {
+    "id": "mail.error.deposits_full",
+    "description": "Text of mail.error.deposits_full",
+    "other": "the box keeps track of at most 500 PDF files"
+  },
+  {
+    "id": "mail.error.rule_no_drive",
+    "description": "Text of mail.error.rule_no_drive",
+    "other": "a rule that files PDFs needs a drive: set the drive setting"
+  },
+  {
+    "id": "mail.error.deposit_retry",
+    "description": "Text of mail.error.deposit_retry",
+    "other": "the drive did not take a PDF: it is tried again by the next pass"
+  },
+  {
+    "id": "mail.error.bad_group_name",
+    "description": "Text of mail.error.bad_group_name",
+    "other": "a group name is 1 to 64 bytes, with no edge space and no control or invisible character"
+  },
+  {
+    "id": "mail.error.no_group",
+    "description": "Text of mail.error.no_group",
+    "other": "no such group in this mailbox"
+  },
+  {
+    "id": "mail.notice.rule_action",
+    "description": "Text of mail.notice.rule_action",
+    "other": "the rule {{.rule}} could not apply one of its actions to a message: the other actions were applied, and the message is not replayed"
+  },
+  {
+    "id": "mail.notice.rule_file_unknown",
+    "description": "Text of mail.notice.rule_file_unknown",
+    "other": "the PDF {{.file}} may have reached the drive: its outcome is unknown, it is not sent again"
+  },
+  {
+    "id": "mail.notice.rule_file_unreadable",
+    "description": "Text of mail.notice.rule_file_unreadable",
+    "other": "the PDF {{.file}} of a message cannot be read: it is not deposited on the drive"
+  },
+  {
+    "id": "mail.notice.rule_file_link",
+    "description": "Text of mail.notice.rule_file_link",
+    "other": "the PDF {{.file}} is on the drive, but its link could not be added to the message"
+  },
+  {
+    "id": "mail.op.groups",
+    "description": "Text of mail.op.groups",
+    "other": "list the groups of the box with their messages and unread counts, locally only"
+  },
+  {
+    "id": "mail.op.group",
+    "description": "Text of mail.op.group",
+    "other": "list the messages of a group, newest first, locally only"
+  },
+  {
+    "id": "mail.op.week",
+    "description": "Text of mail.op.week",
+    "other": "summarise the groups of the last seven days, or of the seven days from since, locally only"
+  },
+  {
+    "id": "mail.param.group_name",
+    "description": "Text of mail.param.group_name",
+    "other": "the name of a group"
+  },
+  {
+    "id": "mail.param.week_since",
+    "description": "Text of mail.param.week_since",
+    "other": "the first day of the week, as a date or an RFC 3339 instant, seven days ago by default"
   }
 ]
