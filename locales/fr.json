@@ -1351,7 +1351,7 @@
   },
   {
     "id": "mail.error.bad_session_link",
-    "description": "Erreur pour un identifiant de session avec un espace ou un caractère de contrôle",
+    "description": "Erreur pour un identifiant de session avec un espace ou un caractère invisible",
     "other": "une session est un identifiant sans espace ni caractère invisible"
   },
   {
@@ -1371,7 +1371,7 @@
   },
   {
     "id": "mail.error.bad_project_link",
-    "description": "Erreur pour un nom de projet avec un caractère de contrôle",
+    "description": "Erreur pour un nom de projet avec un caractère invisible",
     "other": "un projet est un nom sans caractère invisible"
   },
   {

@@ -132,6 +132,17 @@ func driveTarget(raw string) (string, error) {
 	return connection + ":" + clean, nil
 }
 
+func hidesText(name string) bool {
+	runes := []rune(name)
+	for index, r := range runes {
+		joins := r == emojiJoiner && index+1 < len(runes) && unicode.Is(unicode.So, runes[index+1])
+		if isHidden(r) && !joins {
+			return true
+		}
+	}
+	return false
+}
+
 func connectionName(raw string) (string, bool) {
 	name, err := contracts.ParseConnectorName(raw)
 	if err != nil {
@@ -142,7 +153,7 @@ func connectionName(raw string) (string, bool) {
 
 func projectTarget(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return isHidden(r) && r != emojiJoiner }) {
+	if name == "" || hidesText(name) {
 		return "", ErrBadProjectLink
 	}
 	return name, nil
