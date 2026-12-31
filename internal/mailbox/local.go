@@ -160,8 +160,8 @@ func (s MemberSet) Limit(group string) MemberLimit {
 		return MemberBoxFull
 	}
 	names := make(map[string]struct{}, len(s))
-	for _, member := range s {
-		names[member.Group] = struct{}{}
+	for index := range s {
+		names[s[index].Group] = struct{}{}
 	}
 	if _, known := names[group]; !known && len(names) >= MaxGroups {
 		return MemberGroupsFull
@@ -258,9 +258,9 @@ func (s DepositSet) Due(files int, budget int64) []int {
 // Protected returns the messages whose PDF records still wait for the drive or an operator: eviction keeps them.
 func (s DepositSet) Protected() []string {
 	var ids []string
-	for _, deposit := range s {
-		if deposit.Stage != DepositDone {
-			ids = append(ids, deposit.Message)
+	for index := range s {
+		if s[index].Stage != DepositDone {
+			ids = append(ids, s[index].Message)
 		}
 	}
 	return ids

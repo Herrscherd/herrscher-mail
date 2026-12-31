@@ -28,10 +28,10 @@ func (a *account) depositFiles(ctx context.Context, lib *library, guard *mailbox
 	if err != nil {
 		return err
 	}
-	if err := raiseUnreadableDeposits(guard, lib, set); err != nil {
+	if err = raiseUnreadableDeposits(guard, lib, set); err != nil {
 		return err
 	}
-	if err := a.finishDepositLinks(ctx, guard, lib, set); err != nil {
+	if err = a.finishDepositLinks(ctx, guard, lib, set); err != nil {
 		return err
 	}
 	due := set.Due(depositFilesPerPass, depositBytesPerPass)
@@ -89,7 +89,7 @@ func (a *account) depositOne(ctx context.Context, lib *library, guard *mailboxGu
 	if err != nil {
 		return a.markDeposit(guard, lib, record, mailbox.DepositUnreadable)
 	}
-	if err := a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
+	if err = a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
 		current.Stage, current.Deposit = mailbox.DepositDepositing, name.String()
 	}); err != nil {
 		return err

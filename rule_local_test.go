@@ -462,7 +462,7 @@ func TestGroupsAndTheWeekAreBounded(t *testing.T) {
 		set = append(set, mailbox.Member{Group: fmt.Sprintf("g%02d", index), Message: fmt.Sprintf("g%02d", index), Date: now.Add(-time.Hour)})
 	}
 	set = append(set, mailbox.Member{Group: "ancien", Message: "old", Date: now.Add(-30 * 24 * time.Hour)})
-	if err := lib.SaveMembers(set); err != nil {
+	if err = lib.SaveMembers(set); err != nil {
 		t.Fatal(err)
 	}
 	output, err := instance.Run(context.Background(), operationWeek, ruleCall(config, map[string]string{}))
@@ -476,7 +476,7 @@ func TestGroupsAndTheWeekAreBounded(t *testing.T) {
 	if len(week.Groups[0].Messages) != maxWeekMessages || week.Groups[0].Total != 60 {
 		t.Errorf("first group holds %d messages of %d, want %d of 60", len(week.Groups[0].Messages), week.Groups[0].Total, maxWeekMessages)
 	}
-	if _, err := instance.Run(context.Background(), operationGroup, ruleCall(config, map[string]string{paramGroupName: "absent"})); !errors.Is(err, ErrNoGroup) {
+	if _, err = instance.Run(context.Background(), operationGroup, ruleCall(config, map[string]string{paramGroupName: "absent"})); !errors.Is(err, ErrNoGroup) {
 		t.Errorf("group absent = %v, want ErrNoGroup", err)
 	}
 	groups, err := instance.Run(context.Background(), operationGroups, ruleCall(config, map[string]string{}))

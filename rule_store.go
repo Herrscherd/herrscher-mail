@@ -132,7 +132,8 @@ func (a *account) eraseExcludedDeposits(lib *library) error {
 		return nil
 	}
 	var erased []mailbox.Deposit
-	for _, deposit := range set {
+	for index := range set {
+		deposit := set[index]
 		if !slices.ContainsFunc(kept, func(other mailbox.Deposit) bool {
 			return other.Message == deposit.Message && other.Part == deposit.Part
 		}) {
@@ -150,7 +151,8 @@ func dropDepositNotices(state *mailbox.NoticeState, erased []mailbox.Deposit) bo
 		if !strings.HasPrefix(notice.ID, ruleFileNoticeHead) {
 			return false
 		}
-		for _, deposit := range erased {
+		for index := range erased {
+			deposit := erased[index]
 			if strings.HasSuffix(notice.ID, ":"+deposit.Message+":"+deposit.Part) {
 				return true
 			}
