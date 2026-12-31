@@ -51,6 +51,7 @@ type untriagedListing struct {
 
 type replyEntry struct {
 	triageEntry
+
 	Age    string `json:"age"`
 	Reason string `json:"reason,omitempty"`
 }
@@ -177,20 +178,22 @@ func triageOp(_ context.Context, box *account, call connector.OperationCall) (co
 	if !layout.Known(folder) {
 		return connector.OperationOutput{}, ErrUnknownFolder
 	}
-	err = box.guards.of(box.root).hold(func() error {
-		lib, err := box.openLibrary()
-		if err != nil {
-			return err
-		}
-		if err := box.checkMembers(lib, layout, folder, []string{identifier}); err != nil {
-			return err
-		}
-		return storeDecision(lib, decision)
-	})
+	err = box.guards.of(box.root).hold(func() error { return box.decideNow(layout, folder, decision) })
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
 	return connector.OperationOutput{Data: triageChange{ID: identifier, As: decision.Answer}}, nil
+}
+
+func (a *account) decideNow(layout placement, folder string, decision mailbox.Triage) error {
+	lib, err := a.openLibrary()
+	if err != nil {
+		return err
+	}
+	if err = a.checkMembers(lib, layout, folder, []string{decision.ID}); err != nil {
+		return err
+	}
+	return storeDecision(lib, decision)
 }
 
 func untriagedText(view connector.TextView) (string, error) {

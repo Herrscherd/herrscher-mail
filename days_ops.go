@@ -72,32 +72,37 @@ func dayWriteOp(_ context.Context, box *account, call connector.OperationCall) (
 	}
 	var written dayChange
 	err = box.guards.of(box.root).hold(func() error {
-		lib, err := box.openLibrary()
-		if err != nil {
-			return err
-		}
-		if err := box.checkMembers(lib, layout, folder, ids); err != nil {
-			return err
-		}
-		covered := make([]mailbox.Message, 0, len(ids))
-		for _, identifier := range ids {
-			message, err := lib.Get(identifier)
-			if err != nil {
-				return err
-			}
-			covered = append(covered, message)
-		}
-		summary, ok := mailbox.NewDaySummary(day, text, covered, box.clock())
-		if !ok {
-			return ErrBadDaySummary
-		}
-		written = dayChange{Day: day, Covered: len(summary.Covered)}
-		return storeDay(lib, summary)
+		change, writeErr := box.writeDayNow(layout, folder, day, text, ids)
+		written = change
+		return writeErr
 	})
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
 	return connector.OperationOutput{Data: written}, nil
+}
+
+func (a *account) writeDayNow(layout placement, folder, day, text string, ids []string) (dayChange, error) {
+	lib, err := a.openLibrary()
+	if err != nil {
+		return dayChange{}, err
+	}
+	if err = a.checkMembers(lib, layout, folder, ids); err != nil {
+		return dayChange{}, err
+	}
+	covered := make([]mailbox.Message, 0, len(ids))
+	for _, identifier := range ids {
+		message, getErr := lib.Get(identifier)
+		if getErr != nil {
+			return dayChange{}, getErr
+		}
+		covered = append(covered, message)
+	}
+	summary, ok := mailbox.NewDaySummary(day, text, covered, a.clock())
+	if !ok {
+		return dayChange{}, ErrBadDaySummary
+	}
+	return dayChange{Day: day, Covered: len(summary.Covered)}, storeDay(lib, summary)
 }
 
 func daysOp(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {

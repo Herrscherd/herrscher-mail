@@ -12,7 +12,6 @@ const AnswerReply = "reply"
 // AnswerNone is the answer of a message that needs no reply.
 const AnswerNone = "none"
 
-
 // Triage is the agent's decision on a received message: whether it needs a reply, and why in one line.
 type Triage struct {
 	ID      string    `json:"id"`
@@ -25,12 +24,12 @@ type Triage struct {
 type TriageSet []Triage
 
 // NewTriage builds a decision, and reports false when the answer is neither reply nor none, or when the reason is not one line of at most MaxPointBytes.
-func NewTriage(id, answer, reason string, written time.Time) (Triage, bool) {
+func NewTriage(identifier, answer, reason string, written time.Time) (Triage, bool) {
 	reason = strings.TrimSpace(reason)
 	if answer != AnswerReply && answer != AnswerNone || len(reason) > MaxPointBytes || strings.ContainsAny(reason, "\r\n") {
 		return Triage{}, false
 	}
-	return Triage{ID: id, Answer: answer, Reason: reason, Written: written}, true
+	return Triage{ID: identifier, Answer: answer, Reason: reason, Written: written}, true
 }
 
 // AnsweredBy reports whether the box wrote in the thread after a received message: a reply of someone else does not count.

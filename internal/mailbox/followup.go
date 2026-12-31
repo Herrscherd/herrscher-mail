@@ -134,7 +134,6 @@ func isAutoReply(message Message) bool {
 	return state != "" && state != "no"
 }
 
-// followsIn reports whether a message of the thread of sent is dated after it and is not a draft.
 func followsIn(reply, sent Message) bool {
 	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !reply.HasID(DraftLabel)
 }
