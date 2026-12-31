@@ -1705,6 +1705,16 @@
     "other": "un résumé du jour tient en un texte de {{.TextKiB}} Kio au plus"
   },
   {
+    "id": "mail.error.day_too_old",
+    "description": "Erreur d'un jour plus ancien que tous les résumés gardés",
+    "other": "la boîte garde {{.Days}} résumés du jour, tous plus récents que ce jour"
+  },
+  {
+    "id": "mail.error.not_received",
+    "description": "Erreur d'une décision sur un message envoyé par la boîte",
+    "other": "seul un message reçu se trie : la boîte a envoyé celui-ci"
+  },
+  {
     "id": "mail.error.days_unreadable",
     "description": "Erreur d'un fichier de résumés du jour illisible",
     "other": "le fichier des résumés du jour ne peut pas être lu : il est gardé tel quel"

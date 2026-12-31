@@ -38,3 +38,15 @@ func storeDecision(lib *library, decision mailbox.Triage) error {
 	}
 	return lib.SaveTriage(set.Put(decision).Keep(func(other mailbox.Triage) bool { return lib.Has(other.ID) }))
 }
+
+func (a *account) eraseExcludedTriage(lib *library) error {
+	set, err := lib.Triage()
+	if err != nil {
+		return err
+	}
+	kept := set.Keep(func(decision mailbox.Triage) bool { return !decision.ExcludedBy(a.exclusions) })
+	if len(kept) == len(set) {
+		return nil
+	}
+	return lib.SaveTriage(kept)
+}

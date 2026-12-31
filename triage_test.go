@@ -142,6 +142,9 @@ func TestAnExcludedDecisionLeavesEveryTriageOperationAtOnce(t *testing.T) {
 	if ids := toReplyIDs(t, excluding, hidden); len(ids) != 0 {
 		t.Fatalf("to-reply after the pass = %q, want none", ids)
 	}
+	if _, err := os.Stat(triageFileOf(config)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("decisions file stat = %v, want the excluded decision erased by the pass", err)
+	}
 }
 
 func TestToReplyListsTheOwedRepliesOldestFirstWithTheirAgeAndReason(t *testing.T) {
@@ -431,5 +434,49 @@ func TestAPassNeverEvictsAMessageThatWaitsForAReply(t *testing.T) {
 	}
 	if lib.Has("e1") {
 		t.Fatal("e1 is still stored, want it evicted once the box answered it")
+	}
+}
+
+func TestADecisionIsErasedWhenItsExcludedMessageHasAlreadyLeftTheStore(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	conn, config, instance := digestMailbox(t, fake, "", followClock(&now))
+	fake.add(replyMail("c1", "thread-c", bankAddress, base.Add(time.Minute)))
+	syncOK(t, conn, config, fake)
+	if err := decide(t, instance, config, "c1", mailbox.AnswerReply, "devis"); err != nil {
+		t.Fatal(err)
+	}
+	fake.remove("c1")
+	syncOK(t, conn, config, fake)
+	if _, err := os.Stat(triageFileOf(config)); err != nil {
+		t.Fatalf("decisions file stat = %v, want no pass to erase a decision before the exclusion", err)
+	}
+	syncOK(t, conn, excludingTheBank(config), fake)
+	if _, err := os.Stat(triageFileOf(config)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("decisions file stat = %v, want the decision erased", err)
+	}
+}
+
+func TestAMessageTheBoxSentIsNotTriaged(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	fake.add(sentMail("s1", friendAddress, "thread-s", base.Add(time.Minute)))
+	syncOK(t, conn, config, fake)
+	call := editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "s1", paramAs: mailbox.AnswerReply})
+	if _, err := instance.Run(context.Background(), operationTriage, call); !errors.Is(err, ErrNotReceived) {
+		t.Fatalf("decision on a sent message error = %v, want ErrNotReceived", err)
+	}
+}
+
+func TestTheAgeOfAMessageWithoutADateIsLeftOut(t *testing.T) {
+	now := syncWhen()
+	if got := ageLabel(now, time.Time{}); got != "" {
+		t.Fatalf("age without a date = %q, want none", got)
+	}
+	if got := ageLabel(now, now.Add(-90*time.Minute)); got != "1h" {
+		t.Fatalf("age = %q, want 1h", got)
 	}
 }

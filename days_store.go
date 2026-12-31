@@ -24,7 +24,11 @@ func storeDay(lib *library, summary mailbox.DaySummary) error {
 	if err != nil {
 		return err
 	}
-	return lib.SaveDays(set.Put(summary).Newest(mailbox.MaxDaySummaries))
+	kept := set.Put(summary).Newest(mailbox.MaxDaySummaries)
+	if kept[len(kept)-1].Day > summary.Day {
+		return ErrDayTooOld
+	}
+	return lib.SaveDays(kept)
 }
 
 func (a *account) eraseExcludedDays(lib *library) error {

@@ -1032,22 +1032,24 @@ to the mail server.
   are not listed.
 - `mail triage` records the decision on a message. `as` is `reply` when the message needs an
   answer and `none` when it does not; `reason` is an optional line of at most 300 bytes. A new
-  decision replaces the previous one. The folder it names must hold the message.
+  decision replaces the previous one. The folder it names must hold the message, and a message
+  the box sent is refused.
 - `mail to-reply` lists the messages decided `reply` that the box has not answered yet, the
   oldest first, with their reason and their age in hours. A message the box wrote in the thread
   after it, from one of its addresses or an alias, leaves the list; the decision stays, so the
   message comes back if that reply leaves the box. A reply from someone else does not count.
 - `mail day-write` writes the summary of a day: `day` as YYYY-MM-DD, a `text` of at most 8 KiB,
   and the `ids` of the messages it summarises, which the folder it names must hold. A new summary
-  replaces the one of the same day. The box keeps 60 days at most: a new day drops the oldest.
+  replaces the one of the same day. The box keeps 60 days at most: a new day drops the oldest,
+  and a day older than all of them is refused.
 - `mail days` lists the summaries, the most recent day first, with their text.
 
 A message that still waits for a reply is never evicted. Writing a decision drops those whose
 message has left the store. A summary of a day stays when its messages are deleted or evicted.
 
-- An excluded message is in none of these operations. A day summary that covers a message which
-  becomes excluded is hidden at once, and the next pass that reads the server erases it, as a
-  thread summary is.
+- An excluded message is in none of these operations. Its decision, and a day summary that
+  covers it, are hidden at once, and the next pass that reads the server erases them, even when
+  the message has already left the store.
 - A failed sync and an eviction delete no decision of a message that is still visible.
 - A move made by the plugin with COPYUID keeps the decision of the moved message.
 - A `triage.json` or `days.json` that cannot be read is reported by each pass that reads the

@@ -15,10 +15,23 @@ const AnswerNone = "none"
 
 // Triage is the agent's decision on a received message: whether it needs a reply, and why in one line.
 type Triage struct {
-	ID      string    `json:"id"`
-	Answer  string    `json:"as"`
-	Reason  string    `json:"reason,omitempty"`
-	Written time.Time `json:"written"`
+	ID         string    `json:"id"`
+	Answer     string    `json:"as"`
+	Reason     string    `json:"reason,omitempty"`
+	Domains    []string  `json:"domains"`
+	DomainsCut bool      `json:"domains_cut"`
+	Written    time.Time `json:"written"`
+}
+
+// About returns the decision with the domains of its message, which an exclusion is checked against once the message is gone.
+func (t Triage) About(message Message) Triage {
+	t.Domains, t.DomainsCut = message.Domains, message.DomainsCut
+	return t
+}
+
+// ExcludedBy reports whether an exclusion covers the message of the decision, even one that has left the store.
+func (t Triage) ExcludedBy(exclusions Exclusions) bool {
+	return exclusions.excludesAny(t.Domains, t.DomainsCut)
 }
 
 // OwedReply is a message decided reply that the box has not answered, with the reason of the decision.

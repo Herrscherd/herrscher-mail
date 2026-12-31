@@ -175,7 +175,7 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	erasure := guard.hold(func() error {
-		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib))
+		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib))
 	})
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)
@@ -236,6 +236,9 @@ func (a *account) evict(lib *library) error {
 		protected.Protect(link.Message)
 	}
 	owed, err := a.owedReplies(lib)
+	if errors.Is(err, ErrTriageUnreadable) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

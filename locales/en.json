@@ -1705,6 +1705,16 @@
     "other": "a day summary holds text of at most {{.TextKiB}} KiB"
   },
   {
+    "id": "mail.error.day_too_old",
+    "description": "Error for a day older than every kept summary",
+    "other": "the box keeps {{.Days}} day summaries, all more recent than this day"
+  },
+  {
+    "id": "mail.error.not_received",
+    "description": "Error for a decision on a message the box sent",
+    "other": "only a received message is triaged: the box sent this one"
+  },
+  {
     "id": "mail.error.days_unreadable",
     "description": "Error for a file of day summaries that cannot be read",
     "other": "the file of day summaries cannot be read: it is kept as it is"

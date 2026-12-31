@@ -167,6 +167,12 @@ func TestTheDaysKeepSixtyDaysAndTheMostRecentFirst(t *testing.T) {
 			t.Fatalf("day %s is still kept, want the oldest dropped once a new one arrived", first)
 		}
 	}
+	if err := writeDay(t, instance, config, first, "u1", "trop ancien"); !errors.Is(err, ErrDayTooOld) {
+		t.Fatalf("day older than the kept ones error = %v, want ErrDayTooOld", err)
+	}
+	if entries = daysOf(t, instance, config); len(entries) != mailbox.MaxDaySummaries || entries[0].Day != last {
+		t.Fatalf("days after the refusal = %d entries, want them unchanged", len(entries))
+	}
 }
 
 func TestAnUnreadableDaysFileIsKeptAndReportedWhileThePassGoesOn(t *testing.T) {

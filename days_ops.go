@@ -20,6 +20,7 @@ const (
 	paramText          = "text"
 	keyBadDay          = "mail.error.bad_day"
 	keyBadDaySummary   = "mail.error.bad_day_summary"
+	keyDayTooOld       = "mail.error.day_too_old"
 	keyDaysEmpty       = "mail.days.empty"
 	keyDayHead         = "mail.day.head"
 	dayTextBytesPerKiB = 1 << 10
@@ -33,6 +34,13 @@ var ErrBadDaySummary = &messageError{
 	text:   fmt.Sprintf("a day summary holds text of at most %d KiB", mailbox.MaxDaySummaryBytes/dayTextBytesPerKiB),
 	key:    keyBadDaySummary,
 	params: map[string]any{"TextKiB": mailbox.MaxDaySummaryBytes / dayTextBytesPerKiB},
+}
+
+// ErrDayTooOld refuses a day older than every summary of a box that already keeps its 60 days.
+var ErrDayTooOld = &messageError{
+	text:   fmt.Sprintf("the box keeps %d day summaries, all more recent than this day", mailbox.MaxDaySummaries),
+	key:    keyDayTooOld,
+	params: map[string]any{"Days": mailbox.MaxDaySummaries},
 }
 
 type dayChange struct {

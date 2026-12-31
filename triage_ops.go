@@ -20,6 +20,7 @@ const (
 	operationToReply      = "to-reply"
 	paramReason           = "reason"
 	keyBadTriage          = "mail.error.bad_triage"
+	keyNotReceived        = "mail.error.not_received"
 	keyUntriagedEmpty     = "mail.untriaged.empty"
 	keyUntriagedTruncated = "mail.untriaged.truncated"
 	keyToReplyEmpty       = "mail.to_reply.empty"
@@ -32,6 +33,9 @@ var ErrBadTriage = &messageError{
 	key:    keyBadTriage,
 	params: map[string]any{"ReasonBytes": mailbox.MaxPointBytes},
 }
+
+// ErrNotReceived refuses a decision on a message the box sent.
+var ErrNotReceived = &messageError{text: "only a received message is triaged: the box sent this one", key: keyNotReceived}
 
 type triageEntry struct {
 	ID       string    `json:"id"`
@@ -50,7 +54,7 @@ type untriagedListing struct {
 type replyEntry struct {
 	triageEntry
 
-	Age    string `json:"age"`
+	Age    string `json:"age,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -124,13 +128,16 @@ func toReplyOp(_ context.Context, box *account, _ connector.OperationCall) (conn
 	listing := toReplyListing{Entries: []replyEntry{}, Total: len(owed), Truncated: len(shown) < len(owed)}
 	for index := range shown {
 		message := shown[index].Message
-		listing.Entries = append(listing.Entries, replyEntry{triageEntry: triageEntryOf(message), Age: ageLabel(now.Sub(message.Date)), Reason: shown[index].Reason})
+		listing.Entries = append(listing.Entries, replyEntry{triageEntry: triageEntryOf(message), Age: ageLabel(now, message.Date), Reason: shown[index].Reason})
 	}
 	return connector.OperationOutput{Data: listing}, nil
 }
 
-func ageLabel(age time.Duration) string {
-	return strconv.FormatInt(max(int64(age/time.Hour), 0), 10) + "h"
+func ageLabel(now, received time.Time) string {
+	if received.IsZero() {
+		return ""
+	}
+	return strconv.FormatInt(max(int64(now.Sub(received)/time.Hour), 0), 10) + "h"
 }
 
 func triageOp(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
@@ -167,7 +174,18 @@ func (a *account) decideNow(layout placement, folder string, decision mailbox.Tr
 	if memberErr := a.checkMembers(lib, layout, folder, []string{decision.ID}); memberErr != nil {
 		return memberErr
 	}
-	return storeDecision(lib, decision)
+	message, err := lib.Get(decision.ID)
+	if err != nil {
+		return err
+	}
+	own, err := a.selfAddresses()
+	if err != nil {
+		return err
+	}
+	if mailbox.Ownership(own).SentByBox(message) {
+		return ErrNotReceived
+	}
+	return storeDecision(lib, decision.About(message))
 }
 
 func untriagedText(view connector.TextView) (string, error) {
