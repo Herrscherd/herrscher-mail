@@ -35,14 +35,37 @@ func NewDigest(thread, text string, points []string, covered []Message, written 
 		return Digest{}, false
 	}
 	digest := Digest{Thread: thread, Text: text, Points: append([]string{}, points...), Written: written}
-	for index := range covered {
-		digest.Covered = append(digest.Covered, covered[index].ID)
-		digest.Domains = append(digest.Domains, covered[index].Domains...)
-		digest.DomainsCut = digest.DomainsCut || covered[index].DomainsCut
-	}
-	slices.Sort(digest.Domains)
-	digest.Domains = slices.Compact(digest.Domains)
+	digest.Covered = identifiersOf(covered)
+	digest.Domains, digest.DomainsCut = coveredDomains(covered)
 	return digest, true
+}
+
+func identifiersOf(messages []Message) []string {
+	identifiers := make([]string, 0, len(messages))
+	for index := range messages {
+		identifiers = append(identifiers, messages[index].ID)
+	}
+	return identifiers
+}
+
+func coveredDomains(messages []Message) ([]string, bool) {
+	var domains []string
+	cut := false
+	for index := range messages {
+		domains = append(domains, messages[index].Domains...)
+		cut = cut || messages[index].DomainsCut
+	}
+	slices.Sort(domains)
+	return slices.Compact(domains), cut
+}
+
+func allVisible(covered []string, visible map[string]Message) bool {
+	for _, identifier := range covered {
+		if _, found := visible[identifier]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 func pointsFit(points []string) bool {
@@ -105,12 +128,7 @@ func (d Digest) ExcludedBy(exclusions Exclusions) bool {
 
 // Holds reports whether every message the summary covers is still visible.
 func (d Digest) Holds(visible map[string]Message) bool {
-	for _, identifier := range d.Covered {
-		if _, found := visible[identifier]; !found {
-			return false
-		}
-	}
-	return true
+	return allVisible(d.Covered, visible)
 }
 
 // Stale reports whether a visible message of the thread is not covered by the summary.

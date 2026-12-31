@@ -19,14 +19,15 @@ func (o Ownership) Has(address string) bool {
 	return slices.ContainsFunc(o, func(own string) bool { return strings.EqualFold(own, address) })
 }
 
-func (o Ownership) sentByBox(message Message) bool {
+// SentByBox reports whether a message comes from one of the box's addresses.
+func (o Ownership) SentByBox(message Message) bool {
 	from, ok := SenderAddress(message.From)
 	return ok && o.Has(from)
 }
 
 // SentToOthers reports whether the box sent a dated message to someone outside it.
 func (o Ownership) SentToOthers(message Message) bool {
-	if message.Date.IsZero() || !IsSent(message) || !o.sentByBox(message) {
+	if message.Date.IsZero() || !IsSent(message) || !o.SentByBox(message) {
 		return false
 	}
 	return slices.ContainsFunc(recipientsOf(message), func(address string) bool { return !o.Has(address) })
