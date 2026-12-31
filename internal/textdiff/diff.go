@@ -57,22 +57,22 @@ func walk(old, fresh []string, limit int) Diff {
 		_, _ = out.WriteString(marker + line + "\n")
 		return true
 	}
-	i, j := 0, 0
-	for i < len(old) || j < len(fresh) {
+	oldAt, newAt := 0, 0
+	for oldAt < len(old) || newAt < len(fresh) {
 		switch {
-		case i < len(old) && j < len(fresh) && old[i] == fresh[j]:
-			i++
-			j++
-		case j == len(fresh) || (i < len(old) && common[(i+1)*width+j] >= common[i*width+j+1]):
-			if !emit("- ", old[i]) {
+		case oldAt < len(old) && newAt < len(fresh) && old[oldAt] == fresh[newAt]:
+			oldAt++
+			newAt++
+		case newAt == len(fresh) || (oldAt < len(old) && common[(oldAt+1)*width+newAt] >= common[oldAt*width+newAt+1]):
+			if !emit("- ", old[oldAt]) {
 				return Diff{Text: trimmed(out.String()), Cut: true}
 			}
-			i++
+			oldAt++
 		default:
-			if !emit("+ ", fresh[j]) {
+			if !emit("+ ", fresh[newAt]) {
 				return Diff{Text: trimmed(out.String()), Cut: true}
 			}
-			j++
+			newAt++
 		}
 	}
 	return Diff{Text: trimmed(out.String())}
@@ -81,13 +81,12 @@ func walk(old, fresh []string, limit int) Diff {
 func lengths(old, fresh []string) []int32 {
 	width := len(fresh) + 1
 	table := make([]int32, (len(old)+1)*width)
-	for i := len(old) - 1; i >= 0; i-- {
-		for j := len(fresh) - 1; j >= 0; j-- {
-			switch {
-			case old[i] == fresh[j]:
-				table[i*width+j] = table[(i+1)*width+j+1] + 1
-			default:
-				table[i*width+j] = max(table[(i+1)*width+j], table[i*width+j+1])
+	for oldAt := len(old) - 1; oldAt >= 0; oldAt-- {
+		for newAt := len(fresh) - 1; newAt >= 0; newAt-- {
+			if old[oldAt] == fresh[newAt] {
+				table[oldAt*width+newAt] = table[(oldAt+1)*width+newAt+1] + 1
+			} else {
+				table[oldAt*width+newAt] = max(table[(oldAt+1)*width+newAt], table[oldAt*width+newAt+1])
 			}
 		}
 	}

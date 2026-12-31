@@ -27,7 +27,10 @@ func DecodePart(rawHeader, rawBody []byte, limit int64) (Part, error) {
 	if err != nil {
 		return Part{}, ErrPartUnreadable
 	}
-	_, params, _ := mime.ParseMediaType(header.Get(headerContentType))
+	charset := ""
+	if _, params, parseErr := mime.ParseMediaType(header.Get(headerContentType)); parseErr == nil {
+		charset = params["charset"]
+	}
 	decoded, err := io.ReadAll(io.LimitReader(transferDecoded(header.Get(headerTransfer), bytes.NewReader(rawBody)), limit+1))
 	if err != nil {
 		return Part{}, ErrPartUnreadable
@@ -35,7 +38,7 @@ func DecodePart(rawHeader, rawBody []byte, limit int64) (Part, error) {
 	if int64(len(decoded)) > limit {
 		return Part{}, ErrPartTooLarge
 	}
-	return Part{Type: MediaType(header), Charset: params["charset"], Data: decoded}, nil
+	return Part{Type: MediaType(header), Charset: charset, Data: decoded}, nil
 }
 
 // DecodeCharset returns the text of raw in the charset the label names, read as the headers are read.

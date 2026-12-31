@@ -52,9 +52,9 @@ func mainPartOf(archive *zip.Reader) ([]byte, error) {
 		if err != nil {
 			return nil, ErrUnreadable
 		}
-		defer func() { _ = reader.Close() }()
 		raw, err := io.ReadAll(io.LimitReader(reader, MaxText+1))
-		if err != nil {
+		closeErr := reader.Close()
+		if err != nil || closeErr != nil {
 			return nil, ErrUnreadable
 		}
 		if len(raw) > MaxText {
@@ -67,9 +67,7 @@ func mainPartOf(archive *zip.Reader) ([]byte, error) {
 
 func paragraphs(raw []byte) (string, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(raw))
-	var lines []string
-	var current strings.Builder
-	inParagraph, inText := false, false
+	var walker paragraphWalker
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
@@ -78,40 +76,57 @@ func paragraphs(raw []byte) (string, error) {
 		if err != nil {
 			return "", ErrUnreadable
 		}
-		switch element := token.(type) {
-		case xml.StartElement:
-			if element.Name.Space != wordNS {
-				continue
-			}
-			switch element.Name.Local {
-			case "p":
-				inParagraph = true
-				current.Reset()
-			case "t":
-				inText = true
-			case "tab":
-				_ = current.WriteByte('\t')
-			case "br":
-				_ = current.WriteByte('\n')
-			}
-		case xml.EndElement:
-			if element.Name.Space != wordNS {
-				continue
-			}
-			switch element.Name.Local {
-			case "p":
-				if inParagraph {
-					lines = append(lines, current.String())
-				}
-				inParagraph = false
-			case "t":
-				inText = false
-			}
-		case xml.CharData:
-			if inText {
-				_, _ = current.Write(element)
-			}
+		walker.feed(token)
+	}
+	return strings.Join(walker.lines, "\n"), nil
+}
+
+type paragraphWalker struct {
+	lines       []string
+	current     strings.Builder
+	inParagraph bool
+	inText      bool
+}
+
+func (w *paragraphWalker) feed(token xml.Token) {
+	switch element := token.(type) {
+	case xml.StartElement:
+		if element.Name.Space == wordNS {
+			w.start(element.Name.Local)
+		}
+	case xml.EndElement:
+		if element.Name.Space == wordNS {
+			w.end(element.Name.Local)
+		}
+	case xml.CharData:
+		if w.inText {
+			_, _ = w.current.Write(element)
 		}
 	}
-	return strings.Join(lines, "\n"), nil
+}
+
+func (w *paragraphWalker) start(name string) {
+	switch name {
+	case "p":
+		w.inParagraph = true
+		w.current.Reset()
+	case "t":
+		w.inText = true
+	case "tab":
+		_ = w.current.WriteByte('\t')
+	case "br":
+		_ = w.current.WriteByte('\n')
+	}
+}
+
+func (w *paragraphWalker) end(name string) {
+	switch name {
+	case "p":
+		if w.inParagraph {
+			w.lines = append(w.lines, w.current.String())
+		}
+		w.inParagraph = false
+	case "t":
+		w.inText = false
+	}
 }

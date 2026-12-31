@@ -36,11 +36,15 @@ func newAttachmentServer(t *testing.T, size int, content string, status int) *at
 			w.WriteHeader(status)
 		case r.URL.Path == "/messages/m1":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(fake.message))
+			if _, err := w.Write([]byte(fake.message)); err != nil {
+				t.Error(err)
+			}
 		case r.URL.Path == "/messages/m1/attachments/att-1":
 			fake.attachments.Add(1)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"size":` + strconv.Itoa(len(fake.content)) + `,"data":"` + fake.content + `"}`))
+			if _, err := w.Write([]byte(`{"size":` + strconv.Itoa(len(fake.content)) + `,"data":"` + fake.content + `"}`)); err != nil {
+				t.Error(err)
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -136,7 +140,9 @@ func TestAttachmentReportsAMissingAttachmentAsGone(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(strings.Replace(attachedMessage, "%d", "3", 1)))
+		if _, err := w.Write([]byte(strings.Replace(attachedMessage, "%d", "3", 1))); err != nil {
+			t.Error(err)
+		}
 	}))
 	t.Cleanup(server.Close)
 	client := New(server.URL, server.Client(), "token", time.Millisecond)

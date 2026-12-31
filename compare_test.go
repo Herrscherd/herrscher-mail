@@ -24,9 +24,9 @@ type testFile struct {
 	data      []byte
 }
 
-func (f *fakeGmail) addWithFiles(id, from, thread string, when time.Time, files ...testFile) {
+func (f *fakeGmail) addWithFiles(id, from string, when time.Time, files ...testFile) {
 	raw := gmailMessage(id, from, "Devis", "corps du message", []string{"INBOX"}, when)
-	raw.ThreadID = thread
+	raw.ThreadID = "tA"
 	for _, file := range files {
 		attachment := "att-" + id + "-" + file.part
 		headers := []header{{Name: "Content-Type", Value: file.mediaType}}
@@ -70,8 +70,8 @@ func threadedThree(t *testing.T) (*fakeGmail, *connector.Instance, connector.Con
 	t.Helper()
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "Ana <ana@shop.example>", "tA", when.Add(-2*time.Hour), textFile("devis_v1.txt", "ligne 1\nligne 2\n"))
-	fake.addWithFiles("cb", "Ana <ana@shop.example>", "tA", when.Add(-time.Hour), textFile("devis_v2.txt", "ligne 1\nligne 2 modifiée\nligne 3\n"))
+	fake.addWithFiles("ca", "Ana <ana@shop.example>", when.Add(-2*time.Hour), textFile("devis_v1.txt", "ligne 1\nligne 2\n"))
+	fake.addWithFiles("cb", "Ana <ana@shop.example>", when.Add(-time.Hour), textFile("devis_v2.txt", "ligne 1\nligne 2 modifiée\nligne 3\n"))
 	instance, config := comparedMailbox(t, fake)
 	return fake, instance, config
 }
@@ -108,7 +108,7 @@ func TestCompareNeverChoosesOrNamesAnExcludedMessage(t *testing.T) {
 		ID: "cx", From: "Ana <ana@bank.example>", Thread: "tA", Date: syncWhen().Add(-90 * time.Minute),
 		Attachments: []mailbox.Attachment{{Part: "1", Name: "devis_v3.txt", Type: "text/plain", Size: 4}},
 	}
-	if err := lib.Put(excluded.Bounded()); err != nil {
+	if err = lib.Put(excluded.Bounded()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := runCompare(t, instance, config, "cb", "")
@@ -137,8 +137,8 @@ func TestCompareWithoutAnEarlierVersionIsAnAnswerNotAnError(t *testing.T) {
 func TestCompareSaysWhenTheBytesAreIdentical(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("plan.txt", "même\n"))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, textFile("plan_v2.txt", "même\n"))
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("plan.txt", "même\n"))
+	fake.addWithFiles("cb", "ana@shop.example", when, textFile("plan_v2.txt", "même\n"))
 	instance, config := comparedMailbox(t, fake)
 	got, err := runCompare(t, instance, config, "cb", "")
 	if err != nil {
@@ -152,8 +152,8 @@ func TestCompareSaysWhenTheBytesAreIdentical(t *testing.T) {
 func TestCompareComparesOnlyTheBytesOfAnUnreadableType(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), testFile{part: "1", name: "scan.pdf", mediaType: "application/pdf", data: []byte("%PDF-1 a")})
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, testFile{part: "1", name: "scan_v2.pdf", mediaType: "application/pdf", data: []byte("%PDF-1 b")})
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), testFile{part: "1", name: "scan.pdf", mediaType: "application/pdf", data: []byte("%PDF-1 a")})
+	fake.addWithFiles("cb", "ana@shop.example", when, testFile{part: "1", name: "scan_v2.pdf", mediaType: "application/pdf", data: []byte("%PDF-1 b")})
 	instance, config := comparedMailbox(t, fake)
 	got, err := runCompare(t, instance, config, "cb", "")
 	if err != nil {
@@ -190,8 +190,8 @@ func TestCompareReadsTheParagraphsOfAWordDocument(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
 	word := "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), testFile{part: "1", name: "contrat.docx", mediaType: word, data: docxBytes(t, "Article 1", "Durée : un an")})
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, testFile{part: "1", name: "contrat_v2.docx", mediaType: word, data: docxBytes(t, "Article 1", "Durée : deux ans")})
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), testFile{part: "1", name: "contrat.docx", mediaType: word, data: docxBytes(t, "Article 1", "Durée : un an")})
+	fake.addWithFiles("cb", "ana@shop.example", when, testFile{part: "1", name: "contrat_v2.docx", mediaType: word, data: docxBytes(t, "Article 1", "Durée : deux ans")})
 	instance, config := comparedMailbox(t, fake)
 	got, err := runCompare(t, instance, config, "cb", "")
 	if err != nil {
@@ -206,8 +206,8 @@ func TestCompareSaysWhenTheContentHasTooManyLines(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
 	long := strings.Repeat("x\n", 2001)
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("a.txt", long))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, textFile("a_v2.txt", long+"y\n"))
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("a.txt", long))
+	fake.addWithFiles("cb", "ana@shop.example", when, textFile("a_v2.txt", long+"y\n"))
 	instance, config := comparedMailbox(t, fake)
 	got, err := runCompare(t, instance, config, "cb", "")
 	if err != nil {
@@ -223,8 +223,8 @@ func TestCompareCutsTheDiffAtSixtyFourKibibytesAndSaysSo(t *testing.T) {
 	when := syncWhen()
 	before := strings.Repeat(strings.Repeat("a", 60)+"\n", 1500)
 	after := strings.Repeat(strings.Repeat("b", 60)+"\n", 1500)
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("a.txt", before))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, textFile("a_v2.txt", after))
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("a.txt", before))
+	fake.addWithFiles("cb", "ana@shop.example", when, textFile("a_v2.txt", after))
 	instance, config := comparedMailbox(t, fake)
 	got, err := runCompare(t, instance, config, "cb", "")
 	if err != nil {
@@ -238,8 +238,8 @@ func TestCompareCutsTheDiffAtSixtyFourKibibytesAndSaysSo(t *testing.T) {
 func TestCompareRefusesAnAttachmentAboveTheLimitBeforeDownloadingIt(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("a.txt", "un\n"))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, textFile("a_v2.txt", "deux\n"))
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("a.txt", "un\n"))
+	fake.addWithFiles("cb", "ana@shop.example", when, textFile("a_v2.txt", "deux\n"))
 	raw := fake.messages["cb"]
 	raw.Payload.Parts[1].Body.Size = mailbox.MaxAttachmentBytes + 1
 	fake.messages["cb"] = raw
@@ -278,8 +278,8 @@ func TestCompareReportsAnAttachmentGoneFromGmail(t *testing.T) {
 func TestCompareAsksForThePartWhenThereAreSeveralAttachments(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("a.txt", "un\n"))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when,
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("a.txt", "un\n"))
+	fake.addWithFiles("cb", "ana@shop.example", when,
 		testFile{part: "1", name: "Plan.txt", mediaType: "text/plain", data: []byte("deux\n")},
 		testFile{part: "2", name: "notes.txt", mediaType: "text/plain", data: []byte("trois\n")})
 	instance, config := comparedMailbox(t, fake)

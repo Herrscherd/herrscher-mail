@@ -31,6 +31,7 @@ const (
 	keyCompareTooLong  = "mail.compare.too_long"
 	keyCompareCut      = "mail.compare.diff_cut"
 	textID             = "ID"
+	textSize           = "Size"
 	textDate           = "Date"
 )
 
@@ -64,9 +65,9 @@ func compareOperation() connector.Operation[*account] {
 }
 
 func compare(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
-	id, _ := call.Value(paramID)
+	messageID, _ := call.Value(paramID)
 	wanted, _ := call.Value(paramPart)
-	current, err := box.message(id)
+	current, err := box.message(messageID)
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
@@ -200,6 +201,6 @@ func compareText(view connector.TextView) (string, error) {
 
 func versionParams(item compared) map[string]any {
 	return map[string]any{
-		textID: item.ID, textDate: item.Date.UTC().Format(time.RFC3339), textName: item.Name, "Size": item.Size,
+		textID: item.ID, textDate: item.Date.UTC().Format(time.RFC3339), textName: item.Name, textSize: item.Size,
 	}
 }

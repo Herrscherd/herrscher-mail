@@ -12,6 +12,11 @@ import (
 
 const wireSlack = 1 << 10
 
+const (
+	base64Group = 3
+	base64Block = 4
+)
+
 // Content is an attachment as Gmail stores it: its decoded bytes, with the media type and the charset its part declares.
 type Content struct {
 	Type    string
@@ -45,7 +50,7 @@ func (c *Client) attachmentData(ctx context.Context, identifier string, body par
 		var answer struct {
 			Data string `json:"data"`
 		}
-		wire := (limit+2)/3*4 + wireSlack
+		wire := (limit+base64Group-1)/base64Group*base64Block + wireSlack
 		if err := c.getWithin(ctx, "/messages/"+identifier+"/attachments/"+body.AttachmentID, nil, &answer, wire); err != nil {
 			if status, found := errors.AsType[StatusError](err); found && status.Code == http.StatusNotFound {
 				return nil, ErrNoPart
@@ -68,8 +73,8 @@ func findPart(part messagePart, identifier string) (messagePart, bool) {
 	if part.PartID == identifier && identifier != "" {
 		return part, true
 	}
-	for _, child := range part.Parts {
-		if found, ok := findPart(child, identifier); ok {
+	for index := range part.Parts {
+		if found, ok := findPart(part.Parts[index], identifier); ok {
 			return found, true
 		}
 	}

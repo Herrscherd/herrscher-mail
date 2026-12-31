@@ -126,8 +126,8 @@ func firstPart(part messagePart, mimeType string) string {
 	if part.MimeType == mimeType && part.Filename == "" && part.Body.Data != "" {
 		return decodeBody(part.Body.Data)
 	}
-	for _, child := range part.Parts {
-		if text := firstPart(child, mimeType); text != "" {
+	for index := range part.Parts {
+		if text := firstPart(part.Parts[index], mimeType); text != "" {
 			return text
 		}
 	}
@@ -138,8 +138,8 @@ func attachmentsOf(part messagePart, found []mailbox.Attachment) []mailbox.Attac
 	if part.Filename != "" {
 		found = append(found, mailbox.Attachment{Part: part.PartID, Name: part.Filename, Type: part.MimeType, Size: part.Body.Size})
 	}
-	for _, child := range part.Parts {
-		found = attachmentsOf(child, found)
+	for index := range part.Parts {
+		found = attachmentsOf(part.Parts[index], found)
 	}
 	return found
 }

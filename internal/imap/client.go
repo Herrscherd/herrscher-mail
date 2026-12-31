@@ -12,7 +12,7 @@ import (
 // HeaderKeep is the number of bytes of a message header that FetchHeaders asks for.
 const HeaderKeep = 64 << 10
 
-var partNumber = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+var partNumber = regexp.MustCompile(`^\d+(\.\d+)*$`)
 
 const (
 	bodyKeep     = 2 << 20

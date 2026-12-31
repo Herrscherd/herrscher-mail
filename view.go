@@ -164,7 +164,7 @@ func messageText(view connector.TextView, message fullMessage) string {
 	}
 	for _, attachment := range message.Attachments {
 		head = append(head, view.Text("mail.read.attachment", map[string]any{
-			"Part": attachment.Part, textName: attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
+			"Part": attachment.Part, textName: attachment.Name, "Type": attachment.Type, textSize: attachment.Size,
 		}))
 	}
 	head = append(head, linkLines(view, message.Links)...)

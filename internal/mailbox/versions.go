@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var versionMarker = regexp.MustCompile(`[ _.-]*(v[0-9]+|final|\([0-9]+\))$`)
+var versionMarker = regexp.MustCompile(`[ _.-]*(v\d+|final|\(\d+\))$`)
 
 // Version is an attachment of an earlier message, with the message that carries it.
 type Version struct {
@@ -36,9 +36,9 @@ func VersionKey(name string) string {
 // FindPrevious returns the newest earlier message that carries an attachment with the key, looking in the thread of current first and then among the messages of its sender.
 func FindPrevious(current Message, key string, messages []Message) (Version, bool) {
 	earlier := make([]Message, 0, len(messages))
-	for _, message := range messages {
-		if message.ID != current.ID && Earlier(message, current) {
-			earlier = append(earlier, message)
+	for index := range messages {
+		if messages[index].ID != current.ID && Earlier(messages[index], current) {
+			earlier = append(earlier, messages[index])
 		}
 	}
 	NewestFirst(earlier)
@@ -58,15 +58,16 @@ func FindPrevious(current Message, key string, messages []Message) (Version, boo
 }
 
 // Earlier reports whether a was received before b, in the order NewestFirst reverses.
-func Earlier(a, b Message) bool {
-	if !a.Date.Equal(b.Date) {
-		return a.Date.Before(b.Date)
+func Earlier(first, second Message) bool {
+	if !first.Date.Equal(second.Date) {
+		return first.Date.Before(second.Date)
 	}
-	return a.ID > b.ID
+	return first.ID > second.ID
 }
 
 func newestCarrying(messages []Message, key string, accept func(Message) bool) (Version, bool) {
-	for _, message := range messages {
+	for position := range messages {
+		message := messages[position]
 		if !accept(message) {
 			continue
 		}

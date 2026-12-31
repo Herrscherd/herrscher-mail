@@ -24,9 +24,9 @@ func imapWithAttachment(from, subject, messageID, name, text string) string {
 		"Content-Transfer-Encoding: base64\r\n\r\n" + encoded + "\r\n--BND--\r\n"
 }
 
-func compareIMAP(t *testing.T, a *account, id, part string) (comparison, error) {
+func compareIMAP(t *testing.T, a *account, id string) (comparison, error) {
 	t.Helper()
-	output, err := compare(context.Background(), a, connector.OperationCall{Values: map[string]string{paramID: id, paramPart: part}})
+	output, err := compare(context.Background(), a, connector.OperationCall{Values: map[string]string{paramID: id}})
 	if err != nil {
 		return comparison{}, err
 	}
@@ -35,9 +35,10 @@ func compareIMAP(t *testing.T, a *account, id, part string) (comparison, error) 
 
 func imapIdentityOf(t *testing.T, lib *library, subject string) mailbox.Message {
 	t.Helper()
-	for _, message := range lib.List() {
-		if message.Subject == subject {
-			return message
+	messages := lib.List()
+	for index := range messages {
+		if messages[index].Subject == subject {
+			return messages[index]
 		}
 	}
 	t.Fatalf("no stored message with subject %q", subject)
@@ -60,7 +61,7 @@ func TestIMAPCompareReadsTheVersionWithoutMarkingAnything(t *testing.T) {
 	current := imapIdentityOf(t, lib, "Devis v2")
 	stores := len(fake.commandsContaining("STORE"))
 	fetches := len(fake.commandsContaining("UID FETCH"))
-	got, err := compareIMAP(t, a, current.ID, "")
+	got, err := compareIMAP(t, a, current.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestIMAPCompareRefusesAChangedUIDValidity(t *testing.T) {
 	fake, inbox, a, lib := twoIMAPVersions(t)
 	current := imapIdentityOf(t, lib, "Devis v2")
 	fake.setValidity(inbox, 4242)
-	if _, err := compareIMAP(t, a, current.ID, ""); !errors.Is(err, ErrIMAPValidity) {
+	if _, err := compareIMAP(t, a, current.ID); !errors.Is(err, ErrIMAPValidity) {
 		t.Fatalf("compare after the UIDVALIDITY changed = %v, want ErrIMAPValidity", err)
 	}
 }
@@ -102,7 +103,7 @@ func TestIMAPCompareReportsAMessageGoneFromTheServer(t *testing.T) {
 	fake, inbox, a, lib := twoIMAPVersions(t)
 	current := imapIdentityOf(t, lib, "Devis v2")
 	fake.remove(inbox, inbox.messages[1].uid)
-	if _, err := compareIMAP(t, a, current.ID, ""); !errors.Is(err, ErrMessageGone) {
+	if _, err := compareIMAP(t, a, current.ID); !errors.Is(err, ErrMessageGone) {
 		t.Fatalf("compare of a message gone from the server = %v, want ErrMessageGone", err)
 	}
 }
@@ -111,7 +112,7 @@ func TestIMAPCompareReportsAnAttachmentGoneFromTheServer(t *testing.T) {
 	_, inbox, a, lib := twoIMAPVersions(t)
 	current := imapIdentityOf(t, lib, "Devis v2")
 	inbox.messages[1].raw = "From: Ana <ana@shop.example>\r\nSubject: Devis v2\r\nMessage-ID: <v2@example.test>\r\n\r\ncorps\r\n"
-	if _, err := compareIMAP(t, a, current.ID, ""); !errors.Is(err, ErrAttachmentGone) {
+	if _, err := compareIMAP(t, a, current.ID); !errors.Is(err, ErrAttachmentGone) {
 		t.Fatalf("compare of an attachment gone from the server = %v, want ErrAttachmentGone", err)
 	}
 }
@@ -146,8 +147,8 @@ func TestIMAPCompareRefusesAPartLargerThanTheRawBound(t *testing.T) {
 func TestCompareErrorsNameNeitherTheFileNorTheToken(t *testing.T) {
 	fake := newFakeGmail()
 	when := syncWhen()
-	fake.addWithFiles("ca", "ana@shop.example", "tA", when.Add(-time.Hour), textFile("contrat-secret.txt", "un\n"))
-	fake.addWithFiles("cb", "ana@shop.example", "tA", when, textFile("contrat-secret_v2.txt", "deux\n"))
+	fake.addWithFiles("ca", "ana@shop.example", when.Add(-time.Hour), textFile("contrat-secret.txt", "un\n"))
+	fake.addWithFiles("cb", "ana@shop.example", when, textFile("contrat-secret_v2.txt", "deux\n"))
 	instance, config := comparedMailbox(t, fake)
 	delete(fake.attachments, "cb/att-cb-1")
 	_, err := runCompare(t, instance, config, "cb", "")

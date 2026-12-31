@@ -10,22 +10,23 @@ import (
 	"time"
 )
 
-func partClient(t *testing.T, reply func(command string) string) (*Client, *string) {
+func partClient(t *testing.T, sent *string, reply func(command string) string) *Client {
 	t.Helper()
 	client, server := net.Pipe()
 	t.Cleanup(func() { closeQuietly(client); closeQuietly(server) })
-	var sent string
 	go func() {
 		line, err := bufio.NewReader(server).ReadString('\n')
 		if err != nil {
 			return
 		}
-		sent = line
-		_, _ = fmt.Fprint(server, reply(line))
+		*sent = line
+		if _, err = fmt.Fprint(server, reply(line)); err != nil {
+			return
+		}
 	}()
 	c := &Client{raw: client, conn: client, reader: bufio.NewReader(client), stop: func() bool { return true }, command: 5 * time.Second}
 	t.Cleanup(c.Close)
-	return c, &sent
+	return c
 }
 
 func partReply(uid int, header, body string) string {
@@ -34,7 +35,8 @@ func partReply(uid int, header, body string) string {
 }
 
 func TestFetchPartReturnsTheHeaderAndTheBodyWithoutMarkingAnything(t *testing.T) {
-	c, sent := partClient(t, func(string) string {
+	var sent string
+	c := partClient(t, &sent, func(string) string {
 		return partReply(7, "Content-Type: text/csv\r\n\r\n", "a;b\r\n")
 	})
 	section, found, err := c.FetchPart(7, "2", 64)
@@ -44,13 +46,13 @@ func TestFetchPartReturnsTheHeaderAndTheBodyWithoutMarkingAnything(t *testing.T)
 	if section.Header != "Content-Type: text/csv\r\n\r\n" || section.Body != "a;b\r\n" {
 		t.Fatalf("FetchPart() = header %q body %q, want the header and the body of part 2", section.Header, section.Body)
 	}
-	if !strings.Contains(*sent, "BODY.PEEK[2.MIME]") || !strings.Contains(*sent, "BODY.PEEK[2]<0.65") || strings.Contains(*sent, "BODY[2]") {
-		t.Fatalf("command = %q, want PEEK sections of part 2 with a bound", *sent)
+	if !strings.Contains(sent, "BODY.PEEK[2.MIME]") || !strings.Contains(sent, "BODY.PEEK[2]<0.65") || strings.Contains(sent, "BODY[2]") {
+		t.Fatalf("command = %q, want PEEK sections of part 2 with a bound", sent)
 	}
 }
 
 func TestFetchPartCutsTheBodyAtTheLimit(t *testing.T) {
-	c, _ := partClient(t, func(string) string {
+	c := partClient(t, new(string), func(string) string {
 		return partReply(7, "Content-Type: text/plain\r\n\r\n", "01234")
 	})
 	section, found, err := c.FetchPart(7, "2", 4)
@@ -64,7 +66,7 @@ func TestFetchPartCutsTheBodyAtTheLimit(t *testing.T) {
 
 func TestFetchPartKeepsALiteralLargerThanTheDefaultBound(t *testing.T) {
 	body := strings.Repeat("z", literalKeep+1024)
-	c, _ := partClient(t, func(string) string {
+	c := partClient(t, new(string), func(string) string {
 		return partReply(7, "Content-Type: application/octet-stream\r\n\r\n", body)
 	})
 	section, found, err := c.FetchPart(7, "2", len(body)+1)
@@ -77,7 +79,7 @@ func TestFetchPartKeepsALiteralLargerThanTheDefaultBound(t *testing.T) {
 }
 
 func TestFetchPartReportsAPartTheServerDoesNotSend(t *testing.T) {
-	c, _ := partClient(t, func(string) string {
+	c := partClient(t, new(string), func(string) string {
 		return "* 1 FETCH (UID 7 FLAGS (\\Seen))\r\nT1 OK FETCH completed\r\n"
 	})
 	section, found, err := c.FetchPart(7, "2", 64)
@@ -87,7 +89,7 @@ func TestFetchPartReportsAPartTheServerDoesNotSend(t *testing.T) {
 }
 
 func TestFetchPartReportsAMessageTheServerNoLongerHolds(t *testing.T) {
-	c, _ := partClient(t, func(string) string {
+	c := partClient(t, new(string), func(string) string {
 		return "T1 OK FETCH completed\r\n"
 	})
 	_, found, err := c.FetchPart(7, "2", 64)
