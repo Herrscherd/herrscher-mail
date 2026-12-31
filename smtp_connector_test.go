@@ -42,6 +42,11 @@ type smtpBox struct {
 
 func newSMTPBox(t *testing.T) *smtpBox {
 	t.Helper()
+	return newSMTPBoxWith(t, nil, nil)
+}
+
+func newSMTPBoxWith(t *testing.T, extra map[string]string, peers connector.PeerResolver) *smtpBox {
+	t.Helper()
 	imapFake := newFakeIMAP(t, true, false)
 	imapFake.addFolder("INBOX", `\HasNoChildren`)
 	sent := imapFake.addFolder("Sent", `\HasNoChildren \Sent`)
@@ -54,7 +59,9 @@ func newSMTPBox(t *testing.T) *smtpBox {
 		settingSMTPSecurity: securityTLS,
 		settingSMTPPin:      smtpFake.leaf,
 	}
+	maps.Copy(settings, extra)
 	config := imapConfig(t, imapFake, securityTLS, settings)
+	config.Peers = peers
 	if err := os.MkdirAll(instanceRoot(config), 0o700); err != nil {
 		t.Fatal(err)
 	}

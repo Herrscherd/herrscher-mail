@@ -303,3 +303,27 @@ func TestTheLinkRefusalNamesTheFileNotItsContent(t *testing.T) {
 		t.Error("the error names the file")
 	}
 }
+
+func TestTheLinkedFileBytesDoNotCountInTheComposedMessage(t *testing.T) {
+	instance, _, config, _ := seededMailbox(t)
+	draft := createDraft(t, instance, config, map[string]string{paramFrom: fakeAddress, paramRecipients: "alice@partner.test", paramSubject: "Gros", paramBody: "Voir"})
+	big := strings.Repeat("x", 1<<20)
+	call := draftCall(t, config, map[string]string{paramID: draft.ID, paramAttachmentName: "gros.bin", paramAs: attachAsLink})
+	call.Sources = map[string]io.Reader{paramFile: strings.NewReader(big)}
+	call.MaxBytes = mailbox.MaxAttachmentBytes
+	if _, err := instance.Run(context.Background(), operationAttach, call); err != nil {
+		t.Fatal(err)
+	}
+	read, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := mailbox.Queue("<id@example.test>", "<mid@example.test>", decoded[mailbox.Draft](t, read.Data), time.Now(), time.Now())
+	composed, err := (&outbox{store: draftStore(instanceRoot(config))}).outgoingBytes(record, time.Now(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(composed.Data) >= 1<<20 {
+		t.Fatalf("composed size = %d, the linked megabyte must not be in it", len(composed.Data))
+	}
+}

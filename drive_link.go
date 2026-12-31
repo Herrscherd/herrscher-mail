@@ -277,29 +277,11 @@ func (o *outbox) saveLink(record mailbox.Outgoing, change func(mailbox.Outgoing)
 	return saved, nil
 }
 
-func (o *outbox) settleAfterDrive(ctx context.Context, record mailbox.Outgoing, cause error) error {
-	if record.HasLinks() && unwindable(cause) {
-		var unwindErr error
-		record, unwindErr = o.unwind(ctx, record)
-		cause = errors.Join(cause, unwindErr)
-	}
-	return o.settle(record, cause)
-}
-
-func unwindable(cause error) bool {
-	var failure *linkFailure
-	return errors.As(cause, &failure) || errors.Is(cause, errSendRefused)
-}
-
-func (o *outbox) unwind(ctx context.Context, record mailbox.Outgoing) (mailbox.Outgoing, error) {
-	if len(record.Revocations()) == 0 {
-		return record, nil
-	}
+func (o *outbox) unwind(ctx context.Context, record mailbox.Outgoing) mailbox.Outgoing {
 	peers, err := o.box.drivePeers(ctx)
 	if err != nil {
-		return record, err
+		return record
 	}
-	var errs []error
 	for index := range record.Links {
 		grant, ok := revocationOf(record, index)
 		if !ok {
@@ -307,21 +289,21 @@ func (o *outbox) unwind(ctx context.Context, record mailbox.Outgoing) (mailbox.O
 		}
 		file, err := driveapi.NewStoredFile(grant.Ref)
 		if err != nil {
-			errs = append(errs, err)
 			continue
 		}
 		shared := driveapi.Shared{File: file, Grants: grantsOf(grant.Addresses)}
-		err = o.guard.writeRemote(ctx, func() error { return peers.sharer.Unshare(ctx, shared) })
-		if err != nil {
-			errs = append(errs, err)
+		if err := o.guard.writeRemote(ctx, func() error { return peers.sharer.Unshare(ctx, shared) }); err != nil {
 			continue
 		}
-		record, err = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
+		next, err := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
 			return current.WithoutGrants(index, grant.Addresses)
 		})
-		errs = append(errs, err)
+		if err != nil {
+			continue
+		}
+		record = next
 	}
-	return record, errors.Join(errs...)
+	return record
 }
 
 func revocationOf(record mailbox.Outgoing, index int) (mailbox.LinkGrant, bool) {
@@ -359,11 +341,11 @@ func (o *outbox) releaseAccess(record mailbox.Outgoing) (mailbox.Outgoing, error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), driveTimeout)
 	defer cancel()
-	released, unwindErr := o.unwind(ctx, record)
+	released := o.unwind(ctx, record)
 	if len(released.Revocations()) == 0 {
-		return released, unwindErr
+		return released, nil
 	}
-	return released, errors.Join(unwindErr, o.guard.raise(o.store, linkAccessNotice(released)))
+	return released, o.guard.raise(o.store, linkAccessNotice(released))
 }
 
 func linkAccessNotice(record mailbox.Outgoing) mailbox.Notice {

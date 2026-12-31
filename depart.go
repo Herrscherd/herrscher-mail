@@ -72,12 +72,12 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if record.HasLinks() {
 		record, err = o.driveLinks(ctx, record)
 		if err != nil {
-			return o.settleAfterDrive(ctx, record, err)
+			return o.settle(record, err)
 		}
 	}
 	composed, err := o.outgoingBytes(record, time.Now(), link.carriesBcc())
 	if err != nil {
-		return o.settleAfterDrive(ctx, record, err)
+		return o.settle(record, err)
 	}
 	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
@@ -86,7 +86,7 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 		})
 	}
 	if sendErr != nil {
-		return o.settleAfterDrive(ctx, record, sendErr)
+		return o.settle(record, sendErr)
 	}
 	copyPending := link.needsSentCopy()
 	settleErr := o.markSent(record, copyPending)
