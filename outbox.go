@@ -160,10 +160,14 @@ func (o *outbox) cancelOutgoing(identifier string, now time.Time) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoOutgoing)
 	}
-	return errors.Join(o.cancelWith(identifier, now), o.completeReturn(identifier))
+	return o.cancelWith(identifier, now)
 }
 
 func (o *outbox) cancelWith(identifier string, now time.Time) error {
+	return errors.Join(o.cancelOpen(identifier, now), o.completeReturn(identifier))
+}
+
+func (o *outbox) cancelOpen(identifier string, now time.Time) error {
 	return o.guard.mutate([]string{identifier}, func() error {
 		record, err := o.store.Outgoing(identifier)
 		if err != nil {

@@ -40,7 +40,7 @@ func (o *outbox) departOne(ctx context.Context, identifier string) error {
 	now := time.Now()
 	switch record.Next(now) {
 	case mailbox.StepDepart:
-		return errors.Join(o.depart(ctx, identifier), o.completeReturn(identifier))
+		return o.depart(ctx, identifier)
 	case mailbox.StepSettleStale:
 		return o.settleStale(identifier)
 	case mailbox.StepFinishReturn:
@@ -53,6 +53,10 @@ func (o *outbox) departOne(ctx context.Context, identifier string) error {
 }
 
 func (o *outbox) depart(ctx context.Context, identifier string) error {
+	return errors.Join(o.departWaiting(ctx, identifier), o.completeReturn(identifier))
+}
+
+func (o *outbox) departWaiting(ctx context.Context, identifier string) error {
 	due, err := o.dueOutgoing(identifier, time.Now())
 	if err != nil || !due {
 		return err
