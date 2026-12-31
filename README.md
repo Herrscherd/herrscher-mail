@@ -152,7 +152,8 @@ Sync:
   removal plus an addition, which is a new identity: rules see the moved message as new,
   and a snooze or a label set locally on the old identity does not follow it.
   A reminder lost that way, or because the message was deleted elsewhere, raises an
-  operator notice that gives its date.
+  operator notice that gives its date. A move to the trash or the spam by another client
+  raises it too: a pass sees the message leave before it knows where it went.
 - A rule never runs on a provisional copy, nor on an entry kept from an older UIDVALIDITY:
   it waits for the entry that has its place on the server. A rule that already ran on the
   origin message therefore does not run again after a move made by this client.

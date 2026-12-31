@@ -472,26 +472,29 @@ func TestIMAPReminderSurvivesAnExclusionAddedThenLifted(t *testing.T) {
 }
 
 func TestIMAPReminderLostOutsideTheBoxIsReportedOnce(t *testing.T) {
-	fake := newFakeIMAP(t, true, false)
-	fake.setMoveSupport(true, true)
-	config, a, message, _ := imapWriteMailbox(t, fake)
-	archive := fake.addFolder("Archive", imapFolderArchive)
-	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
-	if _, err := snooze(t.Context(), a, call); err != nil {
-		t.Fatalf("snooze = %v, want nil", err)
+	for name, attrs := range map[string]string{"another folder": `\HasNoChildren`, "the trash": `\Trash`, "the spam": `\Junk`} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeIMAP(t, true, false)
+			fake.setMoveSupport(true, true)
+			config, a, message, _ := imapWriteMailbox(t, fake)
+			archive := fake.addFolder("Archive", imapFolderArchive)
+			other := fake.addFolder("Other", attrs)
+			until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+			call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+			if _, err := snooze(t.Context(), a, call); err != nil {
+				t.Fatalf("snooze = %v, want nil", err)
+			}
+			wantLostReminders(t, syncIMAP(t, a))
+			fake.remove(archive, fake.uidsIn(archive)[0])
+			fake.add(other, fakeRawDated("alice@example.test", "Colis"))
+			syncIMAP(t, a)
+			lib := syncIMAP(t, a)
+			if snoozesOf(t, lib).Holds(message.ID) {
+				t.Fatal("the reminder is still held for a message that left")
+			}
+			wantLostReminders(t, lib, until)
+		})
 	}
-	lib := syncIMAP(t, a)
-	wantLostReminders(t, lib)
-	other := fake.addFolder("Other", `\HasNoChildren`)
-	fake.remove(archive, fake.uidsIn(archive)[0])
-	fake.add(other, fakeRawDated("alice@example.test", "Colis"))
-	syncIMAP(t, a)
-	lib = syncIMAP(t, a)
-	if snoozesOf(t, lib).Holds(message.ID) {
-		t.Fatal("the reminder is still held for a message that left")
-	}
-	wantLostReminders(t, lib, until)
 }
 
 func wantLostReminders(t *testing.T, lib *library, dates ...string) {
