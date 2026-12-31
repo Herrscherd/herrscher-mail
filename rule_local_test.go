@@ -237,6 +237,25 @@ func TestUnreadablePDFIsReportedEachPassAndKept(t *testing.T) {
 	if drive.depositCount() != 0 {
 		t.Errorf("deposits = %d, an unreadable PDF is never deposited", drive.depositCount())
 	}
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.updateNotices(func(state *mailbox.NoticeState) bool {
+		state.Deliver(state.Pending)
+		return state.Acknowledge(noticeIDs(state.Pending))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := noticeIDs(heldNotices(t, config)); slices.Contains(ids, depositNoticeID("unreadable", "bad", "1")) {
+		t.Fatalf("notices = %v, the operator has seen the notice", ids)
+	}
+	if err := syncErr(conn, config, fake); err != nil {
+		t.Errorf("second pass error = %v", err)
+	}
+	if ids := noticeIDs(heldNotices(t, config)); !slices.Contains(ids, depositNoticeID("unreadable", "bad", "1")) {
+		t.Errorf("notices = %v, want the unreadable PDF named again by the next pass", ids)
+	}
 }
 
 func TestLocalActionsAreNotReplayedAndRemovingTheRuleUndoesNothing(t *testing.T) {
@@ -266,6 +285,19 @@ func TestLocalActionsAreNotReplayedAndRemovingTheRuleUndoesNothing(t *testing.T)
 	}
 	if drive.depositCount() != 1 {
 		t.Errorf("deposits = %d after the rule is removed, want no new deposit", drive.depositCount())
+	}
+	if err := setRule(instance, config, "shop", "project:Dossier,group:achats,file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, fake)
+	if members := storedMembers(t, config); len(members) != 1 {
+		t.Errorf("members = %d after the rule is set again on a seen message, want one", len(members))
+	}
+	if links := storedLinksOf(t, config, "p1"); len(links) != 2 {
+		t.Errorf("links = %+v after the rule is set again, want no replayed link", links)
+	}
+	if drive.depositCount() != 1 {
+		t.Errorf("deposits = %d after the rule is set again, want no replayed deposit", drive.depositCount())
 	}
 }
 
