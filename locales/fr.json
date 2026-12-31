@@ -1322,7 +1322,7 @@
   {
     "id": "mail.op.link",
     "description": "Aide de l'opération link",
-    "other": "relier un message à une session, une issue, un événement, un fichier de drive ou un projet, en local seulement"
+    "other": "relier un message à une session, une issue, un événement, un dossier de drive ou un projet, en local seulement"
   },
   {
     "id": "mail.op.unlink",
@@ -1366,8 +1366,8 @@
   },
   {
     "id": "mail.error.bad_drive_link",
-    "description": "Erreur pour un fichier de drive qui n'est pas une connexion, deux-points et un chemin relatif",
-    "other": "un fichier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026"
+    "description": "Erreur pour un dossier de drive qui n'est pas une connexion, deux-points et un chemin relatif",
+    "other": "un dossier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026"
   },
   {
     "id": "mail.error.bad_project_link",

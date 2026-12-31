@@ -27,7 +27,7 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	links, err := lib.Links()
+	showLinks, err := linkViewer(lib)
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
@@ -44,7 +44,7 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 			return connector.OperationOutput{}, err
 		}
 		view := full(stored, layout)
-		view.Links = linkViewsOf(links, stored.ID)
+		showLinks(&view)
 		listing.Messages = append(listing.Messages, view)
 	}
 	index := mailbox.VisibleIndex(visible)

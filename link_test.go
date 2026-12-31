@@ -353,8 +353,15 @@ func TestAnUnreadableLinksFileIsReportedByEachPassAndKept(t *testing.T) {
 	if _, err := runDigestOp(t, instance, config, operationLinks, nil); !errors.Is(err, ErrLinksUnreadable) {
 		t.Fatalf("links error = %v, want ErrLinksUnreadable", err)
 	}
-	if _, err := instance.Run(context.Background(), operationRead, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "l1"})); !errors.Is(err, ErrLinksUnreadable) {
-		t.Fatalf("read error = %v, want ErrLinksUnreadable", err)
+	output, err := instance.Run(context.Background(), operationRead, editCall(t, config, mailbox.FolderAll, map[string]string{paramID: "l1"}))
+	if err != nil {
+		t.Fatalf("read = %v, want the message shown", err)
+	}
+	if view := decoded[fullMessage](t, output.Data); view.ID != "l1" || !view.LinksUnreadable {
+		t.Fatalf("read = %+v, want l1 with its links said unreadable", view)
+	}
+	if listing := mustThreadOf(t, instance, config, "l1"); len(listing.Messages) == 0 || !listing.Messages[0].LinksUnreadable {
+		t.Fatalf("thread = %+v, want its messages with their links said unreadable", listing.Messages)
 	}
 }
 

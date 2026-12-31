@@ -8,58 +8,59 @@ import (
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
+	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
 const (
-	operationLink    = "link"
-	operationUnlink  = "unlink"
-	operationLinks   = "links"
-	paramType        = "type"
-	paramTarget      = "target"
-	textType         = "Type"
-	linkSession      = "session"
-	linkIssue        = "issue"
-	linkEvent        = "event"
-	linkDrive        = "drive"
-	linkProject      = "project"
-	keyBadLinkType   = "mail.error.bad_link_type"
-	keyBadSession    = "mail.error.bad_session_link"
-	keyBadIssue      = "mail.error.bad_issue_link"
-	keyBadEvent      = "mail.error.bad_event_link"
-	keyBadDrive      = "mail.error.bad_drive_link"
-	keyBadProject    = "mail.error.bad_project_link"
-	keyLinkTooLarge  = "mail.error.link_too_large"
-	keyLinkTypeNeed  = "mail.error.link_type_needed"
-	keyTooManyLinks  = "mail.error.too_many_links"
-	keyLinksFull     = "mail.error.links_full"
-	keyNoLink        = "mail.error.no_link"
-	keyLinksUnread   = "mail.error.links_unreadable"
-	keyLinksEmpty    = "mail.links.empty"
-	keyLinksCut      = "mail.links.truncated"
-	keyReadLink      = "mail.read.link"
-	paramLinkLimit   = "Limit"
-	paramTargetBytes = "TargetBytes"
-	paramMax         = "Max"
+	operationLink     = "link"
+	operationUnlink   = "unlink"
+	operationLinks    = "links"
+	paramType         = "type"
+	paramTarget       = "target"
+	textType          = "Type"
+	linkSession       = "session"
+	linkIssue         = "issue"
+	linkEvent         = "event"
+	linkDrive         = "drive"
+	linkProject       = "project"
+	keyBadLinkType    = "mail.error.bad_link_type"
+	keyBadSessionLink = "mail.error.bad_session_link"
+	keyBadIssueLink   = "mail.error.bad_issue_link"
+	keyBadEventLink   = "mail.error.bad_event_link"
+	keyBadDriveLink   = "mail.error.bad_drive_link"
+	keyBadProjectLink = "mail.error.bad_project_link"
+	keyLinkTooLarge   = "mail.error.link_too_large"
+	keyLinkTypeNeed   = "mail.error.link_type_needed"
+	keyTooManyLinks   = "mail.error.too_many_links"
+	keyLinksFull      = "mail.error.links_full"
+	keyNoLink         = "mail.error.no_link"
+	keyLinksUnread    = "mail.error.links_unreadable"
+	keyLinksEmpty     = "mail.links.empty"
+	keyLinksCut       = "mail.links.truncated"
+	keyReadLink       = "mail.read.link"
+	paramLinkLimit    = "Limit"
+	paramTargetBytes  = "TargetBytes"
+	paramMax          = "Max"
 )
 
 // ErrBadLinkType refuses a link type that is not one of the five.
 var ErrBadLinkType = &messageError{text: "a link type is session, issue, event, drive or project", key: keyBadLinkType}
 
 // ErrBadSessionLink refuses a session identifier with a space or a control character.
-var ErrBadSessionLink = &messageError{text: "a session is an identifier without spaces or control characters", key: keyBadSession}
+var ErrBadSessionLink = &messageError{text: "a session is an identifier without spaces or control characters", key: keyBadSessionLink}
 
 // ErrBadIssueLink refuses a target that is neither owner/repo#number nor an https address of an issue or a pull request.
-var ErrBadIssueLink = &messageError{text: "an issue is owner/repo#number, or an https address of an issue or a pull request", key: keyBadIssue}
+var ErrBadIssueLink = &messageError{text: "an issue is owner/repo#number, or an https address of an issue or a pull request", key: keyBadIssueLink}
 
 // ErrBadEventLink refuses an event that is not a connection name, a colon and an identifier.
-var ErrBadEventLink = &messageError{text: "an event is a connection name, a colon, then the event identifier, such as work:evt123", key: keyBadEvent}
+var ErrBadEventLink = &messageError{text: "an event is a connection name, a colon, then the event identifier, such as work:evt123", key: keyBadEventLink}
 
-// ErrBadDriveLink refuses a drive file that is not a connection name, a colon and a relative folder path without "..".
-var ErrBadDriveLink = &messageError{text: "a drive file is a connection name, a colon, then a relative path without .., such as main:Projects/2026", key: keyBadDrive}
+// ErrBadDriveLink refuses a drive folder that is not a connection name, a colon and a relative folder path without "..".
+var ErrBadDriveLink = &messageError{text: "a drive folder is a connection name, a colon, then a relative path without .., such as main:Projects/2026", key: keyBadDriveLink}
 
 // ErrBadProjectLink refuses a project name with a control character.
-var ErrBadProjectLink = &messageError{text: "a project is a name without control characters", key: keyBadProject}
+var ErrBadProjectLink = &messageError{text: "a project is a name without control characters", key: keyBadProjectLink}
 
 // ErrLinkTooLarge refuses a target over the bound of bytes.
 var ErrLinkTooLarge = &messageError{
@@ -163,4 +164,15 @@ func (l *library) Links() (mailbox.LinkSet, error) {
 		return nil, errors.Join(ErrLinksUnreadable, err)
 	}
 	return set, nil
+}
+
+func linkViewer(lib *library) (func(*fullMessage), error) {
+	set, err := lib.Links()
+	if err != nil && !errors.Is(err, disk.ErrCorrupt) {
+		return nil, err
+	}
+	return func(view *fullMessage) {
+		view.Links = linkViewsOf(set, view.ID)
+		view.LinksUnreadable = err != nil
+	}, nil
 }

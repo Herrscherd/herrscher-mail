@@ -1322,7 +1322,7 @@
   {
     "id": "mail.op.link",
     "description": "Help of the operation link",
-    "other": "link a message to a session, an issue, an event, a drive file or a project, locally only"
+    "other": "link a message to a session, an issue, an event, a drive folder or a project, locally only"
   },
   {
     "id": "mail.op.unlink",
@@ -1366,8 +1366,8 @@
   },
   {
     "id": "mail.error.bad_drive_link",
-    "description": "Error for a drive file that is not a connection, a colon and a relative path",
-    "other": "a drive file is a connection name, a colon, then a relative path without .., such as main:Projects/2026"
+    "description": "Error for a drive folder that is not a connection, a colon and a relative path",
+    "other": "a drive folder is a connection name, a colon, then a relative path without .., such as main:Projects/2026"
   },
   {
     "id": "mail.error.bad_project_link",

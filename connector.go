@@ -216,12 +216,12 @@ func read(_ context.Context, box *account, call connector.OperationCall) (connec
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	links, err := lib.Links()
+	showLinks, err := linkViewer(lib)
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
 	view := full(message, layout)
-	view.Links = linkViewsOf(links, message.ID)
+	showLinks(&view)
 	return connector.OperationOutput{Data: view}, nil
 }
 

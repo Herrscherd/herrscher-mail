@@ -29,12 +29,13 @@ type summary struct {
 type fullMessage struct {
 	summary
 
-	To          string               `json:"to"`
-	Cc          string               `json:"cc"`
-	Body        string               `json:"body"`
-	Truncated   bool                 `json:"truncated"`
-	Attachments []mailbox.Attachment `json:"attachments"`
-	Links       []linkView           `json:"links,omitempty"`
+	To              string               `json:"to"`
+	Cc              string               `json:"cc"`
+	Body            string               `json:"body"`
+	Truncated       bool                 `json:"truncated"`
+	Attachments     []mailbox.Attachment `json:"attachments"`
+	Links           []linkView           `json:"links,omitempty"`
+	LinksUnreadable bool                 `json:"links_unreadable,omitempty"`
 }
 
 type listing struct {
@@ -167,6 +168,9 @@ func messageText(view connector.TextView, message fullMessage) string {
 		}))
 	}
 	head = append(head, linkLines(view, message.Links)...)
+	if message.LinksUnreadable {
+		head = append(head, view.Text(keyLinksUnread, nil))
+	}
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
 	if message.Truncated {
 		text += "\n\n" + view.Text("mail.read.truncated", nil)

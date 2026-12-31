@@ -1022,7 +1022,7 @@ and the excluded messages still leave the store.
 
 ## Links
 
-The box can link a message to a session, an issue, an event, a drive file or a project. A
+The box can link a message to a session, an issue, an event, a drive folder or a project. A
 link is kept locally in `links.json`. Nothing is sent to the mail server or to the target:
 the plugin is not given the sessions, issues, events or projects, so it checks the form of
 a target and writes it in its normalized form, and never checks that the target exists.
@@ -1065,9 +1065,10 @@ even when the message left the store before the exclusion was set. A pass erases
 another reason. A write drops the links whose message has left the store. Two links set at the
 same time are both kept.
 
-A `links.json` that cannot be read is reported by each pass and by each operation on links,
-`read` and `thread` included. It is kept as it is, does not stop the pass, and the excluded
-messages still leave the store.
+A `links.json` that cannot be read is reported by each pass and refuses each operation on
+links. `read` and `thread` still show the messages and say that their links cannot be read.
+The file is kept as it is, does not stop the pass, and the excluded messages still leave
+the store.
 
 ## Errors
 
