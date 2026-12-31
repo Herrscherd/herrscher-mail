@@ -1923,5 +1923,35 @@
     "id": "mail.param.week_since",
     "description": "Text of mail.param.week_since",
     "other": "the first day of the week, as a date or an RFC 3339 instant, seven days ago by default"
+  },
+  {
+    "id": "mail.groups.empty",
+    "description": "Text of mail.groups.empty",
+    "other": "no group in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.groups.line",
+    "description": "Text of mail.groups.line",
+    "other": "{{.Name}}: {{.Messages}} messages, {{.Unread}} unread"
+  },
+  {
+    "id": "mail.group.head",
+    "description": "Text of mail.group.head",
+    "other": "{{.Name}}: {{.Total}} messages"
+  },
+  {
+    "id": "mail.member.line",
+    "description": "Text of mail.member.line",
+    "other": "  {{.Date}} {{.From}}: {{.Subject}}"
+  },
+  {
+    "id": "mail.week.head",
+    "description": "Text of mail.week.head",
+    "other": "from {{.Start}} to {{.End}}: {{.Total}} messages"
+  },
+  {
+    "id": "mail.week.empty",
+    "description": "Text of mail.week.empty",
+    "other": "no grouped message from {{.Start}} to {{.End}}"
   }
 ]

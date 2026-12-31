@@ -789,7 +789,8 @@ creates a rule that stars the messages about a parcel:
     rule-set name=shop query=Colis actions=star
 
 Actions are comma-separated: `star`, `unstar`, `read`, `unread`, `archive`,
-`trash`, `label:<name>` and `unlabel:<name>`. A rule acts only on your own
+`trash`, `label:<name>`, `unlabel:<name>`, `project:<name>`, `group:<name>` and
+`file-pdf`, the last three described under Local actions and PDFs. A rule acts only on your own
 labels. System labels such as `INBOX`, `SPAM` or `TRASH` are refused, both when
 the rule is set and when it applies. `archive` and `trash` are the actions that
 move a message. A label whose name contains a comma is refused, because the
@@ -864,6 +865,41 @@ reported by the sync and no rule applies, but messages still arrive. A corrupt
 horizon closes the arriving messages (no rule applies to them) and is reported
 while the mailbox has rules. A message whose stored copy is unreadable is
 fetched again and treated as handled, so no rule replays on it.
+
+### Local actions and PDFs
+
+`project:<name>` links the message to a project, as the `link` operation does with the
+type `project`. `group:<name>` files the message in a local group: a name is 1 to 64
+bytes, with no space at its edges, no control or invisible character, and no comma.
+`file-pdf` deposits each PDF of the message on the drive named by the `drive` setting,
+in its offered folder, under the unique name that `attach --as link` gives a file, and
+links the message to that file with a `drive` link. A part is a PDF when its declared type
+is `application/pdf` and its content begins with `%PDF-`. `rule-set` refuses `file-pdf`
+while no drive is set. No rule shares a file or sends a message.
+
+Each local action applies once to each message, like every rule action. A group, a link
+and a PDF record are each kept once, so running the action again changes nothing, and
+removing a rule undoes none of them.
+
+A PDF is deposited on the passes that follow the rule, at most 5 files and 50 MiB per
+pass; the rest waits for the next pass. Its record is written before the drive is called.
+A drive that refuses before the file leaves puts the PDF back in line for the next pass.
+When the outcome is unknown, or the sync stops during the call, the PDF is never sent
+again, and the operator gets a notice naming the file. A PDF that cannot be read stays
+recorded, and its notice comes back on each pass. A failing action does not stop the
+other actions of its rule, and the operator is told once per rule.
+
+- `groups` lists the groups with their message and unread counts.
+- `group` lists the messages of one group, newest first.
+- `week` summarises the groups of the seven days before now, or of the seven days from
+  `since` (a date), at most 20 groups and 50 messages per group. A scheduled task can read
+  it and write the summary with `day-write`.
+
+The box holds at most 50 groups, 5000 grouped messages and 500 PDF records. A message of
+an excluded domain is in none of these: its memberships, PDF records, notices and links
+are erased by the next pass that reads the server, even when the message has already left
+the store. A group listing keeps what it showed when the message was filed, so eviction
+does not change it.
 
 ## Follow-ups
 

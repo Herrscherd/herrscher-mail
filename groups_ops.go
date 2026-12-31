@@ -2,8 +2,10 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	contracts "github.com/Herrscherd/herrscher-contracts"
@@ -19,6 +21,14 @@ const (
 	paramGroupName  = "name"
 	keyBadGroupName = "mail.error.bad_group_name"
 	keyNoGroup      = "mail.error.no_group"
+	keyGroupsEmpty  = "mail.groups.empty"
+	keyGroupsLine   = "mail.groups.line"
+	keyGroupHead    = "mail.group.head"
+	keyMemberLine   = "mail.member.line"
+	keyWeekHead     = "mail.week.head"
+	keyWeekEmpty    = "mail.week.empty"
+	textStart       = "Start"
+	textEnd         = "End"
 	maxWeekGroups   = 20
 	maxWeekMessages = 50
 	weekSpan        = 7 * 24 * time.Hour
@@ -187,13 +197,65 @@ func weekOp(_ context.Context, box *account, call connector.OperationCall) (conn
 	return connector.OperationOutput{Data: listing}, nil
 }
 
+func groupsText(view connector.TextView) (string, error) {
+	var listing groupsListing
+	if err := json.Unmarshal(view.Data, &listing); err != nil {
+		return "", err
+	}
+	if len(listing.Groups) == 0 {
+		return view.Text(keyGroupsEmpty, map[string]any{textMailbox: view.Target.String()}), nil
+	}
+	lines := make([]string, 0, len(listing.Groups))
+	for _, group := range listing.Groups {
+		lines = append(lines, view.Text(keyGroupsLine, map[string]any{textName: group.Name, "Messages": group.Messages, "Unread": group.Unread}))
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func groupText(view connector.TextView) (string, error) {
+	var listing groupListing
+	if err := json.Unmarshal(view.Data, &listing); err != nil {
+		return "", err
+	}
+	lines := []string{view.Text(keyGroupHead, map[string]any{textName: listing.Name, textTotal: listing.Total})}
+	return strings.Join(append(lines, memberLines(view, listing.Entries)...), "\n"), nil
+}
+
+func weekText(view connector.TextView) (string, error) {
+	var listing weekListing
+	if err := json.Unmarshal(view.Data, &listing); err != nil {
+		return "", err
+	}
+	if len(listing.Groups) == 0 {
+		return view.Text(keyWeekEmpty, map[string]any{textStart: dayOf(listing.Start), textEnd: dayOf(listing.End)}), nil
+	}
+	lines := []string{view.Text(keyWeekHead, map[string]any{textStart: dayOf(listing.Start), textEnd: dayOf(listing.End), textTotal: listing.Total})}
+	for _, group := range listing.Groups {
+		lines = append(lines, view.Text(keyGroupHead, map[string]any{textName: group.Name, textTotal: group.Total}))
+		lines = append(lines, memberLines(view, group.Messages)...)
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+func memberLines(view connector.TextView, entries []memberEntry) []string {
+	lines := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		lines = append(lines, view.Text(keyMemberLine, map[string]any{"Date": entry.Date.UTC().Format(time.RFC3339), "From": entry.From, "Subject": entry.Subject}))
+	}
+	return lines
+}
+
+func dayOf(instant time.Time) string {
+	return instant.UTC().Format(time.DateOnly)
+}
+
 func groupOperations() []connector.Operation[*account] {
 	return []connector.Operation[*account]{
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationGroups, Help: "mail.op.groups", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, groupsOp),
+		}, groupsOp).WithText(shownText(groupsText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationGroup, Help: "mail.op.group", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params: []connector.OperationParam{
@@ -201,11 +263,11 @@ func groupOperations() []connector.Operation[*account] {
 				{Name: paramGroupName, Help: "mail.param.group_name", Role: connector.ParamValue, Required: true},
 			},
 			MaxDataBytes: listDataBytes,
-		}, groupOp),
+		}, groupOp).WithText(shownText(groupText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationWeek, Help: "mail.op.week", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam(), choiceParam(paramSince, "mail.param.week_since", false)},
 			MaxDataBytes: listDataBytes,
-		}, weekOp),
+		}, weekOp).WithText(shownText(weekText)),
 	}
 }
