@@ -86,6 +86,7 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 		triageOperations(),
 		dayOperations(),
 		linkOperations(),
+		groupOperations(),
 	)
 	return connector.New(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),

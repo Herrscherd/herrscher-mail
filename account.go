@@ -175,7 +175,7 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	erasure := guard.hold(func() error {
-		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib))
+		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib), a.eraseExcludedMembers(lib), a.eraseExcludedDeposits(guard, lib))
 	})
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)
@@ -183,9 +183,10 @@ func (a *account) sync(ctx context.Context) error {
 	started := guard.now()
 	passStarted := a.clock()
 	complete, passErr := a.pass(ctx, lib, depart)
+	depositErr := a.depositFiles(ctx, lib, guard)
 	report := &syncReport{started: passStarted, failed: passErr != nil || !complete}
 	followErr := a.followUp(guard, a.clock(), report)
-	return errors.Join(departErr, erasure, passErr, followErr, a.tidy(guard, lib, started))
+	return errors.Join(departErr, erasure, passErr, depositErr, followErr, a.tidy(guard, lib, started))
 }
 
 func (a *account) pass(ctx context.Context, lib *library, between func()) (bool, error) {
@@ -235,6 +236,14 @@ func (a *account) evict(lib *library) error {
 	for _, link := range links {
 		protected.Protect(link.Message)
 	}
+	deposits, err := lib.Deposits()
+	if errors.Is(err, ErrDepositsUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	protected.Protect(deposits.Protected()...)
 	owed, err := a.owedReplies(lib)
 	if errors.Is(err, ErrTriageUnreadable) {
 		return nil

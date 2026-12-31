@@ -217,6 +217,17 @@ operation links help=mail.op.links resource=boîte effect=read proposable=false 
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param type help=mail.param.type role=value required=false operator_only=false
   param target help=mail.param.target role=value required=false operator_only=false
+operation groups help=mail.op.groups resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation group help=mail.op.group resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param name help=mail.param.group_name role=value required=true operator_only=false
+operation week help=mail.op.week resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param since help=mail.param.week_since role=value required=false operator_only=false
+operation group-remove help=mail.op.group_remove resource=boîte effect=admin proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param name help=mail.param.group_name role=value required=true operator_only=false
 hook holds present=true
 hook forget present=true
 hook tool present=false

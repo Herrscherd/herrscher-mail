@@ -86,6 +86,11 @@ func (s *rulesPass) commitRules(ctx context.Context, verdicts []mailbox.Verdict,
 	if err != nil {
 		return err
 	}
+	localErr := s.applyLocal(verdicts)
+	return errors.Join(localErr, s.commitLabels(ctx, verdicts, observed))
+}
+
+func (s *rulesPass) commitLabels(ctx context.Context, verdicts []mailbox.Verdict, observed uint64) error {
 	var markOnly, active []mailbox.Verdict
 	for index := range verdicts {
 		verdict := verdicts[index]
@@ -220,7 +225,7 @@ func (l *library) forgetRule(name string) error {
 	entries := l.List()
 	for index := range entries {
 		entry := entries[index]
-		if !slices.Contains(entry.RulesSeen, name) && !slices.Contains(entry.RulesMatched, name) {
+		if !slices.Contains(entry.RulesSeen, name) && !slices.Contains(entry.RulesMatched, name) && !slices.Contains(entry.RulesLocal, name) {
 			continue
 		}
 		message, err := l.Get(entry.ID)
@@ -250,6 +255,8 @@ func carryRules(message mailbox.Message, lib *library) (mailbox.Message, error) 
 	}
 	message.RulesSeen = previous.RulesSeen
 	message.RulesMatched = previous.RulesMatched
+	message.RulesLocal = previous.RulesLocal
+	message.RulesStarted = previous.RulesStarted
 	message.RulesClosed = previous.RulesClosed
 	return message, nil
 }

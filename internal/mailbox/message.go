@@ -63,6 +63,8 @@ type Message struct {
 	AddressesCut  bool         `json:"addresses_cut"`
 	RulesSeen     []string     `json:"rules_seen,omitempty"`
 	RulesMatched  []string     `json:"rules_matched,omitempty"`
+	RulesLocal    []string     `json:"rules_local,omitempty"`
+	RulesStarted  []string     `json:"rules_started,omitempty"`
 	RulesClosed   bool         `json:"rules_closed,omitempty"`
 	AutoSubmitted string       `json:"auto_submitted,omitempty"`
 	ContentType   string       `json:"content_type,omitempty"`

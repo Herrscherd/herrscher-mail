@@ -67,6 +67,8 @@ type fakeGmail struct {
 	sendAs        []map[string]any
 	sendAsFailing bool
 	attachments   map[string][]byte
+
+	attachmentStatus int
 }
 
 type failure struct {
@@ -393,6 +395,10 @@ func (f *fakeGmail) writeMessage(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func (f *fakeGmail) writeAttachment(w http.ResponseWriter, messageID, attachmentID string) {
+	if f.attachmentStatus != 0 {
+		w.WriteHeader(f.attachmentStatus)
+		return
+	}
 	data, ok := f.attachments[messageID+"/"+attachmentID]
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)

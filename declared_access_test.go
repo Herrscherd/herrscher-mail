@@ -50,6 +50,10 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationUnlink:       {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationLinks:        {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationCompare:      {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationGroups:       {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationGroup:        {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationWeek:         {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationGroupRemove:  {Resource: resourceMailbox, Level: contracts.LevelAdmin},
 	}
 	operations := Connector().Operations()
 	if len(operations) != len(want) {

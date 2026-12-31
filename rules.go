@@ -89,6 +89,9 @@ func ruleSet(_ context.Context, box *account, call connector.OperationCall) (con
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
+	if checkErr := checkLocalActions(box, actions); checkErr != nil {
+		return connector.OperationOutput{}, checkErr
+	}
 	conditions, err := ruleConditionsOf(call)
 	if err != nil {
 		return connector.OperationOutput{}, err
@@ -125,6 +128,22 @@ func ruleSet(_ context.Context, box *account, call connector.OperationCall) (con
 		return connector.OperationOutput{}, err
 	}
 	return connector.OperationOutput{Data: viewOf(rule, labels)}, nil
+}
+
+func checkLocalActions(box *account, actions []string) error {
+	for _, token := range actions {
+		action, local := mailbox.ParseLocalAction(token)
+		switch {
+		case !local:
+		case action.Kind == mailbox.LocalPDF && box.drive.IsZero():
+			return ErrRuleNoDrive
+		case action.Kind == mailbox.LocalProject:
+			if _, err := normalizeTarget(linkProject, action.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func ruleRemove(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
