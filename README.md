@@ -1020,6 +1020,60 @@ have all left the store. A `digests.json` that cannot be read is reported by eac
 passes and by each operation on summaries, and is kept as it is: it does not stop the pass,
 and the excluded messages still leave the store.
 
+## Links
+
+The box can link a message to a session, an issue, an event, a drive folder or a project. A
+link is kept locally in `links.json`. Nothing is sent to the mail server or to the target:
+the plugin is not given the sessions, issues, events or projects, so it checks the form of
+a target and writes it in its normalized form, and never checks that the target exists.
+
+- `mail link` links a message. It names a folder, which must hold the message, the message
+  `id`, the `type` (`session`, `issue`, `event`, `drive` or `project`) and the `target`. Setting
+  a link that is already set is not a duplicate and not an error: the answer says `added:
+  false`.
+- `mail unlink` removes a link, named the same way. A link that is not there is an error.
+- `mail links` lists the links, the most recently set first, with the subject of their
+  message. The optional `type` filters by type. A `target` filter needs its `type`, since
+  the target is read in the form of that type. It lists at most 200 links, and the cut is
+  reported with the total.
+- `mail read` and `mail thread` show the links of each message.
+
+The target forms, each refused with an error that names the form expected:
+
+- `session`: an identifier without spaces.
+- `issue`: `owner/repo#number`, or an https address of an issue or a pull request. An address
+  on github.com is written `owner/repo#number`; any other address is kept as it was given.
+- `event`: `connection:identifier`, where the connection is a connection name, as for the
+  `calendar` setting.
+- `drive`: `connection:path`, where the path is relative, holds no `..` segment, and is
+  cleaned of its redundant slashes.
+- `project`: a name, trimmed of its blanks.
+
+No target holds a control character or an invisible format character, except, in a
+project name, the joiner between the two symbols of a composed emoji.
+
+A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
+Past a bound the operation is refused with an error, and no link is dropped.
+
+A link holds its message by the local identity of the message. A move made by the plugin
+with COPYUID keeps the link. A move made by another client, or one without COPYUID, appears
+as a new identity, as it does for a snooze: the link stays on the old identity and does not
+follow the message.
+
+A link to a message is answered like the message itself: `link`, `unlink` and `links` treat an
+excluded message as an absent one, and `read` and `thread` do not show it. When an exclusion
+covers a message with links, the next pass that reads the server erases those links from the
+disk, at the pace of the summaries. A link keeps the domains of its message, so it is erased
+even when the message left the store before the exclusion was set. A pass erases no link for
+another reason. A linked message is never evicted, and nothing is evicted while
+`links.json` cannot be read. A write drops the links whose message has left the store. Two
+links set at the same time are both kept.
+
+A `links.json` that cannot be read is reported by each pass and refuses each operation on
+links. `read` and `thread` still show the messages and say that their links cannot be read.
+The file is kept as it is, does not stop the pass, and the excluded messages still leave
+the store.
+
 ## Errors
 
 Every error an operator can see has a catalogue key in `locales/en.json` and

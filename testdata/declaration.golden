@@ -179,6 +179,22 @@ operation digest-remove help=mail.op.digest-remove resource=boîte effect=write 
   param id help=mail.param.id role=value required=true operator_only=false
 operation digests help=mail.op.digests resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation link help=mail.op.link resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+  param type help=mail.param.type role=value required=true operator_only=false
+  param target help=mail.param.target role=value required=true operator_only=false
+operation unlink help=mail.op.unlink resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+  param type help=mail.param.type role=value required=true operator_only=false
+  param target help=mail.param.target role=value required=true operator_only=false
+operation links help=mail.op.links resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param type help=mail.param.type role=value required=false operator_only=false
+  param target help=mail.param.target role=value required=false operator_only=false
 hook holds present=true
 hook forget present=true
 hook tool present=false

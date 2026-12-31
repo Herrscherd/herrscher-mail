@@ -83,6 +83,7 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 		sendOperations(probe),
 		followupOperations(),
 		digestOperations(),
+		linkOperations(),
 	)
 	return connector.New(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),
@@ -211,7 +212,14 @@ func read(_ context.Context, box *account, call connector.OperationCall) (connec
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	return connector.OperationOutput{Data: full(message, layout)}, nil
+	lib, err := box.openLibrary()
+	if err != nil {
+		return connector.OperationOutput{}, err
+	}
+	showLinks := linkViewer(lib)
+	view := full(message, layout)
+	showLinks(&view)
+	return connector.OperationOutput{Data: view}, nil
 }
 
 func labels(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {

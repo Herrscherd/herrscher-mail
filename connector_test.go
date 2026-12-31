@@ -83,6 +83,9 @@ func TestTheConnectorDeclaresReadDraftAndSendButOnlyReadsAreActive(t *testing.T)
 		operationDigest:       contracts.EffectWrite,
 		operationDigestRemove: contracts.EffectWrite,
 		operationDigests:      contracts.EffectRead,
+		operationLink:         contracts.EffectWrite,
+		operationUnlink:       contracts.EffectWrite,
+		operationLinks:        contracts.EffectRead,
 		operationSlots:        contracts.EffectWrite,
 	}
 	for name, want := range wantEffects {
