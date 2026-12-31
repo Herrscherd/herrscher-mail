@@ -96,7 +96,8 @@ func TestSendNeedsTheLinkAccessAcceptedAndNamesNoAddressInTheRefusal(t *testing.
 	if !errors.As(err, &pending) {
 		t.Fatalf("send = %v, want alerts pending", err)
 	}
-	if codes, _ := pending.MessageParams()["codes"].(string); !strings.Contains(codes, string(mailbox.AlertLinkAccess)) {
+	codes, isString := pending.MessageParams()["codes"].(string)
+	if !isString || !strings.Contains(codes, string(mailbox.AlertLinkAccess)) {
 		t.Errorf("codes = %v, want %s among them", codes, mailbox.AlertLinkAccess)
 	}
 	if strings.Contains(pending.Error(), "partner.test") {

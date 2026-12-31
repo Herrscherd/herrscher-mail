@@ -61,11 +61,11 @@ func readDraftEdit(call connector.OperationCall) draftEdit {
 	}
 }
 
-func draftWrite(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+func draftWrite(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
-	draft, err := box.drafting().writeDraft(readDraftEdit(call))
+	draft, err := box.drafting().writeDraft(ctx, readDraftEdit(call))
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
@@ -105,7 +105,7 @@ func draftRead(_ context.Context, box *account, call connector.OperationCall) (c
 	return connector.OperationOutput{Data: draft}, nil
 }
 
-func attach(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+func attach(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
@@ -119,7 +119,7 @@ func attach(_ context.Context, box *account, call connector.OperationCall) (conn
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
-	draft, err := box.drafting().attachFile(identifier, name, asLink, source)
+	draft, err := box.drafting().attachFile(ctx, identifier, name, asLink, source)
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
@@ -138,13 +138,13 @@ func attachmentAsLink(call connector.OperationCall) (bool, error) {
 	}
 }
 
-func detach(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+func detach(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	if err := requireDraftsFolder(call); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := box.drafting().detachFile(identifier, name)
+	draft, err := box.drafting().detachFile(ctx, identifier, name)
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
@@ -152,12 +152,12 @@ func detach(_ context.Context, box *account, call connector.OperationCall) (conn
 }
 
 func discard(open func(*account) *library) func(context.Context, *account, connector.OperationCall) (connector.OperationOutput, error) {
-	return func(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+	return func(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 		if err := requireDraftsFolder(call); err != nil {
 			return connector.OperationOutput{}, unsent(err)
 		}
 		identifier, _ := call.Value(paramID)
-		if err := box.drafting().discardDraft(open(box), identifier); err != nil {
+		if err := box.drafting().discardDraft(ctx, open(box), identifier); err != nil {
 			return connector.OperationOutput{}, err
 		}
 		return connector.OperationOutput{Data: editResult{Changed: 1}}, nil

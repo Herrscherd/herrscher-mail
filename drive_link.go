@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-rclone-drive/driveapi"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
-	"github.com/Herrscherd/herrscher-rclone-drive/driveapi"
 )
 
 const (
@@ -30,17 +30,17 @@ type drivePeers struct {
 	sharer    driveapi.Sharer
 }
 
-type linkFailure struct {
+type linkFailureError struct {
 	name    string
 	unknown bool
 	cause   error
 }
 
-func (e *linkFailure) Error() string {
+func (e *linkFailureError) Error() string {
 	return "a file sent as a link did not reach the drive"
 }
 
-func (e *linkFailure) Unwrap() error {
+func (e *linkFailureError) Unwrap() error {
 	return e.cause
 }
 
@@ -88,7 +88,7 @@ func requestedAddresses(draft mailbox.Draft) []string {
 }
 
 func (o *outbox) driveLinks(ctx context.Context, record mailbox.Outgoing) (mailbox.Outgoing, error) {
-	if action, _ := record.NextLink(); action == mailbox.LinkReady {
+	if next := record.NextLink(); next.Action == mailbox.LinkReady {
 		return record, nil
 	}
 	peers, err := o.box.drivePeers(ctx)
@@ -96,16 +96,17 @@ func (o *outbox) driveLinks(ctx context.Context, record mailbox.Outgoing) (mailb
 		if ctx.Err() != nil {
 			return record, errors.Join(connector.ErrUnsent, err)
 		}
-		return record, &linkFailure{name: record.OpenLinkName(), cause: errors.Join(errSendRefused, err)}
+		return record, &linkFailureError{name: record.OpenLinkName(), cause: errors.Join(errSendRefused, err)}
 	}
 	requested := requestedAddresses(record.Draft)
 	for {
-		action, index := record.NextLink()
+		next := record.NextLink()
+		action, index := next.Action, next.Index
 		switch action {
 		case mailbox.LinkReady:
 			return record, nil
 		case mailbox.LinkUnsettled:
-			return record, &linkFailure{name: record.Links[index].Name, unknown: true, cause: driveapi.ErrOutcomeUnknown}
+			return record, &linkFailureError{name: record.Links[index].Name, unknown: true, cause: driveapi.ErrOutcomeUnknown}
 		case mailbox.LinkDeposit:
 			record, err = o.depositLink(ctx, peers.depositor, record, index)
 		case mailbox.LinkShare:
@@ -121,7 +122,7 @@ func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, 
 	link := record.Links[index]
 	named := link.Name
 	failure := func(cause error, unknown bool) error {
-		return &linkFailure{name: named, unknown: unknown, cause: cause}
+		return &linkFailureError{name: named, unknown: unknown, cause: cause}
 	}
 	suffix, err := newDraftID()
 	if err != nil {
@@ -156,8 +157,11 @@ func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, 
 		return depositErr
 	})
 	if !called && errors.Is(err, connector.ErrUnsent) {
-		record, _ = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing { return current.ResetLink(index) })
-		return record, errors.Join(connector.ErrUnsent, err)
+		reset, resetErr := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing { return current.ResetLink(index) })
+		if resetErr != nil {
+			return reset, failure(errors.Join(connector.ErrUnsent, err, resetErr), true)
+		}
+		return reset, errors.Join(connector.ErrUnsent, err)
 	}
 	if err != nil {
 		unknown := called && (!errors.Is(err, connector.ErrUnsent) || ctx.Err() != nil)
@@ -175,7 +179,7 @@ func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, 
 func (o *outbox) shareLink(ctx context.Context, sharer driveapi.Sharer, record mailbox.Outgoing, index int, requested []string) (mailbox.Outgoing, error) {
 	link := record.Links[index]
 	failure := func(cause error, unknown bool) error {
-		return &linkFailure{name: firstNonEmpty(link.Deposit, link.Name), unknown: unknown, cause: cause}
+		return &linkFailureError{name: firstNonEmpty(link.Deposit, link.Name), unknown: unknown, cause: cause}
 	}
 	file, err := driveapi.NewStoredFile(link.Ref)
 	if err != nil {
@@ -200,24 +204,27 @@ func (o *outbox) shareLink(ctx context.Context, sharer driveapi.Sharer, record m
 		return shareErr
 	})
 	if !called && errors.Is(err, connector.ErrUnsent) {
-		record, _ = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing { return current.ResetShare(index) })
-		return record, errors.Join(connector.ErrUnsent, err)
+		reset, resetErr := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing { return current.ResetShare(index) })
+		if resetErr != nil {
+			return reset, failure(errors.Join(connector.ErrUnsent, err, resetErr), true)
+		}
+		return reset, errors.Join(connector.ErrUnsent, err)
 	}
 	if err != nil {
 		if called && (!refusedShare(err) || ctx.Err() != nil) {
 			return record, failure(errors.Join(errSendRefused, err), true)
 		}
-		record, _ = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
+		noted, noteErr := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
 			return current.NoteGrants(index, grantedAddresses(shared))
 		})
-		return record, failure(errors.Join(errSendRefused, err), false)
+		return noted, failure(errors.Join(errSendRefused, err, noteErr), noteErr != nil)
 	}
 	granted := grantedAddresses(shared)
 	if _, linkErr := mailbox.ParseLink(shared.Link); linkErr != nil {
-		record, _ = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
+		noted, noteErr := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
 			return current.NoteGrants(index, granted)
 		})
-		return record, failure(errors.Join(errSendRefused, linkErr), false)
+		return noted, failure(errors.Join(errSendRefused, linkErr, noteErr), noteErr != nil)
 	}
 	record, err = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
 		return current.FinishShare(index, shared.Link, granted)
@@ -293,7 +300,7 @@ func (o *outbox) unwind(ctx context.Context, record mailbox.Outgoing) mailbox.Ou
 			continue
 		}
 		shared := driveapi.Shared{File: file, Grants: grantsOf(grant.Addresses)}
-		if err := o.guard.writeRemote(ctx, func() error { return peers.sharer.Unshare(ctx, shared) }); err != nil {
+		if unshareErr := o.guard.writeRemote(ctx, func() error { return peers.sharer.Unshare(ctx, shared) }); unshareErr != nil {
 			continue
 		}
 		next, err := o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
@@ -324,7 +331,7 @@ func grantsOf(addresses []string) []driveapi.Grant {
 	return grants
 }
 
-func linkNotice(record mailbox.Outgoing, failure *linkFailure) mailbox.Notice {
+func linkNotice(record mailbox.Outgoing, failure *linkFailureError) mailbox.Notice {
 	kind, key := "refused", keyNoticeLinkRefused
 	switch {
 	case failure.unknown:
@@ -339,11 +346,11 @@ func linkNotice(record mailbox.Outgoing, failure *linkFailure) mailbox.Notice {
 	}
 }
 
-func (o *outbox) releaseAccess(record mailbox.Outgoing) (mailbox.Outgoing, error) {
+func (o *outbox) releaseAccess(ctx context.Context, record mailbox.Outgoing) (mailbox.Outgoing, error) {
 	if len(record.Revocations()) == 0 {
 		return record, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), driveTimeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), driveTimeout)
 	defer cancel()
 	released := o.unwind(ctx, record)
 	if len(released.Revocations()) == 0 {

@@ -28,36 +28,37 @@ func TestAQueuedMessageKeepsOneWaitingRecordPerLink(t *testing.T) {
 
 func TestTheNextLinkDepositsThenSharesThenIsReady(t *testing.T) {
 	record := linkedOutgoing("a.pdf")
-	if action, index := record.NextLink(); action != LinkDeposit || index != 0 {
-		t.Fatalf("NextLink = %v, %d, want a deposit of link 0", action, index)
+	if next := record.NextLink(); next.Action != LinkDeposit || next.Index != 0 {
+		t.Fatalf("NextLink = %v, %d, want a deposit of link 0", next.Action, next.Index)
 	}
 	record = record.StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "Herrscher/a-1f.pdf")
-	if action, index := record.NextLink(); action != LinkShare || index != 0 {
-		t.Fatalf("NextLink after the deposit = %v, %d, want a share", action, index)
+	if next := record.NextLink(); next.Action != LinkShare || next.Index != 0 {
+		t.Fatalf("NextLink after the deposit = %v, %d, want a share", next.Action, next.Index)
 	}
 	record = record.StartShare(0, []string{"bob@partner.test"}).FinishShare(0, "https://drive.google.com/file/d/x", []string{"bob@partner.test"})
-	if action, _ := record.NextLink(); action != LinkReady {
-		t.Fatalf("NextLink after the share = %v, want ready", action)
+	if next := record.NextLink(); next.Action != LinkReady {
+		t.Fatalf("NextLink after the share = %v, want ready", next.Action)
 	}
 }
 
 func TestAStartedButUnfinishedDriveCallIsUnsettledAndNeverReplayed(t *testing.T) {
 	deposit := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf")
-	if action, _ := deposit.NextLink(); action != LinkUnsettled {
-		t.Fatalf("NextLink with a deposit started = %v, want unsettled", action)
+	if next := deposit.NextLink(); next.Action != LinkUnsettled {
+		t.Fatalf("NextLink with a deposit started = %v, want unsettled", next.Action)
 	}
 	share := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref").StartShare(0, []string{"bob@partner.test"})
-	if action, _ := share.NextLink(); action != LinkUnsettled {
-		t.Fatalf("NextLink with a share started = %v, want unsettled", action)
+	if next := share.NextLink(); next.Action != LinkUnsettled {
+		t.Fatalf("NextLink with a share started = %v, want unsettled", next.Action)
 	}
 }
 
 func TestAnAlreadySharedLinkIsNeverDepositedOrSharedAgain(t *testing.T) {
 	record := linkedOutgoing("a.pdf", "b.pdf").
 		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0, []string{"bob@partner.test"}).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test"})
-	action, index := record.NextLink()
+	next := record.NextLink()
+	action, index := next.Action, next.Index
 	if action != LinkDeposit || index != 1 {
-		t.Fatalf("NextLink after the first link = %v, %d, want a deposit of link 1 only", action, index)
+		t.Fatalf("NextLink after the first link = %v, %d, want a deposit of link 1 only", next.Action, next.Index)
 	}
 }
 

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
+	"github.com/Herrscherd/herrscher-rclone-drive/driveapi"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
-	"github.com/Herrscherd/herrscher-rclone-drive/driveapi"
 )
 
 const fakeLinkBase = "https://drive.google.com/file/d/"
@@ -317,7 +317,7 @@ func TestALinkWithoutADriveSettingIsRefusedBeforeAnyDeposit(t *testing.T) {
 }
 
 func TestTheLinkRefusalNamesTheFileNotItsContent(t *testing.T) {
-	failure := &linkFailure{name: "rapport.pdf", cause: errors.Join(errSendRefused, errors.New("x"))}
+	failure := &linkFailureError{name: "rapport.pdf", cause: errors.Join(errSendRefused, errors.New("x"))}
 	notice := linkNotice(mailbox.Outgoing{ID: "<id@example.test>", MessageID: "<m@example.test>"}, failure)
 	if notice.Key != keyNoticeLinkRefused || notice.Params[paramLinkFile] != "rapport.pdf" {
 		t.Fatalf("notice = %+v, want the refusal key and the file name", notice)

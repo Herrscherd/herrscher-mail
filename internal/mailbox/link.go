@@ -67,24 +67,33 @@ func LinkRecordsOf(draft Draft) []LinkRecord {
 	return records
 }
 
+// LinkTurn is the next drive step of a message and the index of the link it concerns.
+type LinkTurn struct {
+	Action LinkAction
+	Index  int
+}
+
 // NextLink says what the drive work of a waiting message is at its first unfinished link: a deposit or a share, or
 // nothing left to do. A link whose deposit or share was started and not finished is unsettled: its outcome is unknown
 // and it is never replayed.
-func (o Outgoing) NextLink() (LinkAction, int) {
-	for index, link := range o.Links {
+func (o Outgoing) NextLink() LinkTurn {
+	for index := range o.Links {
+		link := &o.Links[index]
 		if link.Stage == LinkDepositing || link.Stage == LinkSharing {
-			return LinkUnsettled, index
+			return LinkTurn{Action: LinkUnsettled, Index: index}
 		}
 	}
-	for index, link := range o.Links {
+	for index := range o.Links {
+		link := &o.Links[index]
 		switch link.Stage {
 		case LinkWaiting:
-			return LinkDeposit, index
+			return LinkTurn{Action: LinkDeposit, Index: index}
 		case LinkDeposited:
-			return LinkShare, index
+			return LinkTurn{Action: LinkShare, Index: index}
+		case LinkDepositing, LinkSharing, LinkShared:
 		}
 	}
-	return LinkReady, -1
+	return LinkTurn{Action: LinkReady, Index: -1}
 }
 
 // StaleOutcome says what a waiting message found in the sending state means: an outcome that is uncertain when every drive step
@@ -99,7 +108,7 @@ const (
 
 // StaleOutcome decides what a message found in the sending state means.
 func (o Outgoing) StaleOutcome() StaleOutcome {
-	if action, _ := o.NextLink(); action == LinkReady {
+	if next := o.NextLink(); next.Action == LinkReady {
 		return StaleUncertain
 	}
 	return StaleReturned
@@ -107,7 +116,8 @@ func (o Outgoing) StaleOutcome() StaleOutcome {
 
 // OpenLinkName returns the name the file of the first link not shared takes on the drive, or its local name before a deposit.
 func (o Outgoing) OpenLinkName() string {
-	for _, link := range o.Links {
+	for index := range o.Links {
+		link := &o.Links[index]
 		if link.Stage != LinkShared {
 			if link.Deposit != "" {
 				return link.Deposit
@@ -191,7 +201,8 @@ func (o Outgoing) WithoutGrants(index int, taken []string) Outgoing {
 // granted ones, and the asked ones while a share has an unknown outcome. A link whose deposit has no reference has none.
 func (o Outgoing) Revocations() []LinkGrant {
 	var grants []LinkGrant
-	for _, link := range o.Links {
+	for index := range o.Links {
+		link := &o.Links[index]
 		addresses := slices.Clone(link.Grants)
 		if link.Stage == LinkSharing {
 			addresses = appendMissing(addresses, link.Asked)
@@ -229,7 +240,8 @@ func (o Outgoing) HasLinks() bool {
 // LinkLines returns the line of each shared link of the message, in order.
 func (o Outgoing) LinkLines() []LinkLine {
 	var lines []LinkLine
-	for _, link := range o.Links {
+	for index := range o.Links {
+		link := &o.Links[index]
 		if link.Stage == LinkShared && link.Link != "" {
 			lines = append(lines, LinkLine{Name: link.Name, Link: link.Link})
 		}

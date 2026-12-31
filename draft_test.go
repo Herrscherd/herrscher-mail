@@ -669,7 +669,7 @@ func TestAFailedAttachReplaceKeepsTheOldContent(t *testing.T) {
 		return store.Rename(oldname, newname)
 	}
 	box := &account{root: root, guards: newGuardTable(0), files: files}
-	if _, err := box.drafting().attachFile(id, "notes.txt", false, strings.NewReader("new")); err == nil {
+	if _, err := box.drafting().attachFile(context.Background(), id, "notes.txt", false, strings.NewReader("new")); err == nil {
 		t.Fatal("a failed save reported success")
 	}
 	if len(refused) != 1 || filepath.Base(refused[0]) != id+".json" {

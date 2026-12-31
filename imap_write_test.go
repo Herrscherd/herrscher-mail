@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -298,7 +299,7 @@ func TestIMAPReplyToAllNeverCopiesTheMailboxOrItsAliases(t *testing.T) {
 	a := imapAccount(t, config, fakeIMAPPassword)
 	message := bySubject(t, syncIMAP(t, a))["Target"]
 
-	draft, err := a.drafting().writeDraft(draftEdit{reply: given{value: message.ID, ok: true}, all: given{value: allRecipientsValue, ok: true}})
+	draft, err := a.drafting().writeDraft(context.Background(), draftEdit{reply: given{value: message.ID, ok: true}, all: given{value: allRecipientsValue, ok: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
