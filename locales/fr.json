@@ -1850,14 +1850,9 @@
     "other": "la boîte garde au plus 50 regroupements"
   },
   {
-    "id": "mail.error.members_full",
-    "description": "Message de mail.error.members_full",
-    "other": "la boîte garde au plus 5000 messages regroupés"
-  },
-  {
     "id": "mail.error.deposits_full",
     "description": "Message de mail.error.deposits_full",
-    "other": "la boîte suit au plus 500 fichiers PDF"
+    "other": "500 fichiers PDF attendent déjà le drive"
   },
   {
     "id": "mail.error.rule_no_drive",
@@ -1898,6 +1893,21 @@
     "id": "mail.notice.rule_file_link",
     "description": "Message de mail.notice.rule_file_link",
     "other": "le PDF {{.file}} est sur le drive, mais son lien n'a pas pu être ajouté au message"
+  },
+  {
+    "id": "mail.op.group_remove",
+    "description": "Aide de l'opération group-remove",
+    "other": "retirer un regroupement : ses messages restent dans la boîte"
+  },
+  {
+    "id": "mail.group.truncated",
+    "description": "Dernière ligne des messages d'un regroupement coupés à leur borne",
+    "other": "  affichage de {{.Shown}} messages sur {{.Total}}"
+  },
+  {
+    "id": "mail.week.truncated",
+    "description": "Dernière ligne d'une semaine coupée à sa borne de regroupements",
+    "other": "seuls les {{.Shown}} premiers regroupements sont affichés"
   },
   {
     "id": "mail.op.groups",

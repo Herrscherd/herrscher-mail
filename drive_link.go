@@ -44,22 +44,30 @@ func (e *linkFailureError) Unwrap() error {
 	return e.cause
 }
 
-func (a *account) drivePeers(ctx context.Context) (drivePeers, error) {
+func (a *account) driveDepositor(ctx context.Context) (driveapi.Depositor, error) {
 	if a.drive.IsZero() {
-		return drivePeers{}, ErrDriveUndeclared
+		return nil, ErrDriveUndeclared
 	}
 	if a.peers == nil {
-		return drivePeers{}, ErrDriveAbsent
+		return nil, ErrDriveAbsent
 	}
 	peer, err := a.peers.Peer(ctx, a.drive)
 	if err != nil {
-		return drivePeers{}, driveFailure(err)
+		return nil, driveFailure(err)
 	}
 	depositor, ok := peer.(driveapi.Depositor)
 	if !ok {
-		return drivePeers{}, ErrDriveNotOffered
+		return nil, ErrDriveNotOffered
 	}
-	sharer, ok := peer.(driveapi.Sharer)
+	return depositor, nil
+}
+
+func (a *account) drivePeers(ctx context.Context) (drivePeers, error) {
+	depositor, err := a.driveDepositor(ctx)
+	if err != nil {
+		return drivePeers{}, err
+	}
+	sharer, ok := depositor.(driveapi.Sharer)
 	if !ok {
 		return drivePeers{}, ErrDriveNoSharing
 	}

@@ -12,8 +12,8 @@ import (
 )
 
 func TestHarmlessReplacesWhatDrivesATerminal(t *testing.T) {
-	got := harmless("a\tb\r\nc\x1b]0;titre\x07d\u202ee\u009bf\re \U0001F469\u200d\U0001F4BB")
-	want := "a\tb\nc\ufffd]0;titre\ufffdd\ufffde\ufffdf\ufffde \U0001F469\u200d\U0001F4BB"
+	got := harmless("a\tb\r\nc\x1b]0;titre\x07d\u202ee\u009bf\re \u200f\U0001F469\u200d\U0001F4BB")
+	want := "a\tb\nc\ufffd]0;titre\ufffdd\ufffde\ufffdf\ufffde \u200f\U0001F469\u200d\U0001F4BB"
 	if got != want {
 		t.Fatalf("harmless() = %q, want %q", got, want)
 	}

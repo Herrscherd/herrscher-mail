@@ -15,23 +15,26 @@ import (
 )
 
 const (
-	operationGroups = "groups"
-	operationGroup  = "group"
-	operationWeek   = "week"
-	paramGroupName  = "name"
-	keyBadGroupName = "mail.error.bad_group_name"
-	keyNoGroup      = "mail.error.no_group"
-	keyGroupsEmpty  = "mail.groups.empty"
-	keyGroupsLine   = "mail.groups.line"
-	keyGroupHead    = "mail.group.head"
-	keyMemberLine   = "mail.member.line"
-	keyWeekHead     = "mail.week.head"
-	keyWeekEmpty    = "mail.week.empty"
-	textStart       = "Start"
-	textEnd         = "End"
-	maxWeekGroups   = 20
-	maxWeekMessages = 50
-	weekSpan        = 7 * 24 * time.Hour
+	operationGroups      = "groups"
+	operationGroup       = "group"
+	operationWeek        = "week"
+	operationGroupRemove = "group-remove"
+	keyGroupTruncated    = "mail.group.truncated"
+	keyWeekTruncated     = "mail.week.truncated"
+	paramGroupName       = "name"
+	keyBadGroupName      = "mail.error.bad_group_name"
+	keyNoGroup           = "mail.error.no_group"
+	keyGroupsEmpty       = "mail.groups.empty"
+	keyGroupsLine        = "mail.groups.line"
+	keyGroupHead         = "mail.group.head"
+	keyMemberLine        = "mail.member.line"
+	keyWeekHead          = "mail.week.head"
+	keyWeekEmpty         = "mail.week.empty"
+	textStart            = "Start"
+	textEnd              = "End"
+	maxWeekGroups        = 20
+	maxWeekMessages      = 50
+	weekSpan             = 7 * 24 * time.Hour
 )
 
 // ErrBadGroupName refuses a group name that is empty, too long, has an edge space or holds a control or invisible character.
@@ -198,6 +201,29 @@ func weekOp(_ context.Context, box *account, call connector.OperationCall) (conn
 	return connector.OperationOutput{Data: listing}, nil
 }
 
+func groupRemove(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+	name, _ := call.Value(paramGroupName)
+	lib, err := box.openLibrary()
+	if err != nil {
+		return connector.OperationOutput{}, err
+	}
+	err = box.guards.of(box.root).hold(func() error {
+		set, readErr := box.heldMembers(lib)
+		if readErr != nil {
+			return readErr
+		}
+		kept := set.Keep(func(member mailbox.Member) bool { return member.Group != name })
+		if len(kept) == len(set) {
+			return ErrNoGroup
+		}
+		return lib.SaveMembers(kept)
+	})
+	if err != nil {
+		return connector.OperationOutput{}, err
+	}
+	return connector.OperationOutput{Data: ruleRemoval{Removed: name}}, nil
+}
+
 func groupsText(view connector.TextView) (string, error) {
 	var listing groupsListing
 	if err := json.Unmarshal(view.Data, &listing); err != nil {
@@ -219,7 +245,7 @@ func groupText(view connector.TextView) (string, error) {
 		return "", err
 	}
 	lines := []string{view.Text(keyGroupHead, map[string]any{textName: listing.Name, textTotal: listing.Total})}
-	return strings.Join(append(lines, memberLines(view, listing.Entries)...), "\n"), nil
+	return strings.Join(append(lines, memberLines(view, listing.Entries, listing.Total)...), "\n"), nil
 }
 
 func weekText(view connector.TextView) (string, error) {
@@ -233,15 +259,21 @@ func weekText(view connector.TextView) (string, error) {
 	lines := []string{view.Text(keyWeekHead, map[string]any{textStart: dayOf(listing.Start), textEnd: dayOf(listing.End), textTotal: listing.Total})}
 	for _, group := range listing.Groups {
 		lines = append(lines, view.Text(keyGroupHead, map[string]any{textName: group.Name, textTotal: group.Total}))
-		lines = append(lines, memberLines(view, group.Messages)...)
+		lines = append(lines, memberLines(view, group.Messages, group.Total)...)
+	}
+	if listing.Truncated {
+		lines = append(lines, view.Text(keyWeekTruncated, map[string]any{textShown: len(listing.Groups)}))
 	}
 	return strings.Join(lines, "\n"), nil
 }
 
-func memberLines(view connector.TextView, entries []memberEntry) []string {
-	lines := make([]string, 0, len(entries))
+func memberLines(view connector.TextView, entries []memberEntry, total int) []string {
+	lines := make([]string, 0, len(entries)+1)
 	for _, entry := range entries {
 		lines = append(lines, view.Text(keyMemberLine, map[string]any{"Date": entry.Date.UTC().Format(time.RFC3339), "From": entry.From, "Subject": entry.Subject}))
+	}
+	if len(entries) < total {
+		lines = append(lines, view.Text(keyGroupTruncated, map[string]any{textShown: len(entries), textTotal: total}))
 	}
 	return lines
 }
@@ -270,5 +302,13 @@ func groupOperations() []connector.Operation[*account] {
 			Params:       []connector.OperationParam{mailboxParam(), choiceParam(paramSince, "mail.param.week_since", false)},
 			MaxDataBytes: listDataBytes,
 		}, weekOp).WithText(shownText(weekText)),
+		connector.NewOperation(connector.OperationSpec{
+			Name: operationGroupRemove, Help: "mail.op.group_remove", Resource: resourceMailbox, Effect: contracts.EffectAdmin,
+			Params: []connector.OperationParam{
+				mailboxParam(),
+				{Name: paramGroupName, Help: "mail.param.group_name", Role: connector.ParamValue, Required: true},
+			},
+			MaxDataBytes: listDataBytes,
+		}, groupRemove),
 	}
 }

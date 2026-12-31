@@ -3,7 +3,6 @@ package mail
 import (
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -23,9 +22,8 @@ func (s *rulesPass) applyLocal(verdicts []mailbox.Verdict) error {
 func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error) {
 	var refused []string
 	err := s.guard.hold(func() error {
-		added := time.Now().UTC()
 		for _, work := range verdict.Local {
-			if workErr := applyLocalWork(s.library, verdict.Message, work.Action, added); workErr != nil && !slices.Contains(refused, work.Rule) {
+			if workErr := applyLocalWork(s.library, verdict.Message, work.Action); workErr != nil && !slices.Contains(refused, work.Rule) {
 				refused = append(refused, work.Rule)
 			}
 		}
@@ -34,7 +32,7 @@ func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error)
 	return refused, err
 }
 
-func applyLocalWork(lib *library, message mailbox.Message, action mailbox.LocalAction, added time.Time) error {
+func applyLocalWork(lib *library, message mailbox.Message, action mailbox.LocalAction) error {
 	if !action.Valid() {
 		return ErrBadRuleAction
 	}
@@ -47,9 +45,9 @@ func applyLocalWork(lib *library, message mailbox.Message, action mailbox.LocalA
 		_, err = writeLink(lib, message, linkProject, target)
 		return err
 	case mailbox.LocalGroup:
-		return addMember(lib, action.Name, message, added)
+		return addMember(lib, action.Name, message)
 	case mailbox.LocalPDF:
-		return queueDeposits(lib, message, added)
+		return queueDeposits(lib, message)
 	}
 	return ErrBadRuleAction
 }

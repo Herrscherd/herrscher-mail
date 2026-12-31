@@ -3,7 +3,6 @@ package mailbox
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestLocalActionsAreTokensOfTheirOwnKind(t *testing.T) {
@@ -63,15 +62,15 @@ func TestDueFitsTheFileAndByteBudgetsAndAlwaysMakesProgress(t *testing.T) {
 	}
 }
 
-func TestEvictionKeepsEveryRecordStillWaitingForADecision(t *testing.T) {
+func TestEvictionKeepsOnlyTheMessagesWhosePDFIsNotSettled(t *testing.T) {
 	set := DepositSet{
 		{Message: "waiting", Stage: DepositWaiting},
 		{Message: "done", Stage: DepositDone},
 		{Message: "unknown", Stage: DepositUnknown},
 	}
 	kept := set.Protected()
-	if len(kept) != 2 || kept[0] != "waiting" || kept[1] != "unknown" {
-		t.Errorf("Protected() = %v, want the messages that are not done", kept)
+	if len(kept) != 1 || kept[0] != "waiting" {
+		t.Errorf("Protected() = %v, want only the message whose PDF is not settled", kept)
 	}
 }
 
@@ -80,7 +79,7 @@ func TestExclusionReadsTheDomainsKeptWithAGroupMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member := Member{Group: "g", Message: "m", Domains: []string{"shop.example"}, Added: time.Now()}
+	member := Member{Group: "g", Message: "m", Domains: []string{"shop.example"}}
 	if member.ExcludedBy(exclusions) {
 		t.Error("a member of another domain is excluded")
 	}
@@ -99,11 +98,11 @@ func TestGroupLimitsSeparateNewGroupsFromNewMembers(t *testing.T) {
 	for index := range MaxGroups {
 		full = append(full, Member{Group: string(rune('a'+index%26)) + string(rune('a'+index/26)), Message: "m"})
 	}
-	if got := full.Limit("zz"); got != MemberGroupsFull {
-		t.Errorf("Limit of a new group = %v, want MemberGroupsFull", got)
+	if full.HasRoom("zz") {
+		t.Error("HasRoom of a new group past the bound = true, want refused")
 	}
-	if got := full.Limit(full[0].Group); got != MemberRoom {
-		t.Errorf("Limit of a known group = %v, want MemberRoom", got)
+	if !full.HasRoom(full[0].Group) {
+		t.Error("HasRoom of a known group = false, want accepted")
 	}
 }
 
@@ -111,5 +110,37 @@ func TestPDFDepositNamesKeepTheExtensionAndFitTheBound(t *testing.T) {
 	long := PDFDepositName(strings.Repeat("é", 200))
 	if len(long) > MaxDepositName || !strings.HasSuffix(long, ".pdf") {
 		t.Errorf("PDFDepositName of a long name = %q (%d bytes), want at most %d bytes and .pdf", long, len(long), MaxDepositName)
+	}
+}
+
+func TestAFullBoxDropsTheMemberFiledFirst(t *testing.T) {
+	full := make(MemberSet, MaxGroupMembers)
+	full[0].Message, full[1].Message = "first", "second"
+	filed := full.File(Member{Group: "g", Message: "new"})
+	if len(filed) != MaxGroupMembers || filed[0].Message != "second" || filed[len(filed)-1].Message != "new" {
+		t.Fatalf("File() keeps %d members from %q to %q, want the first one dropped", len(filed), filed[0].Message, filed[len(filed)-1].Message)
+	}
+}
+
+func TestAFullTrackingDropsTheOldestSettledPDFAndRefusesOnlyWhenAllWait(t *testing.T) {
+	full := make(DepositSet, MaxDeposits)
+	for index := range full {
+		full[index].Stage = DepositWaiting
+	}
+	if _, ok := full.Room(); ok {
+		t.Fatal("Room() = true while every record waits, want a refusal")
+	}
+	full[3].Stage, full[7].Stage = DepositDone, DepositUnknown
+	full[4].Message = "next"
+	roomy, ok := full.Room()
+	if !ok || len(roomy) != MaxDeposits-1 || roomy[3].Message != "next" {
+		t.Fatalf("Room() = %d records, %t, want the oldest settled one dropped", len(roomy), ok)
+	}
+}
+
+func TestAPostponedPDFGoesBehindTheOthers(t *testing.T) {
+	set := DepositSet{{Message: "a", Part: "1"}, {Message: "b", Part: "1"}}
+	if got := set.Postpone("a", "1"); len(got) != 2 || got[0].Message != "b" || got[1].Message != "a" {
+		t.Fatalf("Postpone() = %+v, want b then a", got)
 	}
 }

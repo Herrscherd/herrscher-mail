@@ -884,9 +884,12 @@ removing a rule undoes none of them.
 A PDF is deposited on the passes that follow the rule, at most 5 files and 50 MiB per
 pass; the rest waits for the next pass. Its record is written before the drive is called.
 A drive that refuses before the file leaves puts the PDF back in line for the next pass.
-When the outcome is unknown, or the sync stops during the call, the PDF is never sent
-again, and the operator gets a notice naming the file. A PDF that cannot be read stays
-recorded, and its notice comes back on each pass. A failing action does not stop the
+When the outcome is unknown, or the sync stopped during the call, the PDF is never sent
+again, and the operator gets one notice naming the file as the drive may hold it. A PDF
+that the mail server fails to give is read again by the next pass, behind the others. A file
+that is not a PDF, is above 25 MiB or has left the server is not deposited, and the operator
+gets one notice. Any drive that offers a folder takes the PDFs, not only Google Drive. A
+failing action does not stop the
 other actions of its rule, and the operator is told once per rule.
 
 - `groups` lists the groups with their message and unread counts.
@@ -894,8 +897,12 @@ other actions of its rule, and the operator is told once per rule.
 - `week` summarises the groups of the seven days before now, or of the seven days from
   `since` (a date), at most 20 groups and 50 messages per group. A scheduled task can read
   it and write the summary with `day-write`.
+- `group-remove` removes a group, for the owner of the box only. Its messages stay in the box,
+  and a rule that names the group creates it again at its next match.
 
-The box holds at most 50 groups, 5000 grouped messages and 500 PDF records. A message of
+The box holds at most 50 groups, 5000 grouped messages and 500 PDF records. A new group past
+the bound is refused; a message past it takes the place of the one filed first, and a PDF the
+place of the oldest settled record. A message whose PDF is not settled is never evicted. A message of
 an excluded domain is in none of these: its memberships, PDF records, notices and links
 are erased by the next pass that reads the server, even when the message has already left
 the store. A group listing keeps what it showed when the message was filed, so eviction
@@ -1206,7 +1213,7 @@ its encoding cannot be decoded.
 ## Text on a terminal
 
 The text of an operation holds what other people wrote. Every control character except the tab
-and the line break, and every character that changes the direction of the text, is replaced
+and the line break, and every character that forces the order of the text, is replaced
 with `�`, so a message or a file cannot drive the terminal that shows it. The data of the
 answer keeps what was received.
 

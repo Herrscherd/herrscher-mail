@@ -175,7 +175,7 @@ func (a *account) sync(ctx context.Context) error {
 		return errors.Join(departErr, err)
 	}
 	erasure := guard.hold(func() error {
-		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib), a.eraseExcludedMembers(lib), a.eraseExcludedDeposits(lib))
+		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib), a.eraseExcludedTriage(lib), a.eraseExcludedMembers(lib), a.eraseExcludedDeposits(guard, lib))
 	})
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)

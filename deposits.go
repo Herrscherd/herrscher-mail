@@ -24,53 +24,56 @@ var ErrDepositRetry = &messageError{text: "the drive did not take a PDF: it is t
 var errNotPDF = errors.New("the content is not a PDF")
 
 func (a *account) depositFiles(ctx context.Context, lib *library, guard *mailboxGuard) error {
+	if err := a.settleDeposits(guard, lib); err != nil {
+		return err
+	}
 	set, err := lib.Deposits()
 	if err != nil {
 		return err
-	}
-	if raiseErr := raiseUnreadableDeposits(guard, lib, set); raiseErr != nil {
-		return raiseErr
-	}
-	if linkErr := a.finishDepositLinks(ctx, guard, lib, set); linkErr != nil {
-		return linkErr
 	}
 	due := set.Due(depositFilesPerPass, depositBytesPerPass)
 	if len(due) == 0 {
 		return nil
 	}
-	peers, err := a.drivePeers(ctx)
+	depositor, err := a.driveDepositor(ctx)
 	if err != nil {
 		return err
 	}
+	var failures []error
 	for _, index := range due {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return errors.Join(append(failures, ctxErr)...)
 		}
-		if err := a.depositOne(ctx, lib, guard, peers.depositor, set[index]); err != nil {
-			return err
-		}
+		failures = append(failures, a.depositOne(ctx, lib, guard, depositor, set[index]))
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
-func raiseUnreadableDeposits(guard *mailboxGuard, lib *library, set mailbox.DepositSet) error {
+func (a *account) settleDeposits(guard *mailboxGuard, lib *library) error {
+	set, err := lib.Deposits()
+	if err != nil {
+		return err
+	}
 	var failures []error
 	for index := range set {
-		if set[index].Stage == mailbox.DepositUnreadable {
-			failures = append(failures, guard.raise(lib, depositNotice(mailbox.DepositUnreadable, set[index])))
+		switch set[index].Stage {
+		case mailbox.DepositDepositing:
+			failures = append(failures, a.markDeposit(guard, lib, set[index], mailbox.DepositUnknown))
+		case mailbox.DepositDeposited:
+			failures = append(failures, a.linkDeposit(guard, lib, set[index]))
+		case mailbox.DepositWaiting, mailbox.DepositDone, mailbox.DepositUnknown, mailbox.DepositUnreadable:
 		}
 	}
 	return errors.Join(failures...)
 }
 
-func (a *account) finishDepositLinks(ctx context.Context, guard *mailboxGuard, lib *library, set mailbox.DepositSet) error {
-	var failures []error
-	for index := range set {
-		if set[index].Stage == mailbox.DepositDeposited {
-			failures = append(failures, a.linkDeposit(ctx, guard, lib, set[index]))
+func neverReadable(err error) bool {
+	for _, settled := range []error{errNotPDF, ErrNoMessage, ErrMessageGone, ErrAttachmentGone, ErrAttachmentTooLarge, ErrAttachmentUnreadable} {
+		if errors.Is(err, settled) {
+			return true
 		}
 	}
-	return errors.Join(failures...)
+	return false
 }
 
 func (a *account) depositOne(ctx context.Context, lib *library, guard *mailboxGuard, depositor driveapi.Depositor, record mailbox.Deposit) error {
@@ -78,8 +81,11 @@ func (a *account) depositOne(ctx context.Context, lib *library, guard *mailboxGu
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	if err != nil {
+	if neverReadable(err) {
 		return a.markDeposit(guard, lib, record, mailbox.DepositUnreadable)
+	}
+	if err != nil {
+		return errors.Join(err, a.postponeDeposit(guard, lib, record))
 	}
 	name, err := depositFileName(record)
 	if err != nil {
@@ -105,7 +111,7 @@ func (a *account) depositOne(ctx context.Context, lib *library, guard *mailboxGu
 	record.Deposit = name.String()
 	switch {
 	case err == nil:
-		return a.deposited(ctx, guard, lib, record, stored.Ref)
+		return a.deposited(guard, lib, record, stored.Ref)
 	case !called || errors.Is(err, connector.ErrUnsent):
 		return errors.Join(ErrDepositRetry, a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
 			current.Stage, current.Deposit = mailbox.DepositWaiting, ""
@@ -139,17 +145,17 @@ func (a *account) readDeposit(ctx context.Context, lib *library, record mailbox.
 	return content.Data, nil
 }
 
-func (a *account) deposited(ctx context.Context, guard *mailboxGuard, lib *library, record mailbox.Deposit, ref string) error {
+func (a *account) deposited(guard *mailboxGuard, lib *library, record mailbox.Deposit, ref string) error {
 	if err := a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
 		current.Stage, current.Ref = mailbox.DepositDeposited, ref
 	}); err != nil {
 		return err
 	}
 	record.Stage, record.Ref = mailbox.DepositDeposited, ref
-	return a.linkDeposit(ctx, guard, lib, record)
+	return a.linkDeposit(guard, lib, record)
 }
 
-func (a *account) linkDeposit(_ context.Context, guard *mailboxGuard, lib *library, record mailbox.Deposit) error {
+func (a *account) linkDeposit(guard *mailboxGuard, lib *library, record mailbox.Deposit) error {
 	target, err := normalizeTarget(linkDrive, a.drive.String()+":"+record.Deposit)
 	if err == nil {
 		err = guard.hold(func() error {
@@ -159,10 +165,23 @@ func (a *account) linkDeposit(_ context.Context, guard *mailboxGuard, lib *libra
 			return setDeposit(lib, record, func(current *mailbox.Deposit) { current.Stage = mailbox.DepositDone })
 		})
 	}
-	if err != nil {
-		return guard.raise(lib, depositNotice(mailbox.DepositDeposited, record))
+	if errors.Is(err, ErrTooManyLinks) || errors.Is(err, ErrLinksFull) || errors.Is(err, ErrBadDriveLink) {
+		return errors.Join(
+			a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) { current.Stage = mailbox.DepositDone }),
+			guard.raise(lib, depositNotice(mailbox.DepositDeposited, record)),
+		)
 	}
-	return nil
+	return err
+}
+
+func (a *account) postponeDeposit(guard *mailboxGuard, lib *library, record mailbox.Deposit) error {
+	return guard.hold(func() error {
+		set, err := lib.Deposits()
+		if err != nil {
+			return err
+		}
+		return lib.SaveDeposits(set.Postpone(record.Message, record.Part))
+	})
 }
 
 func (a *account) markDeposit(guard *mailboxGuard, lib *library, record mailbox.Deposit, stage mailbox.DepositStage) error {
@@ -202,9 +221,13 @@ func depositNotice(stage mailbox.DepositStage, record mailbox.Deposit) mailbox.N
 		kind, key = "link", keyNoticeRuleLink
 	case mailbox.DepositWaiting, mailbox.DepositDepositing, mailbox.DepositDone, mailbox.DepositUnreadable:
 	}
+	file := record.Deposit
+	if file == "" {
+		file = record.Name
+	}
 	return mailbox.Notice{
 		ID:     depositNoticeID(kind, record.Message, record.Part),
 		Key:    key,
-		Params: map[string]any{paramLinkFile: record.Name, paramNoticeID: record.Message},
+		Params: map[string]any{paramLinkFile: file, paramNoticeID: record.Message},
 	}
 }

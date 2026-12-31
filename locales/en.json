@@ -1850,14 +1850,9 @@
     "other": "the box holds at most 50 groups"
   },
   {
-    "id": "mail.error.members_full",
-    "description": "Text of mail.error.members_full",
-    "other": "the box holds at most 5000 grouped messages"
-  },
-  {
     "id": "mail.error.deposits_full",
     "description": "Text of mail.error.deposits_full",
-    "other": "the box keeps track of at most 500 PDF files"
+    "other": "500 PDF files already wait for the drive"
   },
   {
     "id": "mail.error.rule_no_drive",
@@ -1898,6 +1893,21 @@
     "id": "mail.notice.rule_file_link",
     "description": "Text of mail.notice.rule_file_link",
     "other": "the PDF {{.file}} is on the drive, but its link could not be added to the message"
+  },
+  {
+    "id": "mail.op.group_remove",
+    "description": "Help of the operation group-remove",
+    "other": "remove a group: its messages stay in the mailbox"
+  },
+  {
+    "id": "mail.group.truncated",
+    "description": "Last line of the messages of a group cut at their bound",
+    "other": "  showing {{.Shown}} of {{.Total}} messages"
+  },
+  {
+    "id": "mail.week.truncated",
+    "description": "Last line of a week cut at its bound of groups",
+    "other": "only the first {{.Shown}} groups are shown"
   },
   {
     "id": "mail.op.groups",

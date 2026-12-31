@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -219,26 +220,14 @@ func TestDepositRefusedBeforeSendingIsRetriedNextPass(t *testing.T) {
 	}
 }
 
-func TestUnreadablePDFIsReportedEachPassAndKept(t *testing.T) {
+func TestAFileThatIsNotAPDFIsReportedOnceAndNeverDeposited(t *testing.T) {
 	drive := newFakeDrive()
 	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
 	fake.addWithFiles("bad", "Shop <a@shop.example>", ruleFuture(), pdfFile("casse.pdf", []byte("pas un pdf")))
-	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
-		t.Fatal(err)
-	}
+	filePDFs(t, instance, config)
 	ruleSync(t, conn, config, fake)
-	first := noticeIDs(heldNotices(t, config))
-	if err := syncErr(conn, config, fake); err != nil {
-		t.Errorf("sync error = %v, an unreadable PDF must not stop the pass", err)
-	}
-	if !slices.Contains(first, depositNoticeID("unreadable", "bad", "1")) {
-		t.Fatalf("first pass notices = %v, want the unreadable PDF named", first)
-	}
-	if kept := storedDeposits(t, config); len(kept) != 1 || kept[0].Stage != mailbox.DepositUnreadable {
-		t.Errorf("records = %+v, want the unreadable PDF kept", kept)
-	}
-	if drive.depositCount() != 0 {
-		t.Errorf("deposits = %d, an unreadable PDF is never deposited", drive.depositCount())
+	if ids := noticeIDs(heldNotices(t, config)); !slices.Contains(ids, depositNoticeID("unreadable", "bad", "1")) {
+		t.Fatalf("notices = %v, want the file named", ids)
 	}
 	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
 	if err != nil {
@@ -250,14 +239,91 @@ func TestUnreadablePDFIsReportedEachPassAndKept(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if ids := noticeIDs(heldNotices(t, config)); slices.Contains(ids, depositNoticeID("unreadable", "bad", "1")) {
-		t.Fatalf("notices = %v, the operator has seen the notice", ids)
+	ruleSync(t, conn, config, fake)
+	if ids := noticeIDs(heldNotices(t, config)); len(ids) != 0 {
+		t.Errorf("notices after the operator saw it = %v, want none again", ids)
 	}
-	if err := syncErr(conn, config, fake); err != nil {
-		t.Errorf("second pass error = %v", err)
+	if got := drive.depositCount(); got != 0 {
+		t.Errorf("deposits = %d, want none", got)
 	}
-	if ids := noticeIDs(heldNotices(t, config)); !slices.Contains(ids, depositNoticeID("unreadable", "bad", "1")) {
-		t.Errorf("notices = %v, want the unreadable PDF named again by the next pass", ids)
+}
+
+func filePDFs(t *testing.T, instance *connector.Instance, config connector.Config) {
+	t.Helper()
+	if err := setRule(instance, config, "pdf", "file-pdf", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPDFTheServerFailsToGiveIsReadAgainByTheNextPass(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("facture.pdf", pdfBytes()))
+	filePDFs(t, instance, config)
+	fake.attachmentStatus = http.StatusForbidden
+	if err := syncErr(conn, config, fake); err == nil {
+		t.Fatal("sync succeeded although the PDF could not be read, want the failure reported")
+	}
+	if ids := noticeIDs(heldNotices(t, config)); len(ids) != 0 {
+		t.Fatalf("notices = %v, want none for a failure that passes", ids)
+	}
+	fake.attachmentStatus = 0
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 1 {
+		t.Fatalf("deposits = %d, want the PDF deposited once the server gives it", got)
+	}
+}
+
+func TestADepositCutByAStopIsReportedAndNeverReplayed(t *testing.T) {
+	drive := newFakeDrive()
+	_, _, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cut := mailbox.Deposit{Message: "p1", Part: "1", Name: "facture.pdf", Deposit: "facture-0a1b2c3d.pdf", Stage: mailbox.DepositDepositing}
+	if err := lib.SaveDeposits(mailbox.DepositSet{cut}); err != nil {
+		t.Fatal(err)
+	}
+	ruleSync(t, conn, config, newFakeGmail())
+	notices := heldNotices(t, config)
+	if len(notices) != 1 || notices[0].ID != depositNoticeID("unknown", "p1", "1") || notices[0].Params[paramLinkFile] != "facture-0a1b2c3d.pdf" {
+		t.Fatalf("notices = %+v, want one that names the file as the drive may hold it", notices)
+	}
+	if got := drive.depositCount(); got != 0 {
+		t.Fatalf("deposits = %d, want no replay", got)
+	}
+}
+
+func TestADriveThatCannotShareStillTakesPDFs(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: depositOnly{drive: drive}}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("facture.pdf", pdfBytes()))
+	filePDFs(t, instance, config)
+	ruleSync(t, conn, config, fake)
+	if got := drive.depositCount(); got != 1 {
+		t.Fatalf("deposits = %d, want one: filing a PDF shares nothing", got)
+	}
+}
+
+func TestARemovedGroupLeavesTheOthersAndTheMessages(t *testing.T) {
+	_, instance, _, config := localMailbox(t, nil, "")
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SaveMembers(mailbox.MemberSet{{Group: "achats", Message: "a"}, {Group: "voyages", Message: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	call := ruleCall(config, map[string]string{paramGroupName: "achats"})
+	if _, err := instance.Run(context.Background(), operationGroupRemove, call); err != nil {
+		t.Fatal(err)
+	}
+	if left := storedMembers(t, config); len(left) != 1 || left[0].Group != "voyages" {
+		t.Fatalf("members = %+v, want the other group alone", left)
+	}
+	if _, err := instance.Run(context.Background(), operationGroupRemove, call); !errors.Is(err, ErrNoGroup) {
+		t.Fatalf("second removal = %v, want ErrNoGroup", err)
 	}
 }
 

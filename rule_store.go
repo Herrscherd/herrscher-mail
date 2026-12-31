@@ -4,7 +4,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -13,7 +12,6 @@ const (
 	keyMembersUnread    = "mail.error.members_unreadable"
 	keyDepositsUnread   = "mail.error.deposits_unreadable"
 	keyGroupsFull       = "mail.error.groups_full"
-	keyMembersFull      = "mail.error.members_full"
 	keyDepositsFull     = "mail.error.deposits_full"
 	keyRuleNoDrive      = "mail.error.rule_no_drive"
 	keyNoticeRuleAction = "mail.notice.rule_action"
@@ -34,11 +32,8 @@ var ErrDepositsUnreadable = &messageError{text: "the file of PDF records cannot 
 // ErrGroupsFull refuses a group past the bound of groups in the box.
 var ErrGroupsFull = &messageError{text: "the box holds at most 50 groups", key: keyGroupsFull}
 
-// ErrMembersFull refuses a message past the bound of grouped messages in the box.
-var ErrMembersFull = &messageError{text: "the box holds at most 5000 grouped messages", key: keyMembersFull}
-
-// ErrDepositsFull refuses a PDF past the bound of PDF records in the box.
-var ErrDepositsFull = &messageError{text: "the box keeps track of at most 500 PDF files", key: keyDepositsFull}
+// ErrDepositsFull refuses a PDF while as many as the box keeps track of still wait for the drive.
+var ErrDepositsFull = &messageError{text: "500 PDF files already wait for the drive", key: keyDepositsFull}
 
 // ErrRuleNoDrive refuses a rule that files PDFs while the drive setting names no drive.
 var ErrRuleNoDrive = &messageError{text: "a rule that files PDFs needs a drive: set the drive setting", key: keyRuleNoDrive}
@@ -59,7 +54,7 @@ func (l *library) Deposits() (mailbox.DepositSet, error) {
 	return set, nil
 }
 
-func addMember(lib *library, group string, message mailbox.Message, added time.Time) error {
+func addMember(lib *library, group string, message mailbox.Message) error {
 	set, err := lib.Members()
 	if err != nil {
 		return err
@@ -67,21 +62,17 @@ func addMember(lib *library, group string, message mailbox.Message, added time.T
 	if set.Find(group, message.ID) >= 0 {
 		return nil
 	}
-	switch set.Limit(group) {
-	case mailbox.MemberGroupsFull:
+	if !set.HasRoom(group) {
 		return ErrGroupsFull
-	case mailbox.MemberBoxFull:
-		return ErrMembersFull
-	case mailbox.MemberRoom:
 	}
 	member := mailbox.Member{
 		Group: group, Message: message.ID, From: message.From, Subject: message.Subject, Date: message.Date,
-		Unread: message.Unread, Domains: message.Domains, DomainsCut: message.DomainsCut, Added: added,
+		Unread: message.Unread, Domains: message.Domains, DomainsCut: message.DomainsCut,
 	}
-	return lib.SaveMembers(append(set, member))
+	return lib.SaveMembers(set.File(member))
 }
 
-func queueDeposits(lib *library, message mailbox.Message, added time.Time) error {
+func queueDeposits(lib *library, message mailbox.Message) error {
 	set, err := lib.Deposits()
 	if err != nil {
 		return err
@@ -91,12 +82,13 @@ func queueDeposits(lib *library, message mailbox.Message, added time.Time) error
 		if !mailbox.IsPDFType(part.Type) || set.Find(message.ID, part.Part) >= 0 {
 			continue
 		}
-		if set.Full() {
+		var roomy bool
+		if set, roomy = set.Room(); !roomy {
 			return ErrDepositsFull
 		}
 		set = append(set, mailbox.Deposit{
 			Message: message.ID, Part: part.Part, Name: part.Name, Size: part.Size, Stage: mailbox.DepositWaiting,
-			Domains: message.Domains, DomainsCut: message.DomainsCut, Added: added,
+			Domains: message.Domains, DomainsCut: message.DomainsCut,
 		})
 		changed = true
 	}
@@ -122,7 +114,7 @@ func (a *account) eraseExcludedMembers(lib *library) error {
 	return lib.SaveMembers(kept)
 }
 
-func (a *account) eraseExcludedDeposits(lib *library) error {
+func (a *account) eraseExcludedDeposits(guard *mailboxGuard, lib *library) error {
 	set, err := lib.Deposits()
 	if err != nil {
 		return err
@@ -140,6 +132,8 @@ func (a *account) eraseExcludedDeposits(lib *library) error {
 			erased = append(erased, deposit)
 		}
 	}
+	guard.noticeMu.Lock()
+	defer guard.noticeMu.Unlock()
 	return errors.Join(lib.SaveDeposits(kept), lib.updateNotices(func(state *mailbox.NoticeState) bool {
 		return dropDepositNotices(state, erased)
 	}))

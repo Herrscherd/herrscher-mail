@@ -138,35 +138,25 @@ type Member struct {
 	Unread     bool      `json:"unread"`
 	Domains    []string  `json:"domains"`
 	DomainsCut bool      `json:"domains_cut"`
-	Added      time.Time `json:"added"`
 }
 
 // MemberSet holds the members of the groups of a box, in the order they were filed.
 type MemberSet []Member
 
-// MemberLimit tells which bound a new member would cross.
-type MemberLimit int
-
-// The bounds a member can meet.
-const (
-	MemberRoom MemberLimit = iota
-	MemberGroupsFull
-	MemberBoxFull
-)
-
-// Limit reports the bound a new member of the group would cross, the box bound first.
-func (s MemberSet) Limit(group string) MemberLimit {
-	if len(s) >= MaxGroupMembers {
-		return MemberBoxFull
-	}
-	names := make(map[string]struct{}, len(s))
+// HasRoom reports whether the box can hold the group: it is known, or the box holds fewer groups than its bound.
+func (s MemberSet) HasRoom(group string) bool {
+	names := make(map[string]struct{}, MaxGroups)
 	for index := range s {
 		names[s[index].Group] = struct{}{}
 	}
-	if _, known := names[group]; !known && len(names) >= MaxGroups {
-		return MemberGroupsFull
-	}
-	return MemberRoom
+	_, known := names[group]
+	return known || len(names) < MaxGroups
+}
+
+// File returns the set with the member added; past the bound of the box, the member filed first leaves.
+func (s MemberSet) File(member Member) MemberSet {
+	filed := append(slices.Clone(s), member)
+	return filed[max(len(filed)-MaxGroupMembers, 0):]
 }
 
 // Newest returns the members from the most recent date to the oldest.
@@ -216,7 +206,6 @@ type Deposit struct {
 	Ref        string       `json:"ref,omitempty"`
 	Domains    []string     `json:"domains"`
 	DomainsCut bool         `json:"domains_cut"`
-	Added      time.Time    `json:"added"`
 }
 
 // DepositSet holds the PDF records of a box, in the order they were added.
@@ -232,9 +221,30 @@ func (s DepositSet) Keep(keep func(Deposit) bool) DepositSet {
 	return slices.DeleteFunc(slices.Clone(s), func(deposit Deposit) bool { return !keep(deposit) })
 }
 
-// Full reports whether the box holds the most PDF records it may.
-func (s DepositSet) Full() bool {
-	return len(s) >= MaxDeposits
+// Room returns the set with room for one more record, and reports false when every record still waits: the oldest settled one leaves.
+func (s DepositSet) Room() (DepositSet, bool) {
+	if len(s) < MaxDeposits {
+		return s, true
+	}
+	index := slices.IndexFunc(s, func(deposit Deposit) bool { return !deposit.pending() })
+	if index < 0 {
+		return s, false
+	}
+	return slices.Delete(slices.Clone(s), index, index+1), true
+}
+
+// Postpone returns the set with the record of a part moved behind the others, so that one failure does not hold the rest.
+func (s DepositSet) Postpone(message, part string) DepositSet {
+	index := s.Find(message, part)
+	if index < 0 {
+		return s
+	}
+	record := s[index]
+	return append(slices.Delete(slices.Clone(s), index, index+1), record)
+}
+
+func (d Deposit) pending() bool {
+	return d.Stage == DepositWaiting || d.Stage == DepositDepositing || d.Stage == DepositDeposited
 }
 
 // Due returns the indexes of the waiting records, oldest first, that fit in a pass of at most files records and bytes bytes:
@@ -255,11 +265,11 @@ func (s DepositSet) Due(files int, budget int64) []int {
 	return due
 }
 
-// Protected returns the messages whose PDF records still wait for the drive or an operator: eviction keeps them.
+// Protected returns the messages whose PDF records are not settled yet: eviction keeps them.
 func (s DepositSet) Protected() []string {
 	var ids []string
 	for index := range s {
-		if s[index].Stage != DepositDone {
+		if s[index].pending() {
 			ids = append(ids, s[index].Message)
 		}
 	}
