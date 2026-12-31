@@ -275,11 +275,34 @@ func TestADriveThatCannotShareIsRefusedBeforeAnyDeposit(t *testing.T) {
 	instance, conn, config, fake := driveOutbox(t, fakePeers{value: depositOnly{drive: drive}}, testDrive)
 	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
 	sendAndDepart(t, instance, conn, config, fake, draft)
+	if got := drive.depositCount(); got != 0 {
+		t.Fatalf("deposits = %d, want none before the refusal", got)
+	}
 	if got := fake.sendAttempts(); got != 0 {
 		t.Fatalf("sends = %d, want none", got)
 	}
+	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the draft is not back: %v", err)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeLinkNoShare {
+		t.Fatalf("notices = %+v, want one notice saying the drive cannot share", notices)
+	}
+}
+
+func TestASharingUnsupportedAtShareReturnsTheDraftWithoutAccess(t *testing.T) {
+	drive := newFakeDrive()
+	drive.shareErr = driveapi.ErrSharingUnsupported
+	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)
+	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
+	sendAndDepart(t, instance, conn, config, fake, draft)
+	if got := fake.sendAttempts(); got != 0 {
+		t.Fatalf("sends = %d, want none", got)
+	}
+	if got := drive.unsharedAddresses(); len(got) != 0 {
+		t.Fatalf("unshared = %v, want nothing since no access was given", got)
+	}
 	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeLinkRefused {
-		t.Fatalf("notices = %+v, want one link refusal", notices)
+		t.Fatalf("notices = %+v, want one refusal notice", notices)
 	}
 }
 
@@ -325,5 +348,59 @@ func TestTheLinkedFileBytesDoNotCountInTheComposedMessage(t *testing.T) {
 	}
 	if len(composed.Data) >= 1<<20 {
 		t.Fatalf("composed size = %d, the linked megabyte must not be in it", len(composed.Data))
+	}
+}
+
+func TestASharedLinkDoesNotNeedTheDriveToSend(t *testing.T) {
+	drive := newFakeDrive()
+	instance, conn, config, fake := driveOutbox(t, fakePeers{err: connector.ErrPeerAbsent}, testDrive)
+	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertLinkAccess) + "," + string(mailbox.AlertExternalRecipient)}); err != nil {
+		t.Fatal(err)
+	}
+	record := recordOf(t, config, draft.ID)
+	record = record.StartDeposit(0, "rapport-abcd1234.pdf").FinishDeposit(0, "Herrscher/rapport-abcd1234.pdf").StartShare(0, []string{"alice@partner.test"}).FinishShare(0, fakeLinkBase+"x", []string{"alice@partner.test"})
+	if err := draftStore(instanceRoot(config)).SaveOutgoing(record); err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, config, draft.ID, time.Now().Add(-time.Second))
+	if err := syncOnce(conn, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.sendAttempts(); got != 1 {
+		t.Fatalf("sends = %d, want the shared message to leave without the drive", got)
+	}
+	if drive.depositCount() != 0 {
+		t.Fatal("a shared link was deposited again")
+	}
+}
+
+func TestAStaleSendingDepositIsReturnedNotUncertain(t *testing.T) {
+	drive := newFakeDrive()
+	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)
+	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
+	if _, err := runDraftOp(t, instance, config, operationSend, map[string]string{paramID: draft.ID, paramAccept: string(mailbox.AlertLinkAccess) + "," + string(mailbox.AlertExternalRecipient)}); err != nil {
+		t.Fatal(err)
+	}
+	record := recordOf(t, config, draft.ID)
+	record.State = mailbox.OutgoingSending
+	record = record.StartDeposit(0, "rapport-abcd1234.pdf")
+	if err := draftStore(instanceRoot(config)).SaveOutgoing(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncOnce(conn, config, fake); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := draftStore(instanceRoot(config)).Outgoing(draft.ID); err == nil {
+		t.Fatal("a stale message stopped before its share stayed in the outbox")
+	}
+	if _, err := runDraftOp(t, instance, config, operationDraftRead, map[string]string{paramID: draft.ID}); err != nil {
+		t.Fatalf("the draft is not back: %v", err)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeLinkUnknown {
+		t.Fatalf("notices = %+v, want the unknown drive outcome notice", notices)
+	}
+	if fake.sendAttempts() != 0 {
+		t.Fatal("a stale message stopped before its share was sent")
 	}
 }

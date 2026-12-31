@@ -18,6 +18,7 @@ const (
 	keyNoticeLinkRefused = "mail.notice.link_refused"
 	keyNoticeLinkUnknown = "mail.notice.link_unknown"
 	keyNoticeLinkAccess  = "mail.notice.link_access"
+	keyNoticeLinkNoShare = "mail.notice.link_no_sharing"
 	paramLinkFile        = "file"
 	paramLinkAddresses   = "addresses"
 	depositSuffixLength  = 8
@@ -325,8 +326,11 @@ func grantsOf(addresses []string) []driveapi.Grant {
 
 func linkNotice(record mailbox.Outgoing, failure *linkFailure) mailbox.Notice {
 	kind, key := "refused", keyNoticeLinkRefused
-	if failure.unknown {
+	switch {
+	case failure.unknown:
 		kind, key = "unknown", keyNoticeLinkUnknown
+	case errors.Is(failure.cause, ErrDriveNoSharing):
+		kind, key = "no-sharing", keyNoticeLinkNoShare
 	}
 	return mailbox.Notice{
 		ID:     "link-" + kind + ":" + record.ID + ":" + record.MessageID,

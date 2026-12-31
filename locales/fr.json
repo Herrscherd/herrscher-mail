@@ -1518,5 +1518,10 @@
     "id": "mail.notice.link_access",
     "description": "Message mail.notice.link_access",
     "other": "l'accès au fichier {{.file}} sur le drive reste donné à {{.addresses}} : reprends-le sur le drive"
+  },
+  {
+    "id": "mail.notice.link_no_sharing",
+    "description": "Message mail.notice.link_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées : rien n'a été déposé, le message est revenu au brouillon et rien n'a été envoyé"
   }
 ]
