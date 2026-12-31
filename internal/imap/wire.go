@@ -2,12 +2,9 @@ package imap
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/Herrscherd/herrscher-mail/internal/tlsverify"
 )
 
 const (
@@ -129,47 +128,12 @@ func (c *Client) startTLSCommand() error {
 }
 
 func (c *Client) upgrade(ctx context.Context, config Config) error {
-	tlsConn := tls.Client(c.raw, tlsConfig(config))
+	tlsConn := tls.Client(c.raw, tlsverify.Config(config.Host, config.Pin))
 	if err := tlsConn.HandshakeContext(ctx); err != nil {
 		return networkError(err)
 	}
 	c.conn = tlsConn
 	c.reader = bufio.NewReader(tlsConn)
-	return nil
-}
-
-func tlsConfig(config Config) *tls.Config {
-	return &tls.Config{
-		ServerName:         config.Host,
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true,
-		VerifyConnection: func(state tls.ConnectionState) error {
-			return checkPeer(state, config)
-		},
-	}
-}
-
-func checkPeer(state tls.ConnectionState, config Config) error {
-	if len(state.PeerCertificates) == 0 {
-		return &CertificateError{Seen: "none", Cause: x509.UnknownAuthorityError{}}
-	}
-	leaf := state.PeerCertificates[0]
-	sum := sha256.Sum256(leaf.Raw)
-	seen := hex.EncodeToString(sum[:])
-	if config.Pin != nil {
-		if !bytes.Equal(sum[:], config.Pin[:]) {
-			return &CertificateError{Seen: seen, Cause: errPinMismatch}
-		}
-		return nil
-	}
-	intermediates := x509.NewCertPool()
-	for _, certificate := range state.PeerCertificates[1:] {
-		intermediates.AddCert(certificate)
-	}
-	_, err := leaf.Verify(x509.VerifyOptions{DNSName: config.Host, Intermediates: intermediates})
-	if err != nil {
-		return &CertificateError{Seen: seen, Cause: err}
-	}
 	return nil
 }
 

@@ -90,12 +90,22 @@ func TestAMessageIsResolvableOnlyWhenItsOutcomeIsUnknown(t *testing.T) {
 
 func TestASentMessageLosesItsDraftAndKeepsItsStateTimes(t *testing.T) {
 	record := Outgoing{ID: "a1", State: OutgoingSending, Draft: Draft{Subject: "Bonjour", Body: "texte"}}
-	sent := record.MarkSent(noon())
+	sent := record.MarkSent(noon(), true)
 	if sent.State != OutgoingSent || sent.Draft.Subject != "" || sent.Draft.Body != "" {
 		t.Fatalf("sent message = %+v, want the sent state and no draft content", sent)
 	}
 	if !sent.Updated.Equal(noon()) || sent.Updated.Location() != time.UTC {
 		t.Fatalf("updated = %v, want %v in UTC", sent.Updated, noon())
+	}
+	if !sent.CopyWaits() {
+		t.Fatal("a sent message with a copy to keep does not report its copy as waiting")
+	}
+	kept := sent.CopyKept()
+	if kept.CopyWaits() || !kept.Updated.Equal(sent.Updated) {
+		t.Fatalf("kept copy = %+v, want no copy waiting and the same updated time", kept)
+	}
+	if record.MarkSent(noon(), false).CopyWaits() {
+		t.Fatal("a sent message without a copy to keep reports a copy waiting")
 	}
 }
 

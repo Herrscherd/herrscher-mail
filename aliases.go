@@ -69,7 +69,7 @@ func refreshAliasesWith(ctx context.Context, sender transport, lib *library) err
 }
 
 func (a *account) knownAliases() ([]Alias, error) {
-	return knownAliasesIn(a.draftStore())
+	return a.provider.knownAliases(a.draftStore())
 }
 
 func knownAliasesIn(lib *library) ([]Alias, error) {

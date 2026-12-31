@@ -8,6 +8,7 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+	"github.com/Herrscherd/herrscher-mail/internal/mimetext"
 )
 
 var errBuildMessage = errors.New("the stored message cannot be built")
@@ -63,21 +64,46 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 			return nil
 		}))
 	}
+	defer link.close()
 	record, claimed, err := o.claim(identifier, time.Now())
 	if err != nil || !claimed {
 		return err
 	}
-	raw, err := o.outgoingBytes(record, time.Now())
+	composed, err := o.outgoingBytes(record, time.Now(), link.carriesBcc())
 	if err != nil {
 		return o.settle(record, err)
 	}
 	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
 		sendErr = o.guard.writeRemote(ctx, func() error {
-			return link.send(ctx, record.Draft.ThreadID, raw)
+			return link.send(ctx, outgoingMail{threadID: record.Draft.ThreadID, from: record.Draft.From, recipients: composed.Envelope, raw: composed.Data})
 		})
 	}
-	return o.settle(record, sendErr)
+	if sendErr != nil {
+		return o.settle(record, sendErr)
+	}
+	copyPending := link.needsSentCopy()
+	settleErr := o.markSent(record, copyPending)
+	keepErr := o.guard.writeRemote(ctx, func() error {
+		return link.keep(ctx, record.MessageID, composed.Data)
+	})
+	if keepErr != nil {
+		return errors.Join(settleErr, o.reportCopy(record, copyPending))
+	}
+	if !copyPending {
+		return settleErr
+	}
+	return errors.Join(settleErr, o.confirmCopy(record.ID))
+}
+
+func (o *outbox) reportCopy(record mailbox.Outgoing, copyPending bool) error {
+	if err := o.guard.raise(o.store, copyNotice(record)); err != nil {
+		return err
+	}
+	if !copyPending {
+		return nil
+	}
+	return o.confirmCopy(record.ID)
 }
 
 func (o *outbox) departureSender(ctx context.Context, link transport, record mailbox.Outgoing) error {
@@ -88,7 +114,7 @@ func (o *outbox) departureSender(ctx context.Context, link transport, record mai
 	if own {
 		return nil
 	}
-	if err = refreshAliasesWith(ctx, link, o.store); err != nil {
+	if err = o.box.provider.refreshSenders(ctx, link, o.store); err != nil {
 		return errors.Join(connector.ErrUnsent, err)
 	}
 	verified, err := o.box.senderVerified(record.Draft.From)
@@ -156,15 +182,35 @@ func (o *outbox) claim(identifier string, now time.Time) (mailbox.Outgoing, bool
 	return record, claimed, err
 }
 
+func (o *outbox) markSent(record mailbox.Outgoing, copyPending bool) error {
+	return o.guard.mutate([]string{record.ID}, func() error {
+		if err := o.store.SaveOutgoing(record.MarkSent(time.Now().UTC(), copyPending)); err != nil {
+			return err
+		}
+		return o.store.DiscardDraft(record.ID)
+	})
+}
+
+func (o *outbox) confirmCopy(identifier string) error {
+	return o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !current.CopyWaits() {
+			return nil
+		}
+		return o.store.SaveOutgoing(current.CopyKept())
+	})
+}
+
 func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
 	return o.guard.mutate([]string{record.ID}, func() error {
 		now := time.Now().UTC()
 		switch {
-		case sendErr == nil:
-			if err := o.store.SaveOutgoing(record.MarkSent(now)); err != nil {
-				return err
-			}
-			return o.store.DiscardDraft(record.ID)
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return o.returnRecord(record, &notice)
@@ -217,11 +263,33 @@ func (o *outbox) tidySent(record mailbox.Outgoing, now time.Time) error {
 		if err := o.store.DiscardDraft(record.ID); err != nil {
 			return err
 		}
-		if record.Expired(now) {
-			return o.store.RemoveOutgoing(record.ID)
+		current, err := o.store.Outgoing(record.ID)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		current, err = o.reportWaitingCopy(current)
+		if err != nil {
+			return err
+		}
+		if current.Expired(now) {
+			return o.store.RemoveOutgoing(current.ID)
 		}
 		return nil
 	})
+}
+
+func (o *outbox) reportWaitingCopy(current mailbox.Outgoing) (mailbox.Outgoing, error) {
+	if !current.CopyWaits() {
+		return current, nil
+	}
+	if err := o.guard.raise(o.store, copyNotice(current)); err != nil {
+		return current, err
+	}
+	kept := current.CopyKept()
+	return kept, o.store.SaveOutgoing(kept)
 }
 
 func (o *outbox) returnRecord(record mailbox.Outgoing, notice *mailbox.Notice) error {
@@ -287,14 +355,14 @@ func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
 	return o.store.SaveDraft(record.Draft)
 }
 
-func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time) ([]byte, error) {
+func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
 	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, true)
+	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, withBcc)
 	if err != nil {
-		return nil, errors.Join(errSendRefused, errBuildMessage, err)
+		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	return message.Data, nil
+	return message, nil
 }

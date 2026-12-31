@@ -670,6 +670,11 @@
     "other": "le message {{.id}} est peut-être parti : il n'a pas été renvoyé, vérifiez le dossier des envois"
   },
   {
+    "id": "mail.notice.copy",
+    "description": "Avis à l'opérateur d'un message envoyé dont la copie dans le dossier des envois n'est pas confirmée",
+    "other": "le message {{.id}} a été envoyé, sa copie dans le dossier des envois n'est pas confirmée : vérifiez ce dossier"
+  },
+  {
     "id": "mail.notice.blocked",
     "description": "Avis à l'opérateur d'un message bloqué par un domaine exclu",
     "other": "le message {{.id}} nomme un domaine exclu : il n'est pas parti"
@@ -997,12 +1002,32 @@
   {
     "id": "mail.setting.imap_aliases",
     "description": "Aide du réglage imap aliases",
-    "other": "Vos autres adresses sur cette boîte, séparées par des virgules, pour que les relances les tiennent pour les vôtres ; elles ne sont pas proposées comme expéditeur"
+    "other": "Vos autres adresses sur cette boîte, séparées par des virgules : elles sont proposées comme expéditeur, comme l'adresse, et les relances les tiennent pour les vôtres"
   },
   {
     "id": "mail.setting.imap_fingerprint",
     "description": "Aide du réglage imap fingerprint",
     "other": "SHA-256 du certificat du serveur à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
+  },
+  {
+    "id": "mail.setting.smtp_host",
+    "description": "Aide du réglage smtp host",
+    "other": "Hôte du serveur SMTP pour envoyer ; vide, l'envoi est désactivé"
+  },
+  {
+    "id": "mail.setting.smtp_port",
+    "description": "Aide du réglage smtp port",
+    "other": "Port SMTP ; vide pour 465 avec TLS ou 587 avec STARTTLS"
+  },
+  {
+    "id": "mail.setting.smtp_security",
+    "description": "Aide du réglage smtp security",
+    "other": "tls ou starttls ; vide pour starttls"
+  },
+  {
+    "id": "mail.setting.smtp_fingerprint",
+    "description": "Aide du réglage smtp fingerprint",
+    "other": "SHA-256 du certificat du serveur SMTP à épingler, en hexadécimal ; vide pour vérifier la chaîne du certificat"
   },
   {
     "id": "mail.setting.imap_password",
@@ -1062,7 +1087,107 @@
   {
     "id": "mail.error.imap_read_only",
     "description": "Erreur quand une règle ou un envoi est demandé sur une boîte IMAP",
-    "other": "les règles et les envois ne sont pas encore disponibles sur une boîte IMAP"
+    "other": "les règles ne sont pas disponibles sur une boîte IMAP, et les envois exigent les réglages SMTP"
+  },
+  {
+    "id": "mail.error.smtp_login",
+    "description": "Erreur quand le serveur SMTP refuse la connexion",
+    "other": "le serveur SMTP refuse l'identification : vérifiez l'identifiant et le mot de passe d'application"
+  },
+  {
+    "id": "mail.error.smtp_no_starttls",
+    "description": "Erreur quand le serveur SMTP n'offre pas STARTTLS",
+    "other": "le serveur SMTP n'offre pas STARTTLS : le mot de passe n'est pas envoyé"
+  },
+  {
+    "id": "mail.error.smtp_no_auth",
+    "description": "Erreur quand le serveur SMTP n'offre pas AUTH PLAIN sous TLS",
+    "other": "le serveur SMTP n'offre pas AUTH PLAIN sous TLS"
+  },
+  {
+    "id": "mail.error.smtp_certificate",
+    "description": "Erreur quand le certificat SMTP est refusé",
+    "other": "le certificat du serveur SMTP est refusé, son SHA-256 est {{.Seen}}"
+  },
+  {
+    "id": "mail.error.smtp_insecure",
+    "description": "Erreur quand un serveur SMTP est réglé sans TLS ni STARTTLS",
+    "other": "le serveur SMTP n'est joint que par TLS ou STARTTLS, jamais en clair"
+  },
+  {
+    "id": "mail.error.smtp_setting",
+    "description": "Erreur quand un réglage SMTP manque ou est mal formé",
+    "other": "un réglage SMTP manque ou est mal formé"
+  },
+  {
+    "id": "mail.error.smtp_fingerprint",
+    "description": "Erreur quand l'empreinte du certificat SMTP est mal formée",
+    "other": "l'empreinte du certificat SMTP est un SHA-256 de 32 octets en hexadécimal"
+  },
+  {
+    "id": "mail.error.smtp_no_host",
+    "description": "Erreur quand un réglage SMTP est donné sans smtp_host",
+    "other": "les réglages smtp_port, smtp_security et smtp_fingerprint exigent smtp_host : l'envoi reste désactivé"
+  },
+  {
+    "id": "mail.error.smtp_auth_temporary",
+    "description": "Erreur quand le serveur SMTP ne peut pas vérifier l'identifiant pour l'instant (4xx à l'AUTH)",
+    "other": "le serveur SMTP ne peut pas vérifier l'identifiant maintenant : le message n'est pas envoyé et sera réessayé"
+  },
+  {
+    "id": "mail.error.smtp_refused",
+    "description": "Erreur quand le serveur SMTP refuse une commande ou le message, avec son code",
+    "other": "le serveur SMTP a refusé le message avec le code {{.Code}}"
+  },
+  {
+    "id": "mail.error.smtp_network",
+    "description": "Erreur quand le serveur SMTP est injoignable ou cesse de répondre",
+    "other": "le serveur SMTP est injoignable ou a cessé de répondre"
+  },
+  {
+    "id": "mail.error.smtp_plaintext",
+    "description": "Erreur quand le serveur SMTP envoie des données avant la négociation TLS",
+    "other": "le serveur SMTP a envoyé des données avant la négociation TLS : la connexion est refusée"
+  },
+  {
+    "id": "mail.error.smtp_malformed",
+    "description": "Erreur quand le serveur SMTP envoie une réponse qui n'est pas du SMTP",
+    "other": "le serveur SMTP a envoyé une réponse qui n'est pas du SMTP"
+  },
+  {
+    "id": "mail.error.smtp_oversized",
+    "description": "Erreur quand le serveur SMTP envoie plus que ce qu'une réponse peut contenir",
+    "other": "le serveur SMTP a envoyé plus que ce qu'une réponse peut contenir"
+  },
+  {
+    "id": "mail.error.smtp_non_ascii",
+    "description": "Erreur quand l'identifiant ou le mot de passe SMTP n'est pas en ASCII",
+    "other": "l'identifiant et le mot de passe SMTP doivent être en ASCII pour être envoyés : corrigez le réglage, ou créez un mot de passe d'application sans caractères accentués"
+  },
+  {
+    "id": "mail.error.smtp_credential",
+    "description": "Erreur quand l'identifiant ou le mot de passe SMTP contient un saut de ligne ou un NUL",
+    "other": "l'identifiant ou le mot de passe SMTP contient un saut de ligne ou un NUL : il n'est jamais envoyé"
+  },
+  {
+    "id": "mail.error.smtp_line_break",
+    "description": "Erreur quand une commande SMTP contient un saut de ligne ou un NUL",
+    "other": "une commande SMTP contient un saut de ligne ou un NUL : elle n'est jamais envoyée"
+  },
+  {
+    "id": "mail.error.smtp_address",
+    "description": "Erreur quand une adresse SMTP contient un caractère interdit",
+    "other": "une adresse contient une espace, un crochet ou un octet non ASCII : le message n'est pas envoyé"
+  },
+  {
+    "id": "mail.error.smtp_too_large",
+    "description": "Erreur quand le message dépasse la limite SMTP",
+    "other": "le message dépasse la limite SMTP : il n'est pas envoyé"
+  },
+  {
+    "id": "mail.error.sent_folder",
+    "description": "Erreur quand le dossier des envois IMAP est introuvable",
+    "other": "le dossier des envois est introuvable sur le serveur IMAP"
   },
   {
     "id": "mail.error.imap_state",

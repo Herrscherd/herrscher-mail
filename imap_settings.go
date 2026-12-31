@@ -12,6 +12,7 @@ import (
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/imap"
+	"github.com/Herrscherd/herrscher-mail/internal/smtp"
 )
 
 const (
@@ -24,10 +25,16 @@ const (
 	settingAliases      = "aliases"
 	settingFingerprint  = "fingerprint"
 	settingPassword     = "password"
+	settingSMTPHost     = "smtp_host"
+	settingSMTPPort     = "smtp_port"
+	settingSMTPSecurity = "smtp_security"
+	settingSMTPPin      = "smtp_fingerprint"
 	securityTLS         = "tls"
 	securitySTARTTLS    = "starttls"
 	defaultTLSPort      = "993"
 	defaultSTARTTLSPort = "143"
+	defaultSMTPTLSPort  = "465"
+	defaultSMTPPort     = "587"
 )
 
 type imapSettings struct {
@@ -41,12 +48,30 @@ type imapSettings struct {
 	pin      [sha256.Size]byte
 	exclude  string
 	timeouts imap.Timeouts
+	smtp     smtpSettings
+}
+
+type smtpSettings struct {
+	configured bool
+	host       string
+	port       string
+	implicit   bool
+	pinned     bool
+	pin        [sha256.Size]byte
 }
 
 func (s imapSettings) config() imap.Config {
 	config := imap.Config{Host: s.host, Port: s.port, ImplicitTLS: s.security == securityTLS, Timeouts: s.timeouts}
 	if s.pinned {
 		config.Pin = &s.pin
+	}
+	return config
+}
+
+func (s imapSettings) smtpConfig() smtp.Config {
+	config := smtp.Config{Host: s.smtp.host, Port: s.smtp.port, ImplicitTLS: s.smtp.implicit, Timeouts: smtp.DefaultTimeouts()}
+	if s.smtp.pinned {
+		config.Pin = &s.smtp.pin
 	}
 	return config
 }
@@ -89,9 +114,50 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	}
 	settings.port = port
 	if raw := strings.TrimSpace(config.Get(settingFingerprint)); raw != "" {
-		pin, err := parseFingerprint(raw)
+		pin, fingerprintErr := parseFingerprint(raw, ErrIMAPFingerprint)
+		if fingerprintErr != nil {
+			return imapSettings{}, fingerprintErr
+		}
+		settings.pinned = true
+		settings.pin = pin
+	}
+	smtpConfig, err := parseSMTPSettings(config)
+	if err != nil {
+		return imapSettings{}, err
+	}
+	settings.smtp = smtpConfig
+	return settings, nil
+}
+
+func parseSMTPSettings(config contracts.PluginConfig) (smtpSettings, error) {
+	host := strings.TrimSpace(config.Get(settingSMTPHost))
+	if host == "" {
+		if strings.TrimSpace(config.Get(settingSMTPPort)) != "" || strings.TrimSpace(config.Get(settingSMTPSecurity)) != "" || strings.TrimSpace(config.Get(settingSMTPPin)) != "" {
+			return smtpSettings{}, ErrSMTPNoHost
+		}
+		return smtpSettings{}, nil
+	}
+	settings := smtpSettings{configured: true, host: host}
+	security := strings.ToLower(strings.TrimSpace(config.Get(settingSMTPSecurity)))
+	if security == "" {
+		security = securitySTARTTLS
+	}
+	if security != securityTLS && security != securitySTARTTLS {
+		return smtpSettings{}, ErrSMTPInsecure
+	}
+	if !plainToken(host) {
+		return smtpSettings{}, ErrSMTPSetting
+	}
+	settings.implicit = security == securityTLS
+	port, err := smtpPort(config.Get(settingSMTPPort), settings.implicit)
+	if err != nil {
+		return smtpSettings{}, err
+	}
+	settings.port = port
+	if raw := strings.TrimSpace(config.Get(settingSMTPPin)); raw != "" {
+		pin, err := parseFingerprint(raw, ErrSMTPFingerprint)
 		if err != nil {
-			return imapSettings{}, err
+			return smtpSettings{}, err
 		}
 		settings.pinned = true
 		settings.pin = pin
@@ -99,27 +165,40 @@ func parseIMAPSettings(config contracts.PluginConfig) (imapSettings, error) {
 	return settings, nil
 }
 
+func smtpPort(raw string, implicit bool) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		if implicit {
+			return defaultSMTPTLSPort, nil
+		}
+		return defaultSMTPPort, nil
+	}
+	return parsePort(raw, ErrSMTPSetting)
+}
+
 func imapPort(raw, security string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	if strings.TrimSpace(raw) == "" {
 		if security == securitySTARTTLS {
 			return defaultSTARTTLSPort, nil
 		}
 		return defaultTLSPort, nil
 	}
-	number, err := strconv.Atoi(raw)
+	return parsePort(raw, ErrIMAPSetting)
+}
+
+func parsePort(raw string, invalid error) (string, error) {
+	number, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || number < 1 || number > 65535 {
-		return "", ErrIMAPSetting
+		return "", invalid
 	}
 	return strconv.Itoa(number), nil
 }
 
-func parseFingerprint(raw string) ([sha256.Size]byte, error) {
+func parseFingerprint(raw string, invalid error) ([sha256.Size]byte, error) {
 	var pin [sha256.Size]byte
 	clean := strings.ReplaceAll(strings.ToLower(raw), ":", "")
 	decoded, err := hex.DecodeString(clean)
 	if err != nil || len(decoded) != sha256.Size {
-		return pin, ErrIMAPFingerprint
+		return pin, invalid
 	}
 	copy(pin[:], decoded)
 	return pin, nil
@@ -162,6 +241,10 @@ func imapKind() connector.Kind {
 			{Key: settingFingerprint, Help: "mail.setting.imap_fingerprint"},
 			{Key: settingExclude, Help: "mail.setting.exclude"},
 			{Key: settingFollowup, Help: "mail.setting.followup"},
+			{Key: settingSMTPHost, Help: "mail.setting.smtp_host"},
+			{Key: settingSMTPPort, Help: "mail.setting.smtp_port"},
+			{Key: settingSMTPSecurity, Help: "mail.setting.smtp_security"},
+			{Key: settingSMTPPin, Help: "mail.setting.smtp_fingerprint"},
 			{Key: settingCalendar, Help: "mail.setting.calendar"},
 			{Key: settingPassword, Help: "mail.setting.imap_password", Required: true, Secret: true},
 		},

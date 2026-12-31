@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -111,8 +110,8 @@ func TestIMAPSendFromAnAliasIsTracked(t *testing.T) {
 	}) {
 		t.Fatalf("notices = %+v, want one for the send that left from an alias", notices)
 	}
-	if _, err := box.account.chooseSender(imapAlias); !errors.Is(err, ErrUnknownSender) {
-		t.Fatalf("choosing the alias as sender = %v, want ErrUnknownSender: the setting grants no sender", err)
+	if from, err := box.account.chooseSender(imapAlias); err != nil || from != "Contact@Example.test" {
+		t.Fatalf("choosing the alias as sender = %q, %v, want the alias offered as sender", from, err)
 	}
 }
 

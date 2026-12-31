@@ -50,13 +50,14 @@ const (
 
 // Outgoing is a message waiting in the outbox, with the draft it was made from.
 type Outgoing struct {
-	ID        string        `json:"id"`
-	State     OutgoingState `json:"state"`
-	Departs   time.Time     `json:"departs"`
-	MessageID string        `json:"message_id"`
-	Draft     Draft         `json:"draft"`
-	Updated   time.Time     `json:"updated"`
-	Notice    *Notice       `json:"notice,omitempty"`
+	ID          string        `json:"id"`
+	State       OutgoingState `json:"state"`
+	Departs     time.Time     `json:"departs"`
+	MessageID   string        `json:"message_id"`
+	Draft       Draft         `json:"draft"`
+	Updated     time.Time     `json:"updated"`
+	Notice      *Notice       `json:"notice,omitempty"`
+	CopyPending bool          `json:"copy_pending,omitempty"`
 }
 
 // OutgoingEntry is a waiting message as the listing shows it.
@@ -135,11 +136,23 @@ func (o Outgoing) Claim(now time.Time) Outgoing {
 	return o
 }
 
-// MarkSent returns the message as sent at now, without its draft.
-func (o Outgoing) MarkSent(now time.Time) Outgoing {
+// MarkSent returns the message as sent at now, without its draft, and whether its copy still has to be kept in the sent folder.
+func (o Outgoing) MarkSent(now time.Time, copyPending bool) Outgoing {
 	o.State = OutgoingSent
 	o.Updated = now.UTC()
 	o.Draft = Draft{}
+	o.CopyPending = copyPending
+	return o
+}
+
+// CopyWaits reports whether a sent message still has its copy to confirm in the sent folder.
+func (o Outgoing) CopyWaits() bool {
+	return o.State == OutgoingSent && o.CopyPending
+}
+
+// CopyKept returns the sent message once its copy is confirmed or reported, keeping its time so the keep window does not move.
+func (o Outgoing) CopyKept() Outgoing {
+	o.CopyPending = false
 	return o
 }
 

@@ -670,6 +670,11 @@
     "other": "the message {{.id}} may or may not have left: it was not sent again, check the sent folder"
   },
   {
+    "id": "mail.notice.copy",
+    "description": "Operator notice of a sent message whose copy in the sent folder is not confirmed",
+    "other": "the message {{.id}} was sent, its copy in the sent folder is not confirmed: check the sent folder"
+  },
+  {
     "id": "mail.notice.blocked",
     "description": "Operator notice of a message blocked by an excluded domain",
     "other": "the message {{.id}} names an excluded domain: it did not leave"
@@ -997,12 +1002,32 @@
   {
     "id": "mail.setting.imap_aliases",
     "description": "Help of the setting imap aliases",
-    "other": "Your other addresses on this mailbox, comma-separated, so that follow-ups treat them as yours; they are not offered as senders"
+    "other": "Your other addresses on this mailbox, comma-separated: they are offered as senders, like the address, and follow-ups treat them as yours"
   },
   {
     "id": "mail.setting.imap_fingerprint",
     "description": "Help of the setting imap fingerprint",
     "other": "SHA-256 of the server certificate to pin, in hexadecimal; empty to verify the certificate chain"
+  },
+  {
+    "id": "mail.setting.smtp_host",
+    "description": "Help of the setting smtp host",
+    "other": "SMTP server host used to send; empty disables sending"
+  },
+  {
+    "id": "mail.setting.smtp_port",
+    "description": "Help of the setting smtp port",
+    "other": "SMTP port; empty for 465 with TLS or 587 with STARTTLS"
+  },
+  {
+    "id": "mail.setting.smtp_security",
+    "description": "Help of the setting smtp security",
+    "other": "tls or starttls; empty for starttls"
+  },
+  {
+    "id": "mail.setting.smtp_fingerprint",
+    "description": "Help of the setting smtp fingerprint",
+    "other": "SHA-256 of the SMTP server certificate to pin, in hexadecimal; empty to verify the certificate chain"
   },
   {
     "id": "mail.setting.imap_password",
@@ -1062,7 +1087,107 @@
   {
     "id": "mail.error.imap_read_only",
     "description": "Error when a rule or a send is asked on an IMAP mailbox",
-    "other": "rules and sends are not available on an IMAP mailbox yet"
+    "other": "rules are not available on an IMAP mailbox, and sends need the SMTP settings"
+  },
+  {
+    "id": "mail.error.smtp_login",
+    "description": "Error when the SMTP server refuses the login",
+    "other": "the SMTP server refused the login: check the user and the application password"
+  },
+  {
+    "id": "mail.error.smtp_no_starttls",
+    "description": "Error when the SMTP server does not offer STARTTLS",
+    "other": "the SMTP server does not offer STARTTLS: the password is not sent"
+  },
+  {
+    "id": "mail.error.smtp_no_auth",
+    "description": "Error when the SMTP server offers no AUTH PLAIN over TLS",
+    "other": "the SMTP server offers no AUTH PLAIN over TLS"
+  },
+  {
+    "id": "mail.error.smtp_certificate",
+    "description": "Error when the SMTP certificate is refused",
+    "other": "the certificate of the SMTP server is refused, its SHA-256 is {{.Seen}}"
+  },
+  {
+    "id": "mail.error.smtp_insecure",
+    "description": "Error when an SMTP server is set without TLS or STARTTLS",
+    "other": "the SMTP server is reached over TLS or STARTTLS only, never in clear text"
+  },
+  {
+    "id": "mail.error.smtp_setting",
+    "description": "Error when an SMTP setting is missing or malformed",
+    "other": "an SMTP setting is missing or malformed"
+  },
+  {
+    "id": "mail.error.smtp_fingerprint",
+    "description": "Error when the SMTP certificate fingerprint is malformed",
+    "other": "the SMTP certificate fingerprint is a SHA-256 of 32 bytes in hexadecimal"
+  },
+  {
+    "id": "mail.error.smtp_no_host",
+    "description": "Error when an SMTP setting is given without smtp_host",
+    "other": "the SMTP settings smtp_port, smtp_security and smtp_fingerprint need smtp_host: sending stays disabled"
+  },
+  {
+    "id": "mail.error.smtp_auth_temporary",
+    "description": "Error when the SMTP server cannot check the login for now (4xx on AUTH)",
+    "other": "the SMTP server cannot check the login now: the message is not sent and is tried again"
+  },
+  {
+    "id": "mail.error.smtp_refused",
+    "description": "Error when the SMTP server refuses a command or the message, with its code",
+    "other": "the SMTP server refused the message with code {{.Code}}"
+  },
+  {
+    "id": "mail.error.smtp_network",
+    "description": "Error when the SMTP server cannot be reached or stops answering",
+    "other": "the SMTP server could not be reached or stopped answering"
+  },
+  {
+    "id": "mail.error.smtp_plaintext",
+    "description": "Error when the SMTP server sends data before the TLS handshake",
+    "other": "the SMTP server sent data before the TLS handshake: the connection is refused"
+  },
+  {
+    "id": "mail.error.smtp_malformed",
+    "description": "Error when the SMTP server sends a reply that is not SMTP",
+    "other": "the SMTP server sent a reply that is not SMTP"
+  },
+  {
+    "id": "mail.error.smtp_oversized",
+    "description": "Error when the SMTP server sends more than a reply may hold",
+    "other": "the SMTP server sent more than a reply may hold"
+  },
+  {
+    "id": "mail.error.smtp_non_ascii",
+    "description": "Error when the SMTP user or password is not ASCII",
+    "other": "the SMTP user and password must be ASCII to be sent: correct the setting, or create an application password without accented characters"
+  },
+  {
+    "id": "mail.error.smtp_credential",
+    "description": "Error when the SMTP user or password holds a line break or a NUL",
+    "other": "the SMTP user or password holds a line break or a NUL: it is never sent"
+  },
+  {
+    "id": "mail.error.smtp_line_break",
+    "description": "Error when an SMTP command holds a line break or a NUL",
+    "other": "an SMTP command holds a line break or a NUL: it is never sent"
+  },
+  {
+    "id": "mail.error.smtp_address",
+    "description": "Error when an SMTP address holds a forbidden character",
+    "other": "an address holds a space, a bracket or a non-ASCII byte: the message is not sent"
+  },
+  {
+    "id": "mail.error.smtp_too_large",
+    "description": "Error when the message is heavier than the SMTP limit",
+    "other": "the message is heavier than the SMTP limit: the message is not sent"
+  },
+  {
+    "id": "mail.error.sent_folder",
+    "description": "Error when the IMAP sent folder is not found",
+    "other": "the sent folder is not found on the IMAP server"
   },
   {
     "id": "mail.error.imap_state",

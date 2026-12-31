@@ -42,8 +42,8 @@ type gmailTransport struct {
 	client remote
 }
 
-func (t gmailTransport) send(ctx context.Context, threadID string, raw []byte) error {
-	err := t.client.SendMessage(ctx, threadID, raw)
+func (t gmailTransport) send(ctx context.Context, mail outgoingMail) error {
+	err := t.client.SendMessage(ctx, mail.threadID, mail.raw)
 	if errors.Is(err, gmail.ErrSendRefused) {
 		return errors.Join(errSendRefused, err)
 	}
@@ -57,3 +57,17 @@ func (t gmailTransport) sendAs(ctx context.Context) ([]Alias, error) {
 	}
 	return aliasesOf(entries), nil
 }
+
+func (gmailTransport) keep(context.Context, string, []byte) error {
+	return nil
+}
+
+func (gmailTransport) carriesBcc() bool {
+	return true
+}
+
+func (gmailTransport) needsSentCopy() bool {
+	return false
+}
+
+func (gmailTransport) close() {}

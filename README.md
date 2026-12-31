@@ -69,9 +69,11 @@ following passes.
 ## IMAP
 
 The `imap` kind reads a mailbox over IMAP, for example Proton Mail through
-Proton Mail Bridge. Nothing is sent: SMTP is not implemented yet. Local drafts and
-follow-ups work as on a Gmail box. The only changes written to the server are the
-ones listed under Writes.
+Proton Mail Bridge. It sends only when the `smtp_host` setting is given: the
+message then leaves over SMTP with the same user and password. Without
+`smtp_host`, nothing is sent. Local drafts and follow-ups work as on a Gmail box.
+Rules are never run on an IMAP mailbox. The changes written to the IMAP server
+are the ones listed under Writes, and the copy of a sent message (see Sending).
 
 Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
 default, or `starttls`; any other value is refused), `user`, `address` (the
@@ -79,10 +81,39 @@ user by default), `aliases` (optional), `fingerprint` (optional SHA-256 of the
 server certificate, in hexadecimal, colons allowed), `exclude`, `followup`, and
 the password as a secret.
 
-IMAP has no command that lists the aliases of a mailbox, so `aliases` holds them:
-your other addresses, comma-separated. They only say which messages are yours, for
-the follow-ups and for the recipients of a reply. They are not offered as senders. An
-entry that is not a bare address is refused (`ErrIMAPAliases`).
+SMTP settings: `smtp_host` (its presence enables sending), `smtp_port` (465 for
+`tls`, 587 by default for `starttls`), `smtp_security` (`starttls` by default, or
+`tls`; any other value is refused), and `smtp_fingerprint` (optional SHA-256 of
+the SMTP server certificate, same rules as `fingerprint`). The SMTP server must
+offer STARTTLS in `starttls` mode and AUTH PLAIN after the encryption starts; the
+password is never sent in clear.
+
+Sending:
+- The envelope sender is the `address` setting or one of the `aliases`. Bcc
+  recipients are given to the server but are not written in the message headers,
+  and the copy kept in the `\Sent` folder does not keep them either.
+- A refusal with a 5xx code before the message data is accepted (sender, one
+  recipient, or the data) sends nothing and returns the draft with an operator
+  notice. A 4xx code or a lost connection before the data is retried.
+- A 4xx code received after the data is retried, because the server did not
+  accept the message. A 5xx code received after the data returns the draft with
+  an operator notice.
+- A connection cut after the data was sent is uncertain: the message is marked
+  uncertain with an operator notice and is never sent again. So is any answer
+  after the data that is neither final nor an error (a 1xx or 3xx code).
+- After a successful send, the message is appended to the folder the server marks
+  `\Sent`, unless a message with the same Message-ID is already there. If that copy
+  cannot be stored, the message stays sent, an operator notice says so, and it is
+  not sent again. A mailbox without a `\Sent` folder gets that notice on every send.
+  If the process stops after the send is recorded and before its copy is kept,
+  the next start raises that same notice once: the copy may already be there, so
+  the sent folder must be checked, and nothing is sent again.
+
+The `aliases` setting is the only list of the other addresses of a mailbox, since
+IMAP has no command that lists them: your other addresses, comma-separated. Each
+one is offered as a sender, like the `address`, and is accepted as the From of a
+draft and of a send. The follow-ups and the recipients of a reply also count them
+as yours. An entry that is not a bare address is refused (`ErrIMAPAliases`).
 
 Security:
 - Without a fingerprint, the certificate chain must verify for the host. A
@@ -189,15 +220,16 @@ Writes:
   is kept. A connection cut after a command was sent is an unknown outcome: it is
   reported as such and never replayed silently.
 - Refused before any network call: user labels (`ErrIMAPNoLabel`), snooze
-  (`ErrIMAPNoSnooze`), rules and sends (`ErrIMAPReadOnly`). Drafts are local, so
-  they are written as on Gmail.
+  (`ErrIMAPNoSnooze`), rules (`ErrIMAPReadOnly`), and sends when `smtp_host` is not
+  given (`ErrIMAPReadOnly`). Drafts are local, so they are written as on Gmail.
 
 Peer-address search is refused with `ErrIMAPSearch`. The own address is the
 `address` setting, so no state file is read.
 
 Credentials: a non-ASCII user is refused by the settings before any connection,
 and a non-ASCII password before LOGIN (`ErrIMAPNonASCII`). LOGIN also refuses CR, LF and NUL in the user
-or the password (`ErrIMAPSetting`).
+or the password (`ErrIMAPSetting`). The same rule holds for AUTH PLAIN on SMTP, and
+no server text is copied into a login error.
 
 ## Encoded headers
 

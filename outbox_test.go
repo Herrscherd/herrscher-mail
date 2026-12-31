@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -524,7 +525,7 @@ func TestTheGmailCopyCarriesItsBccHeaderAndTheSMTPCopyDoesNot(t *testing.T) {
 	if bytes.Contains(withoutBcc.Data, []byte("Bcc:")) {
 		t.Errorf("the SMTP copy names a Bcc header:\n%s", withoutBcc.Data)
 	}
-	if !slicesContain(withoutBcc.Envelope, "audit@partner.test") || !slicesContain(withBcc.Envelope, "audit@partner.test") {
+	if !slices.Contains(withoutBcc.Envelope, "audit@partner.test") || !slices.Contains(withBcc.Envelope, "audit@partner.test") {
 		t.Errorf("the envelope lacks the Bcc recipient: %v / %v", withBcc.Envelope, withoutBcc.Envelope)
 	}
 }
@@ -538,15 +539,6 @@ func TestAHeaderBreakInTheSubjectCannotInjectAHeader(t *testing.T) {
 	if bytes.Contains(message.Data, []byte("\r\nBcc: spy")) {
 		t.Errorf("a header was injected:\n%s", message.Data)
 	}
-}
-
-func slicesContain(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 func TestAMessageNeverConnectedStaysQueuedAndLeavesOnALaterPass(t *testing.T) {

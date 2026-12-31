@@ -58,7 +58,6 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		return nil, err
 	}
 	root := filepath.Join(config.Dir, config.Instance.String())
-	courier := gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets}
 	chosen, err := providerFor(config, providerDeps{
 		root:       root,
 		exclusions: excluded,
@@ -66,7 +65,7 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		clock:      clock,
 		examinable: maxStoredMessages,
 		secrets:    secrets,
-		courier:    courier,
+		courier:    gmailCourier{api: api, http: client, backoff: backoff, secrets: secrets},
 	})
 	if err != nil {
 		return nil, err
@@ -81,7 +80,7 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		clock:       clock,
 		followDelay: followDelay,
 		provider:    chosen,
-		courier:     courier,
+		courier:     chosen.courier(),
 		calendar:    calendar,
 		peers:       config.Peers,
 	}, nil

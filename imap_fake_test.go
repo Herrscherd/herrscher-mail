@@ -461,6 +461,8 @@ func (s *fakeIMAPSession) dispatch(tag, command string) bool {
 		s.login(tag, rest)
 	case "LIST":
 		s.list(tag)
+	case "APPEND":
+		return s.appendMessage(tag, rest)
 	case "EXAMINE":
 		s.examine(tag, unquoteIMAP(rest))
 	case "SELECT":
@@ -576,7 +578,7 @@ func (s *fakeIMAPSession) uid(tag, rest string) bool {
 	verb, args, _ := strings.Cut(rest, " ")
 	switch strings.ToUpper(verb) {
 	case "SEARCH":
-		s.search(tag)
+		s.search(tag, args)
 	case "FETCH":
 		s.fetch(tag, args)
 	case "STORE", "MOVE", "COPY", "EXPUNGE":
@@ -587,7 +589,7 @@ func (s *fakeIMAPSession) uid(tag, rest string) bool {
 	return false
 }
 
-func (s *fakeIMAPSession) search(tag string) {
+func (s *fakeIMAPSession) search(tag, args string) {
 	s.fake.runSearchHook()
 	s.fake.mu.Lock()
 	defer s.fake.mu.Unlock()
@@ -598,6 +600,9 @@ func (s *fakeIMAPSession) search(tag string) {
 	var out strings.Builder
 	_, _ = out.WriteString("* SEARCH")
 	for _, message := range s.chosen.messages {
+		if !messageMatches(message, args) {
+			continue
+		}
 		fmt.Fprintf(&out, " %d", message.uid)
 	}
 	_, _ = out.WriteString("\r\n" + tag + " OK SEARCH completed\r\n")
