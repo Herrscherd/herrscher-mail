@@ -1,23 +1,124 @@
 package mailbox
 
 import (
+	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
-func TestALinkWarnsOnlyWhenARecipientCanReachIt(t *testing.T) {
-	linked := Draft{To: "bob@partner.test", Cc: "carl@partner.test", Attachments: []DraftAttachment{{Name: "a.pdf", Link: true}}}
-	alerts := DraftAlerts(linked, "me@example.test")
-	idx := slices.IndexFunc(alerts, func(item Alert) bool { return item.Code == AlertLinkAccess })
-	if idx < 0 || alerts[idx].Addresses != "bob@partner.test, carl@partner.test" {
-		t.Fatalf("alerts = %+v, want the link warning with both recipients", alerts)
+func linkedOutgoing(names ...string) Outgoing {
+	draft := Draft{}
+	for _, name := range names {
+		draft.Attachments = append(draft.Attachments, DraftAttachment{Name: name, Link: true})
 	}
-	plain := Draft{To: "bob@partner.test", Attachments: []DraftAttachment{{Name: "a.pdf"}}}
-	if slices.ContainsFunc(DraftAlerts(plain, "me@example.test"), func(item Alert) bool { return item.Code == AlertLinkAccess }) {
-		t.Fatal("an attachment raised the link warning")
+	return Queue("<id@example.test>", "<mid@example.test>", draft, time.Now(), time.Now())
+}
+
+func TestAQueuedMessageKeepsOneWaitingRecordPerLink(t *testing.T) {
+	record := linkedOutgoing("a.pdf", "b.pdf")
+	if len(record.Links) != 2 || record.Links[0].Name != "a.pdf" || record.Links[1].Stage != LinkWaiting {
+		t.Fatalf("links = %+v, want two waiting records", record.Links)
 	}
-	bare := Draft{Attachments: []DraftAttachment{{Name: "a.pdf", Link: true}}}
-	if slices.ContainsFunc(DraftAlerts(bare, "me@example.test"), func(item Alert) bool { return item.Code == AlertLinkAccess }) {
-		t.Fatal("a link without recipients raised the link warning")
+	plain := Queue("<id@example.test>", "<mid@example.test>", Draft{Attachments: []DraftAttachment{{Name: "c.txt"}}}, time.Now(), time.Now())
+	if plain.HasLinks() {
+		t.Fatalf("a plain attachment made a link record: %+v", plain.Links)
+	}
+}
+
+func TestTheNextLinkDepositsThenSharesThenIsReady(t *testing.T) {
+	record := linkedOutgoing("a.pdf")
+	if action, index := record.NextLink(); action != LinkDeposit || index != 0 {
+		t.Fatalf("NextLink = %v, %d, want a deposit of link 0", action, index)
+	}
+	record = record.StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "Herrscher/a-1f.pdf")
+	if action, index := record.NextLink(); action != LinkShare || index != 0 {
+		t.Fatalf("NextLink after the deposit = %v, %d, want a share", action, index)
+	}
+	record = record.StartShare(0).FinishShare(0, "https://drive.google.com/file/d/x", []string{"bob@partner.test"})
+	if action, _ := record.NextLink(); action != LinkReady {
+		t.Fatalf("NextLink after the share = %v, want ready", action)
+	}
+}
+
+func TestAStartedButUnfinishedDriveCallIsUnsettledAndNeverReplayed(t *testing.T) {
+	deposit := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf")
+	if action, _ := deposit.NextLink(); action != LinkUnsettled {
+		t.Fatalf("NextLink with a deposit started = %v, want unsettled", action)
+	}
+	share := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref").StartShare(0)
+	if action, _ := share.NextLink(); action != LinkUnsettled {
+		t.Fatalf("NextLink with a share started = %v, want unsettled", action)
+	}
+}
+
+func TestAnAlreadySharedLinkIsNeverDepositedOrSharedAgain(t *testing.T) {
+	record := linkedOutgoing("a.pdf", "b.pdf").
+		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test"})
+	action, index := record.NextLink()
+	if action != LinkDeposit || index != 1 {
+		t.Fatalf("NextLink after the first link = %v, %d, want a deposit of link 1 only", action, index)
+	}
+}
+
+func TestRevocationNamesEveryFileAndItsAddresses(t *testing.T) {
+	record := linkedOutgoing("a.pdf", "b.pdf").
+		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test", "carl@partner.test"})
+	if got := record.Revocations(); len(got) != 1 || got[0].Ref != "ref-a" || !slices.Equal(got[0].Addresses, []string{"bob@partner.test", "carl@partner.test"}) {
+		t.Fatalf("Revocations = %+v, want the first file and its two addresses", got)
+	}
+	if got := record.HeldAddresses(); !slices.Equal(got, []string{"bob@partner.test", "carl@partner.test"}) {
+		t.Fatalf("HeldAddresses = %v", got)
+	}
+	left := record.WithoutGrants(0, []string{"bob@partner.test"})
+	if got := left.HeldAddresses(); !slices.Equal(got, []string{"carl@partner.test"}) {
+		t.Fatalf("HeldAddresses after a partial takeback = %v, want only carl", got)
+	}
+	if len(record.Revocations()) != 1 || record.Links[0].Grants[0] != "bob@partner.test" {
+		t.Fatal("taking addresses back changed the original record")
+	}
+}
+
+func TestTheLinkLinesGoAtTheEndOfTheSentBodyOnly(t *testing.T) {
+	lines := []LinkLine{{Name: "a.pdf", Link: "https://drive.google.com/a"}, {Name: "b.pdf", Link: "https://drive.google.com/b"}}
+	got := AppendLinks("Bonjour", lines)
+	want := "Bonjour\n\na.pdf : https://drive.google.com/a\nb.pdf : https://drive.google.com/b"
+	if got != want {
+		t.Fatalf("AppendLinks = %q, want %q", got, want)
+	}
+	if AppendLinks("Bonjour", nil) != "Bonjour" {
+		t.Fatal("no link changed the body")
+	}
+	if AppendLinks("Bonjour\n", lines[:1]) != "Bonjour\n\na.pdf : https://drive.google.com/a" {
+		t.Fatal("a body ending with one line break did not get a blank line before the links")
+	}
+}
+
+func TestADepositNameTakesASuffixBeforeTheExtension(t *testing.T) {
+	cases := map[string]string{
+		"rapport.pdf":    "rapport-9a1f.pdf",
+		"notes":          "notes-9a1f",
+		"archive.tar.gz": "archive.tar-9a1f.gz",
+	}
+	for name, want := range cases {
+		if got := DepositName(name, "9a1f"); got != want {
+			t.Errorf("DepositName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestALinkEntersABodyOnlyAsOneHTTPSLine(t *testing.T) {
+	for _, raw := range []string{"http://drive.google.com/a", "drive.google.com/a", "https://", "https://a.test/x\nevil", "https://a.test/x\r", ""} {
+		if _, err := ParseLink(raw); err == nil {
+			t.Errorf("ParseLink(%q) accepted a link that cannot enter a body", raw)
+		}
+	}
+	got, err := ParseLink("https://drive.google.com/file/d/x")
+	if err != nil || got != "https://drive.google.com/file/d/x" {
+		t.Fatalf("ParseLink = %q, %v, want the link", got, err)
+	}
+	var refusal *RefusalError
+	if _, err := ParseLink("http://x"); !errors.As(err, &refusal) || refusal.Reason != ReasonBadLink {
+		t.Fatalf("ParseLink refusal = %v, want ReasonBadLink", err)
 	}
 }
