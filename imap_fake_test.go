@@ -14,8 +14,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/textproto"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -669,10 +674,96 @@ func (s *fakeIMAPSession) writeRecord(out *strings.Builder, seq int, message *fa
 		if peek {
 			s.fake.bodyUIDs = append(s.fake.bodyUIDs, message.uid)
 		}
-		body := message.raw
+		body := cutByRequest(message.raw, peekBody.FindStringSubmatch(items))
 		fmt.Fprintf(out, " BODY[]<0> {%d}\r\n%s", len(body), body)
 	}
+	for _, request := range partRequests.FindAllStringSubmatch(items, -1) {
+		piece, found := mimePartOf(message.raw, request[1])
+		switch {
+		case !found:
+		case request[2] != "":
+			fmt.Fprintf(out, " BODY[%s.MIME]<0> {%d}\r\n%s", request[1], len(piece.header), piece.header)
+		default:
+			body := cutByRequest(piece.body, request)
+			fmt.Fprintf(out, " BODY[%s]<0> {%d}\r\n%s", request[1], len(body), body)
+		}
+	}
 	_, _ = out.WriteString(")\r\n")
+}
+
+var (
+	partRequests = regexp.MustCompile(`BODY(?:\.PEEK)?\[([0-9.]+)(\.MIME)?\]<0\.(\d+)>`)
+	peekBody     = regexp.MustCompile(`BODY\.PEEK\[\]<0\.(\d+)>`)
+)
+
+func cutByRequest(text string, request []string) string {
+	if len(request) == 0 {
+		return text
+	}
+	limit, err := strconv.Atoi(request[len(request)-1])
+	if err != nil || limit >= len(text) {
+		return text
+	}
+	return text[:limit]
+}
+
+type rawPart struct {
+	header string
+	body   string
+}
+
+func mimePartOf(raw, part string) (rawPart, bool) {
+	head, rest, _ := strings.Cut(raw, "\r\n\r\n")
+	mediaType, params, err := mime.ParseMediaType(partHeader(head).Get("Content-Type"))
+	if err != nil {
+		mediaType = ""
+	}
+	if !strings.HasPrefix(mediaType, "multipart/") {
+		if part != "1" {
+			return rawPart{}, false
+		}
+		return rawPart{header: head + "\r\n\r\n", body: rest}, true
+	}
+	return multipartChild(rest, params["boundary"], part)
+}
+
+func partHeader(head string) textproto.MIMEHeader {
+	header := textproto.MIMEHeader{}
+	for line := range strings.SplitSeq(head, "\r\n") {
+		name, value, found := strings.Cut(line, ":")
+		if found {
+			header.Add(textproto.CanonicalMIMEHeaderKey(name), strings.TrimSpace(value))
+		}
+	}
+	return header
+}
+
+func multipartChild(body, boundary, part string) (rawPart, bool) {
+	reader := multipart.NewReader(strings.NewReader(body), boundary)
+	for index := 1; ; index++ {
+		child, err := reader.NextRawPart()
+		if err != nil {
+			return rawPart{}, false
+		}
+		if strconv.Itoa(index) != part {
+			continue
+		}
+		content, err := io.ReadAll(child)
+		if err != nil {
+			return rawPart{}, false
+		}
+		return rawPart{header: joinedHeader(child.Header) + "\r\n", body: string(content)}, true
+	}
+}
+
+func joinedHeader(header textproto.MIMEHeader) string {
+	var out strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(header)) {
+		for _, value := range header[name] {
+			fmt.Fprintf(&out, "%s: %s\r\n", name, value)
+		}
+	}
+	return out.String()
 }
 
 func addressFields(header string) string {

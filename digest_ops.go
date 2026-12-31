@@ -147,7 +147,7 @@ func threadOperation() connector.Operation[*account] {
 		Name: operationThread, Help: "mail.op.thread", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpParamID, Role: connector.ParamValue, Required: true}},
 		MaxDataBytes: threadDataBytes,
-	}, threadOp).WithText(threadText)
+	}, threadOp).WithText(shownText(threadText))
 }
 
 func digestOperation() connector.Operation[*account] {
@@ -179,7 +179,7 @@ func digestsOperation() connector.Operation[*account] {
 		Name: operationDigests, Help: "mail.op.digests", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, digestsOp).WithText(digestsText)
+	}, digestsOp).WithText(shownText(digestsText))
 }
 
 func digestOperations() []connector.Operation[*account] {

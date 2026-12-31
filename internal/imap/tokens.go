@@ -22,6 +22,10 @@ type value struct {
 	truncated bool
 }
 
+func (v value) isNil() bool {
+	return v.bare && strings.EqualFold(v.text, "NIL")
+}
+
 func (c *Client) readLine() ([]value, error) {
 	return c.readValues(0)
 }
@@ -240,7 +244,7 @@ func (c *Client) readLiteral() (value, error) {
 		return value{}, ErrOversized
 	}
 	c.left -= size
-	keep := min(size, literalKeep)
+	keep := min(size, c.literalLimit())
 	buf := make([]byte, keep)
 	if _, err := io.ReadFull(c.reader, buf); err != nil {
 		return value{}, err
@@ -250,6 +254,10 @@ func (c *Client) readLiteral() (value, error) {
 		return value{}, err
 	}
 	return value{text: string(buf), truncated: rest > 0}, nil
+}
+
+func (c *Client) literalLimit() int {
+	return max(c.wide, literalKeep)
 }
 
 func (c *Client) readNumber() (int, error) {

@@ -164,7 +164,7 @@ func daysOperation() connector.Operation[*account] {
 		Name: operationDays, Help: "mail.op.days", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, daysOp).WithText(daysText)
+	}, daysOp).WithText(shownText(daysText))
 }
 
 func dayOperations() []connector.Operation[*account] {

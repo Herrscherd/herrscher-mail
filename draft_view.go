@@ -65,7 +65,7 @@ func draftText(view connector.TextView) (string, error) {
 		if item.Link {
 			key = "mail.draft.link"
 		}
-		head = append(head, view.Text(key, map[string]any{textName: item.Name, "Size": item.Size}))
+		head = append(head, view.Text(key, map[string]any{textName: item.Name, textSize: item.Size}))
 	}
 	return strings.Join(head, "\n") + "\n\n" + draft.Body, nil
 }

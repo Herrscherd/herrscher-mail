@@ -52,6 +52,7 @@ type Client struct {
 	tag     int
 	left    int
 	values  int
+	wide    int
 	command time.Duration
 	setup   bool
 }

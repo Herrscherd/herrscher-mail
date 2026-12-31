@@ -197,6 +197,10 @@ func (c *Client) Full(ctx context.Context, identifier string) (mailbox.Message, 
 }
 
 func (c *Client) get(ctx context.Context, path string, query url.Values, into any) error {
+	return c.getWithin(ctx, path, query, into, maxResponseBytes)
+}
+
+func (c *Client) getWithin(ctx context.Context, path string, query url.Values, into any, limit int64) error {
 	target := c.base + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -205,7 +209,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, into an
 		if err := c.budget.spend(); err != nil {
 			return err
 		}
-		retryAfter, retryable, err := c.once(ctx, target, into)
+		retryAfter, retryable, err := c.once(ctx, target, into, limit)
 		if !retryable || attempt == maxAttempts {
 			return err
 		}
@@ -215,7 +219,7 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, into an
 	}
 }
 
-func (c *Client) once(ctx context.Context, target string, into any) (time.Duration, bool, error) {
+func (c *Client) once(ctx context.Context, target string, into any, limit int64) (time.Duration, bool, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
 		return 0, false, err
@@ -228,11 +232,11 @@ func (c *Client) once(ctx context.Context, target string, into any) (time.Durati
 		}
 		return 0, false, ErrUnreachable
 	}
-	retryAfter, retryable, err := answer(response, into)
+	retryAfter, retryable, err := answer(response, into, limit)
 	return retryAfter, retryable, errors.Join(err, response.Body.Close())
 }
 
-func answer(response *http.Response, into any) (time.Duration, bool, error) {
+func answer(response *http.Response, into any, limit int64) (time.Duration, bool, error) {
 	switch {
 	case response.StatusCode == http.StatusUnauthorized:
 		return 0, false, ErrSignInExpired
@@ -243,11 +247,11 @@ func answer(response *http.Response, into any) (time.Duration, bool, error) {
 	case response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices:
 		return 0, false, StatusError{Code: response.StatusCode}
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
 		return 0, false, err
 	}
-	if len(raw) > maxResponseBytes {
+	if int64(len(raw)) > limit {
 		return 0, false, ErrResponseTooLarge
 	}
 	if err := json.Unmarshal(raw, into); err != nil {

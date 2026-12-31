@@ -68,6 +68,10 @@ operation labels help=mail.op.labels resource=boîte effect=read proposable=fals
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
 operation aliases help=mail.op.aliases resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+operation compare help=mail.op.compare resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=1048576
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param id help=mail.param.id role=value required=true operator_only=false
+  param part help=mail.param.part role=value required=false operator_only=false
 operation folders help=mail.op.folders resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
 operation mark help=mail.op.mark resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=1048576

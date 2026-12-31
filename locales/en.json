@@ -1640,6 +1640,91 @@
     "other": "the IMAP server moved the message without reporting its new place: its return date is lost, check the archive folder"
   },
   {
+    "id": "mail.op.compare",
+    "description": "Help of the operation mail compare",
+    "other": "compare an attachment of a message with its previous version in the mailbox"
+  },
+  {
+    "id": "mail.param.part",
+    "description": "Help of the part parameter of compare",
+    "other": "the attachment: its part identifier or its file name; optional when the message has one attachment"
+  },
+  {
+    "id": "mail.compare.none",
+    "description": "Line of a comparison without an earlier version",
+    "other": "no earlier version of {{.Name}} is in this mailbox"
+  },
+  {
+    "id": "mail.compare.current",
+    "description": "Line naming the attachment compared",
+    "other": "Current: {{.ID}}, {{.Date}}, {{.Name}}, {{.Size}} bytes"
+  },
+  {
+    "id": "mail.compare.previous",
+    "description": "Line naming the earlier version compared",
+    "other": "Previous: {{.ID}}, {{.Date}}, {{.Name}}, {{.Size}} bytes"
+  },
+  {
+    "id": "mail.compare.identical",
+    "description": "Line of a comparison whose files are identical",
+    "other": "The two files are identical."
+  },
+  {
+    "id": "mail.compare.differs",
+    "description": "Line of a comparison whose files differ",
+    "other": "The two files differ. Lines removed (-) and added (+):"
+  },
+  {
+    "id": "mail.compare.same_text",
+    "description": "Line of a comparison whose bytes differ but whose text is the same",
+    "other": "The two files differ, but their text is the same."
+  },
+  {
+    "id": "mail.compare.not_read",
+    "description": "Line of a comparison whose type is not read",
+    "other": "This type is not read: only the sizes and whether the bytes are identical are compared."
+  },
+  {
+    "id": "mail.compare.too_long",
+    "description": "Line of a comparison too large to be read line by line",
+    "other": "The content is too large to be compared line by line."
+  },
+  {
+    "id": "mail.compare.diff_cut",
+    "description": "Line announcing that the diff is cut",
+    "other": "The diff is cut at 64 KiB."
+  },
+  {
+    "id": "mail.error.attachment_gone",
+    "description": "Error of an attachment the server no longer holds",
+    "other": "the attachment is no longer on the server: nothing was compared"
+  },
+  {
+    "id": "mail.error.message_gone",
+    "description": "Error of a message the server no longer holds",
+    "other": "the message is no longer on the server: nothing was compared"
+  },
+  {
+    "id": "mail.error.attachment_too_large",
+    "description": "Error of an attachment above the size the comparison accepts",
+    "other": "the attachment is above {{.MiB}} MiB: nothing was compared"
+  },
+  {
+    "id": "mail.error.attachment_unreadable",
+    "description": "Error of an attachment whose encoding cannot be decoded",
+    "other": "the attachment cannot be decoded: nothing was compared"
+  },
+  {
+    "id": "mail.error.no_attachment_compare",
+    "description": "Error of a part or file name that the message does not hold",
+    "other": "this message has no attachment with that part or file name"
+  },
+  {
+    "id": "mail.error.part_needed",
+    "description": "Error of a message with several attachments and no part named",
+    "other": "this message has several attachments: name one with the part parameter, by its part identifier or its file name"
+  },
+  {
     "id": "mail.op.untriaged",
     "description": "Help of the operation untriaged",
     "other": "list the received messages of the inbox with no decision yet, newest first"

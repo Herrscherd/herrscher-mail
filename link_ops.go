@@ -124,5 +124,5 @@ func linksOperation() connector.Operation[*account] {
 			{Name: paramTarget, Help: "mail.param.target", Role: connector.ParamValue},
 		},
 		MaxDataBytes: listDataBytes,
-	}, linksOp).WithText(linksText)
+	}, linksOp).WithText(shownText(linksText))
 }

@@ -61,6 +61,11 @@ func (l *imapLink) fetchBody(uid uint32) (imap.Section, bool, error) {
 	return section, found, translateIMAPError(err)
 }
 
+func (l *imapLink) fetchPart(uid uint32, part string, limit int) (imap.PartSection, bool, error) {
+	section, found, err := l.client.FetchPart(uid, part, limit)
+	return section, found, translateIMAPError(err)
+}
+
 func (l *imapLink) selectWritable(name string) (imap.Selection, error) {
 	selection, err := l.client.Select(name)
 	return selection, translateIMAPError(err)
