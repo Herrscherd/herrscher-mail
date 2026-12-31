@@ -208,5 +208,6 @@ func draftOperations(probe forgeProbe) []connector.Operation[*account] {
 			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
 		}, check(probe)).WithText(checkText),
+		slotOperation(),
 	}
 }

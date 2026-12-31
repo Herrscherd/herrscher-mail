@@ -11,6 +11,7 @@ kind imap help=mail.kind.imap sign_in=keys linked=false host_setting= default_ho
   setting fingerprint help=mail.setting.imap_fingerprint required=false secret=false sign_in_only=false
   setting exclude help=mail.setting.exclude required=false secret=false sign_in_only=false
   setting followup help=mail.setting.followup required=false secret=false sign_in_only=false
+  setting calendar help=mail.setting.calendar required=false secret=false sign_in_only=false
   setting password help=mail.setting.imap_password required=true secret=true sign_in_only=false
 kind gmail help=mail.kind.gmail sign_in=oauth linked=false host_setting= default_host= interactive=false pages_install= pages_revoke=
   oauth auth_url=https://accounts.google.com/o/oauth2/v2/auth token_url=https://oauth2.googleapis.com/token client_id_setting=client_id client_id_set=false public_secret_set=false revocation_url= scopes=["https://www.googleapis.com/auth/gmail.modify"]
@@ -18,6 +19,7 @@ kind gmail help=mail.kind.gmail sign_in=oauth linked=false host_setting= default
   setting client_id help=mail.setting.client_id required=true secret=false sign_in_only=false
   setting exclude help=mail.setting.exclude required=false secret=false sign_in_only=false
   setting followup help=mail.setting.followup required=false secret=false sign_in_only=false
+  setting calendar help=mail.setting.calendar required=false secret=false sign_in_only=false
 operation ls help=mail.op.ls resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param folder help=mail.param.list_folder role=value required=false operator_only=false
@@ -118,6 +120,16 @@ operation discard help=mail.op.discard resource=boîte effect=write proposable=f
 operation check help=mail.op.check resource=boîte effect=read proposable=false stream=false max_bytes=0 max_data_bytes=1048576
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param id help=mail.param.draft_id role=value required=true operator_only=false
+operation slots help=mail.op.slots resource=boîte effect=write proposable=true stream=false max_bytes=0 max_data_bytes=4194304
+  occupations from=from to=to
+  param mailbox help=mail.param.mailbox role=target required=true operator_only=false
+  param folder help=mail.param.folder role=scoped_path required=true operator_only=false
+  param id help=mail.param.draft_id role=value required=true operator_only=false
+  param from help=mail.param.slot_from role=value required=true operator_only=false
+  param to help=mail.param.slot_to role=value required=true operator_only=false
+  param zone help=mail.param.slot_zone role=value required=false operator_only=false
+  param minutes help=mail.param.minutes role=value required=true operator_only=false
+  param limit help=mail.param.slot_limit role=value required=false operator_only=false
 operation send help=mail.op.send resource=boîte effect=send proposable=false stream=false max_bytes=0 max_data_bytes=1048576
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param folder help=mail.param.folder role=scoped_path required=true operator_only=false

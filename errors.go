@@ -43,63 +43,72 @@ func (e *messageError) MessageParams() map[string]any {
 }
 
 const (
-	keySignInExpired     = "mail.error.sign_in_expired"
-	keyNoMessage         = "mail.error.no_message"
-	keyBadExclusion      = "mail.error.bad_exclusion"
-	keyTooLarge          = "mail.error.response_too_large"
-	keyRemoteStatus      = "mail.error.remote_status"
-	keyNoStateDir        = "mail.error.no_state_dir"
-	keySearchParticipant = "mail.error.search_participant"
-	keyUnreachable       = "mail.error.unreachable"
-	keyUnreadableAnswer  = "mail.error.unreadable_answer"
-	keyUnreadableMessage = "mail.error.unreadable_message"
-	keyUnknownFolder     = "mail.error.unknown_folder"
-	keyNotInFolder       = "mail.error.not_in_folder"
-	keyNoIDs             = "mail.error.no_ids"
-	keyTooManyIDs        = "mail.error.too_many_ids"
-	keyUnknownLabel      = "mail.error.unknown_label"
-	keyBadChoice         = "mail.error.bad_choice"
-	keyEmptySearch       = "mail.error.empty_search"
-	keyBadSnoozeDate     = "mail.error.bad_snooze_date"
-	keySnoozeNotFuture   = "mail.error.snooze_not_future"
-	keySnoozesUnreadable = "mail.error.snoozes_unreadable"
-	keyAlertsPending     = "mail.error.alerts_pending"
-	keyAlreadyQueued     = "mail.error.already_queued"
-	keyNoOutgoing        = "mail.error.no_outgoing"
-	keyCancelTooLate     = "mail.error.cancel_too_late"
-	keyNotUncertain      = "mail.error.not_uncertain"
-	keyOutboxEmpty       = "mail.outbox.empty"
-	keyScheduleNotFuture = "mail.error.schedule_not_future"
-	keyInOutbox          = "mail.error.in_outbox"
-	keyDraftChanged      = "mail.error.draft_changed"
-	keyUnreadableOutbox  = "mail.error.unreadable_outbox"
-	keyNoDraft           = "mail.error.no_draft"
-	keyUnreadableDraft   = "mail.error.unreadable_draft"
-	keyBadAddress        = "mail.error.bad_address"
-	keyHeaderBreak       = "mail.error.header_break"
-	keyFieldTooLarge     = "mail.error.field_too_large"
-	keyBodyTooLarge      = "mail.error.body_too_large"
-	keyTooManyAttachs    = "mail.error.too_many_attachments"
-	keyBadAttachName     = "mail.error.bad_attachment_name"
-	keyNoAttachment      = "mail.error.no_attachment"
-	keyExcludedAddress   = "mail.error.excluded_address"
-	keyUnknownSender     = "mail.error.unknown_sender"
-	keyUnreadableAliases = "mail.error.unreadable_aliases"
-	keySenderUnverified  = "mail.error.sender_unverified"
-	keyBadReference      = "mail.error.bad_reference"
-	keyCopyRecipients    = "mail.error.copy_recipients"
-	keyAllNeedsReply     = "mail.error.all_needs_reply"
-	keyRulesUnreadable   = "mail.error.rules_unreadable"
-	keyHorizonUnreadable = "mail.error.horizon_unreadable"
-	keyNoticesUnreadable = "mail.error.notices_unreadable"
-	keyRuleNotFound      = "mail.error.rule_not_found"
-	keyTooManyRules      = "mail.error.too_many_rules"
-	keyNoRuleAction      = "mail.error.no_rule_action"
-	keyTooManyRuleActs   = "mail.error.too_many_rule_actions"
-	keyBadRuleAction     = "mail.error.bad_rule_action"
-	keyRuleSystemLabel   = "mail.error.rule_system_label"
-	keyBadRuleName       = "mail.error.bad_rule_name"
-	keyReturnPending     = "mail.error.return_pending"
+	keySignInExpired        = "mail.error.sign_in_expired"
+	keyNoMessage            = "mail.error.no_message"
+	keyBadExclusion         = "mail.error.bad_exclusion"
+	keyTooLarge             = "mail.error.response_too_large"
+	keyRemoteStatus         = "mail.error.remote_status"
+	keyNoStateDir           = "mail.error.no_state_dir"
+	keySearchParticipant    = "mail.error.search_participant"
+	keyUnreachable          = "mail.error.unreachable"
+	keyUnreadableAnswer     = "mail.error.unreadable_answer"
+	keyUnreadableMessage    = "mail.error.unreadable_message"
+	keyUnknownFolder        = "mail.error.unknown_folder"
+	keyNotInFolder          = "mail.error.not_in_folder"
+	keyNoIDs                = "mail.error.no_ids"
+	keyTooManyIDs           = "mail.error.too_many_ids"
+	keyUnknownLabel         = "mail.error.unknown_label"
+	keyBadChoice            = "mail.error.bad_choice"
+	keyEmptySearch          = "mail.error.empty_search"
+	keyBadSnoozeDate        = "mail.error.bad_snooze_date"
+	keySnoozeNotFuture      = "mail.error.snooze_not_future"
+	keySnoozesUnreadable    = "mail.error.snoozes_unreadable"
+	keyAlertsPending        = "mail.error.alerts_pending"
+	keyAlreadyQueued        = "mail.error.already_queued"
+	keyNoOutgoing           = "mail.error.no_outgoing"
+	keyCancelTooLate        = "mail.error.cancel_too_late"
+	keyNotUncertain         = "mail.error.not_uncertain"
+	keyOutboxEmpty          = "mail.outbox.empty"
+	keyScheduleNotFuture    = "mail.error.schedule_not_future"
+	keyInOutbox             = "mail.error.in_outbox"
+	keyDraftChanged         = "mail.error.draft_changed"
+	keyUnreadableOutbox     = "mail.error.unreadable_outbox"
+	keyNoDraft              = "mail.error.no_draft"
+	keyCalendarUndeclared   = "mail.error.calendar_undeclared"
+	keyCalendarAbsent       = "mail.error.calendar_absent"
+	keyCalendarNotOffered   = "mail.error.calendar_not_offered"
+	keyCalendarNotPermitted = "mail.error.calendar_not_permitted"
+	keyCalendarAccess       = "mail.error.calendar_access"
+	keyCalendarUnavailable  = "mail.error.calendar_unavailable"
+	keyOccupationsCapped    = "mail.error.occupations_capped"
+	keySlotWindowLong       = "mail.error.slot_window_long"
+	keyBadCalendar          = "mail.error.bad_calendar"
+	keyUnreadableDraft      = "mail.error.unreadable_draft"
+	keyBadAddress           = "mail.error.bad_address"
+	keyHeaderBreak          = "mail.error.header_break"
+	keyFieldTooLarge        = "mail.error.field_too_large"
+	keyBodyTooLarge         = "mail.error.body_too_large"
+	keyTooManyAttachs       = "mail.error.too_many_attachments"
+	keyBadAttachName        = "mail.error.bad_attachment_name"
+	keyNoAttachment         = "mail.error.no_attachment"
+	keyExcludedAddress      = "mail.error.excluded_address"
+	keyUnknownSender        = "mail.error.unknown_sender"
+	keyUnreadableAliases    = "mail.error.unreadable_aliases"
+	keySenderUnverified     = "mail.error.sender_unverified"
+	keyBadReference         = "mail.error.bad_reference"
+	keyCopyRecipients       = "mail.error.copy_recipients"
+	keyAllNeedsReply        = "mail.error.all_needs_reply"
+	keyRulesUnreadable      = "mail.error.rules_unreadable"
+	keyHorizonUnreadable    = "mail.error.horizon_unreadable"
+	keyNoticesUnreadable    = "mail.error.notices_unreadable"
+	keyRuleNotFound         = "mail.error.rule_not_found"
+	keyTooManyRules         = "mail.error.too_many_rules"
+	keyNoRuleAction         = "mail.error.no_rule_action"
+	keyTooManyRuleActs      = "mail.error.too_many_rule_actions"
+	keyBadRuleAction        = "mail.error.bad_rule_action"
+	keyRuleSystemLabel      = "mail.error.rule_system_label"
+	keyBadRuleName          = "mail.error.bad_rule_name"
+	keyReturnPending        = "mail.error.return_pending"
 )
 
 var (
@@ -140,6 +149,24 @@ var (
 	ErrSnoozesUnreadable = &messageError{text: "the file of snoozed messages cannot be read: it is kept as it is", key: keySnoozesUnreadable}
 	// ErrNoDraft reports a draft the mailbox does not hold, or holds behind an excluded domain.
 	ErrNoDraft = &messageError{text: "no such draft in this mailbox", key: keyNoDraft}
+	// ErrCalendarUndeclared reports a slots call on a mailbox whose settings name no calendar.
+	ErrCalendarUndeclared = &messageError{text: "no calendar is set: set the calendar setting to a calendar connector", key: keyCalendarUndeclared}
+	// ErrCalendarAbsent reports a calendar named in the settings that is not present in the host.
+	ErrCalendarAbsent = &messageError{text: "the calendar connector named in the settings is absent", key: keyCalendarAbsent}
+	// ErrCalendarNotOffered reports a calendar connector that does not offer free slots.
+	ErrCalendarNotOffered = &messageError{text: "the calendar connector named in the settings does not offer free slots", key: keyCalendarNotOffered}
+	// ErrCalendarNotPermitted reports a calendar connector that does not allow this mailbox to read its free slots.
+	ErrCalendarNotPermitted = &messageError{text: "the calendar connector does not allow this mailbox to read its free slots: grant it that permission", key: keyCalendarNotPermitted}
+	// ErrCalendarAccess reports a calendar account that refuses its calendars: sign in again or restore the rights.
+	ErrCalendarAccess = &messageError{text: "the calendar account refuses to have its calendars read: sign in again or restore its rights", key: keyCalendarAccess}
+	// ErrCalendarUnavailable reports a calendar that cannot be read for now: the same call may succeed later.
+	ErrCalendarUnavailable = &messageError{text: "the calendar cannot be read for now, try again later", key: keyCalendarUnavailable}
+	// ErrOccupationsCapped reports an agenda that stopped listing occupations before the end of the window, so no slot can be trusted.
+	ErrOccupationsCapped = &messageError{text: "the agenda lists too many occupations in this window to find free slots", key: keyOccupationsCapped}
+	// ErrSlotWindowLong reports a window longer than the calendar can search at once.
+	ErrSlotWindowLong = &messageError{text: "the window of a slot search is longer than " + strconv.Itoa(slotWindowDays) + " days", key: keySlotWindowLong, params: map[string]any{textDays: slotWindowDays}}
+	// ErrBadCalendar reports a calendar setting that is not a connector name.
+	ErrBadCalendar = &messageError{text: "the calendar setting is not a connector name", key: keyBadCalendar}
 	// ErrUnreadableDraft reports a stored draft that cannot be read: it is kept as it is, never replaced nor removed.
 	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
 	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.

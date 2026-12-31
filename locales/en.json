@@ -1210,6 +1210,106 @@
     "other": "the IMAP server has no folder marked {{.Attr}}: nothing was changed"
   },
   {
+    "id": "mail.op.slots",
+    "description": "Help of mail.op.slots",
+    "other": "write a draft never sent: appends the free slots of the calendar set in the calendar setting to its body"
+  },
+  {
+    "id": "mail.param.slot_from",
+    "description": "Help of mail.param.slot_from",
+    "other": "start of the window, RFC 3339, such as 2026-01-05T09:00:00+01:00"
+  },
+  {
+    "id": "mail.param.slot_to",
+    "description": "Help of mail.param.slot_to",
+    "other": "end of the window, after from, at most 31 days later"
+  },
+  {
+    "id": "mail.param.slot_zone",
+    "description": "Help of mail.param.slot_zone",
+    "other": "IANA time zone of the slots, such as Europe/Paris, UTC by default"
+  },
+  {
+    "id": "mail.param.minutes",
+    "description": "Help of mail.param.minutes",
+    "other": "shortest free slot, in minutes, from 1 to 1440"
+  },
+  {
+    "id": "mail.param.slot_limit",
+    "description": "Help of mail.param.slot_limit",
+    "other": "the most slots appended, 5 by default, 50 at most"
+  },
+  {
+    "id": "mail.setting.calendar",
+    "description": "Help of mail.setting.calendar",
+    "other": "calendar connector whose free slots the slots operation reads, empty for none"
+  },
+  {
+    "id": "mail.error.calendar_undeclared",
+    "description": "Error of mail.error.calendar_undeclared",
+    "other": "no calendar is set: set the calendar setting to a calendar connector"
+  },
+  {
+    "id": "mail.error.calendar_absent",
+    "description": "Error of mail.error.calendar_absent",
+    "other": "the calendar connector named in the settings is absent"
+  },
+  {
+    "id": "mail.error.calendar_not_offered",
+    "description": "Error of mail.error.calendar_not_offered",
+    "other": "the calendar connector named in the settings does not offer free slots"
+  },
+  {
+    "id": "mail.error.calendar_not_permitted",
+    "description": "Error of mail.error.calendar_not_permitted",
+    "other": "the calendar connector does not allow this mailbox to read its free slots: grant it that permission"
+  },
+  {
+    "id": "mail.error.calendar_access",
+    "description": "Error of mail.error.calendar_access",
+    "other": "the calendar account refuses to have its calendars read: sign in again or restore its rights"
+  },
+  {
+    "id": "mail.error.calendar_unavailable",
+    "description": "Error of mail.error.calendar_unavailable",
+    "other": "the calendar cannot be read for now, try again later"
+  },
+  {
+    "id": "mail.error.occupations_capped",
+    "description": "Error of mail.error.occupations_capped",
+    "other": "the agenda lists too many occupations in this window to find free slots"
+  },
+  {
+    "id": "mail.error.slot_window_long",
+    "description": "Error of mail.error.slot_window_long",
+    "other": "the window of a slot search is longer than {{.Days}} days"
+  },
+  {
+    "id": "mail.error.bad_calendar",
+    "description": "Error of mail.error.bad_calendar",
+    "other": "the calendar setting is not a connector name"
+  },
+  {
+    "id": "mail.slots.none",
+    "description": "Reply line of mail.slots.none",
+    "other": "no free slot in this window, the draft is unchanged"
+  },
+  {
+    "id": "mail.slots.added",
+    "description": "Reply line of mail.slots.added",
+    "other": "free slots added to the draft:"
+  },
+  {
+    "id": "mail.slots.synced",
+    "description": "Reply line of mail.slots.synced",
+    "other": "calendars read earlier, at {{.Value}}"
+  },
+  {
+    "id": "mail.slots.partial",
+    "description": "Reply line of mail.slots.partial",
+    "other": "warning: a calendar was refused or unreadable, a slot may be taken in the one left out"
+  },
+  {
     "id": "mail.error.imap_moves",
     "description": "Error when the IMAP moves journal cannot be read",
     "other": "the IMAP moves journal is unreadable: nothing was changed"

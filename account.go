@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	contracts "github.com/Herrscherd/herrscher-contracts"
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
 	"github.com/Herrscherd/herrscher-mail/internal/disk"
@@ -28,6 +29,8 @@ type account struct {
 	followDelay time.Duration
 	provider    provider
 	courier     courier
+	calendar    contracts.ConnectorName
+	peers       connector.PeerResolver
 }
 
 func (a *account) draftStore() *library {
@@ -47,6 +50,10 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		return nil, err
 	}
 	followDelay, err := followupSetting(config.Settings.Get(settingFollowup))
+	if err != nil {
+		return nil, err
+	}
+	calendar, err := parseCalendar(config.Settings.Get(settingCalendar))
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +82,8 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		followDelay: followDelay,
 		provider:    chosen,
 		courier:     courier,
+		calendar:    calendar,
+		peers:       config.Peers,
 	}, nil
 }
 
