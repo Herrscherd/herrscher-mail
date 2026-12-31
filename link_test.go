@@ -428,3 +428,32 @@ func TestTheLinksTextGivesEachLinkAndTheCut(t *testing.T) {
 		t.Fatalf("empty text = %q, %v, want the empty line", empty, err)
 	}
 }
+
+func TestAPassThatEvictsAMessageKeepsItsLinks(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	for index, id := range []string{"e1", "e2", "e3"} {
+		fake.add(replyMail(id, linkThread, friendAddress, base.Add(time.Duration(index+1)*time.Minute)))
+	}
+	a := evictionAccount(t, fake, followClock(&now), 3)
+	syncAt(t, a, &now, base.Add(4*time.Minute))
+	call := editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "e1", paramType: linkSession, paramTarget: linkSession1})
+	if _, err := linkOp(t.Context(), a, call); err != nil {
+		t.Fatal(err)
+	}
+	a.capacity = 2
+	syncAt(t, a, &now, base.Add(5*time.Minute))
+
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := lib.Links()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.Has("e1") || len(set.Of("e1")) != 1 {
+		t.Fatalf("evicted e1 stored %v with %d links, want it gone and its link kept", lib.Has("e1"), len(set.Of("e1")))
+	}
+}

@@ -10,10 +10,10 @@ func TestALinkFollowsItsMessageMovedWithCOPYUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeLink(lib, box.message, linkSession, linkSession1); err != nil {
+	if _, err = writeLink(lib, box.message, linkSession, linkSession1); err != nil {
 		t.Fatal(err)
 	}
-	if err := box.archive(t, box.message.ID); err != nil {
+	if err = box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	syncIMAP(t, box.a)
@@ -38,10 +38,10 @@ func TestALinkStaysOnTheOldIdentityAfterAMoveWithoutCOPYUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeLink(lib, box.message, linkSession, linkSession1); err != nil {
+	if _, err = writeLink(lib, box.message, linkSession, linkSession1); err != nil {
 		t.Fatal(err)
 	}
-	if err := box.archive(t, box.message.ID); err != nil {
+	if err = box.archive(t, box.message.ID); err != nil {
 		t.Fatalf("archive = %v, want nil", err)
 	}
 	syncIMAP(t, box.a)
