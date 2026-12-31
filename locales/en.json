@@ -1305,6 +1305,106 @@
     "other": "showing {{.Shown}} of {{.Total}} summaries"
   },
   {
+    "id": "mail.op.link",
+    "description": "Help of the operation link",
+    "other": "link a message to a session, an issue, an event, a drive file or a project, locally only"
+  },
+  {
+    "id": "mail.op.unlink",
+    "description": "Help of the operation unlink",
+    "other": "remove the link of a message to a target"
+  },
+  {
+    "id": "mail.op.links",
+    "description": "Help of the operation links",
+    "other": "list the links, newest first, with the subject of their message"
+  },
+  {
+    "id": "mail.param.type",
+    "description": "Help of the parameter type",
+    "other": "the type of the link: session, issue, event, drive or project"
+  },
+  {
+    "id": "mail.param.target",
+    "description": "Help of the parameter target",
+    "other": "the target of the link, in the form its type asks"
+  },
+  {
+    "id": "mail.error.bad_link_type",
+    "description": "Error for a link type that is not one of the five",
+    "other": "a link type is session, issue, event, drive or project"
+  },
+  {
+    "id": "mail.error.bad_session_link",
+    "description": "Error for a session identifier with a space or a control character",
+    "other": "a session is an identifier without spaces or control characters"
+  },
+  {
+    "id": "mail.error.bad_issue_link",
+    "description": "Error for a target that is not an issue reference or address",
+    "other": "an issue is owner/repo#number, or an https address of an issue or a pull request"
+  },
+  {
+    "id": "mail.error.bad_event_link",
+    "description": "Error for an event that is not a connection, a colon and an identifier",
+    "other": "an event is a connection name, a colon, then the event identifier, such as work:evt123"
+  },
+  {
+    "id": "mail.error.bad_drive_link",
+    "description": "Error for a drive file that is not a connection, a colon and a relative path",
+    "other": "a drive file is a connection name, a colon, then a relative path without .., such as main:Projects/2026"
+  },
+  {
+    "id": "mail.error.bad_project_link",
+    "description": "Error for a project name with a control character",
+    "other": "a project is a name without control characters"
+  },
+  {
+    "id": "mail.error.link_too_large",
+    "description": "Error for a link target over its bound in bytes",
+    "other": "a link target holds at most {{.TargetBytes}} bytes"
+  },
+  {
+    "id": "mail.error.link_type_needed",
+    "description": "Error for a link target given to the listing without its type",
+    "other": "a link target is given with its type"
+  },
+  {
+    "id": "mail.error.too_many_links",
+    "description": "Error for a link past the bound on one message",
+    "other": "a message holds at most {{.Limit}} links"
+  },
+  {
+    "id": "mail.error.links_full",
+    "description": "Error for a link past the bound on the box",
+    "other": "the box holds at most {{.Max}} links"
+  },
+  {
+    "id": "mail.error.no_link",
+    "description": "Error for an unlink of a target the message is not linked to",
+    "other": "this message has no link to that target"
+  },
+  {
+    "id": "mail.error.links_unreadable",
+    "description": "Error for a file of links that cannot be read",
+    "other": "the file of links cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.links.empty",
+    "description": "Text of an empty list of links",
+    "other": "no link in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.links.truncated",
+    "description": "Last line of a list of links cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} links"
+  },
+  {
+    "id": "mail.read.link",
+    "description": "Line naming a link of a message",
+    "other": "link {{.Type}}: {{.Value}}"
+  },
+  {
     "id": "mail.error.imap_no_label",
     "description": "Error when a label cannot be stored on an IMAP mailbox",
     "other": "this label cannot be stored on an IMAP mailbox: only read, starred, the moves to the inbox, the archive, the trash or the spam, and the keywords are written"

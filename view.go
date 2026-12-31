@@ -34,6 +34,7 @@ type fullMessage struct {
 	Body        string               `json:"body"`
 	Truncated   bool                 `json:"truncated"`
 	Attachments []mailbox.Attachment `json:"attachments"`
+	Links       []linkView           `json:"links,omitempty"`
 }
 
 type listing struct {
@@ -165,6 +166,7 @@ func messageText(view connector.TextView, message fullMessage) string {
 			"Part": attachment.Part, textName: attachment.Name, "Type": attachment.Type, "Size": attachment.Size,
 		}))
 	}
+	head = append(head, linkLines(view, message.Links)...)
 	text := strings.Join(head, "\n") + "\n\n" + message.Body
 	if message.Truncated {
 		text += "\n\n" + view.Text("mail.read.truncated", nil)

@@ -27,6 +27,10 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
+	links, err := lib.Links()
+	if err != nil {
+		return connector.OperationOutput{}, err
+	}
 	visible := box.visibleIn(lib)
 	members := mailbox.InThread(visible, message.Thread)
 	listing := threadListing{Thread: message.Thread, Messages: []fullMessage{}, Total: len(members)}
@@ -39,7 +43,9 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 		if err != nil {
 			return connector.OperationOutput{}, err
 		}
-		listing.Messages = append(listing.Messages, full(stored, layout))
+		view := full(stored, layout)
+		view.Links = linkViewsOf(links, stored.ID)
+		listing.Messages = append(listing.Messages, view)
 	}
 	index := mailbox.VisibleIndex(visible)
 	if digest, found := set.Find(message.Thread); found && digest.Holds(index) {
@@ -52,7 +58,7 @@ func digestOp(_ context.Context, box *account, call connector.OperationCall) (co
 	text, _ := call.Value(paramSummary)
 	points, _ := call.Value(paramPoints)
 	var written digestChange
-	err := box.onThreadOf(call, func(lib *library, message mailbox.Message) error {
+	err := box.onMessageOf(call, func(lib *library, message mailbox.Message) error {
 		digest, err := box.writeDigest(lib, message, text, mailbox.SplitPoints(points))
 		written = digestChange{ID: message.ID, Thread: digest.Thread, Covered: len(digest.Covered)}
 		return err
@@ -65,7 +71,7 @@ func digestOp(_ context.Context, box *account, call connector.OperationCall) (co
 
 func digestRemoveOp(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	var removal digestRemoval
-	err := box.onThreadOf(call, func(lib *library, message mailbox.Message) error {
+	err := box.onMessageOf(call, func(lib *library, message mailbox.Message) error {
 		removed, err := clearDigest(lib, message.Thread)
 		removal = digestRemoval{ID: message.ID, Removed: removed}
 		return err
@@ -76,7 +82,7 @@ func digestRemoveOp(_ context.Context, box *account, call connector.OperationCal
 	return connector.OperationOutput{Data: removal}, nil
 }
 
-func (a *account) onThreadOf(call connector.OperationCall, change func(lib *library, message mailbox.Message) error) error {
+func (a *account) onMessageOf(call connector.OperationCall, change func(lib *library, message mailbox.Message) error) error {
 	identifier, _ := call.Value(paramID)
 	folder := call.Path(paramFolder).String()
 	if !mailbox.ValidMessageID(identifier) {

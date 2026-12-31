@@ -1305,6 +1305,106 @@
     "other": "affiche {{.Shown}} résumés sur {{.Total}}"
   },
   {
+    "id": "mail.op.link",
+    "description": "Aide de l'opération link",
+    "other": "relier un message à une session, une issue, un événement, un fichier de drive ou un projet, en local seulement"
+  },
+  {
+    "id": "mail.op.unlink",
+    "description": "Aide de l'opération unlink",
+    "other": "retirer le lien d'un message vers une cible"
+  },
+  {
+    "id": "mail.op.links",
+    "description": "Aide de l'opération links",
+    "other": "lister les liens, du plus récent au plus ancien, avec le sujet de leur message"
+  },
+  {
+    "id": "mail.param.type",
+    "description": "Aide du paramètre type",
+    "other": "le type du lien : session, issue, event, drive ou project"
+  },
+  {
+    "id": "mail.param.target",
+    "description": "Aide du paramètre target",
+    "other": "la cible du lien, sous la forme qu'exige son type"
+  },
+  {
+    "id": "mail.error.bad_link_type",
+    "description": "Erreur pour un type de lien qui n'est pas l'un des cinq",
+    "other": "un type de lien est session, issue, event, drive ou project"
+  },
+  {
+    "id": "mail.error.bad_session_link",
+    "description": "Erreur pour un identifiant de session avec un espace ou un caractère de contrôle",
+    "other": "une session est un identifiant sans espace ni caractère de contrôle"
+  },
+  {
+    "id": "mail.error.bad_issue_link",
+    "description": "Erreur pour une cible qui n'est ni une référence ni une adresse d'issue",
+    "other": "une issue est propriétaire/dépôt#numéro, ou une adresse https d'issue ou de demande de fusion"
+  },
+  {
+    "id": "mail.error.bad_event_link",
+    "description": "Erreur pour un événement qui n'est pas une connexion, deux-points et un identifiant",
+    "other": "un événement est un nom de connexion, deux-points, puis l'identifiant de l'événement, par exemple travail:evt123"
+  },
+  {
+    "id": "mail.error.bad_drive_link",
+    "description": "Erreur pour un fichier de drive qui n'est pas une connexion, deux-points et un chemin relatif",
+    "other": "un fichier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026"
+  },
+  {
+    "id": "mail.error.bad_project_link",
+    "description": "Erreur pour un nom de projet avec un caractère de contrôle",
+    "other": "un projet est un nom sans caractère de contrôle"
+  },
+  {
+    "id": "mail.error.link_too_large",
+    "description": "Erreur pour une cible au-delà de sa borne en octets",
+    "other": "une cible de lien tient en {{.TargetBytes}} octets au plus"
+  },
+  {
+    "id": "mail.error.link_type_needed",
+    "description": "Erreur pour une cible donnée à la liste sans son type",
+    "other": "une cible de lien se donne avec son type"
+  },
+  {
+    "id": "mail.error.too_many_links",
+    "description": "Erreur pour un lien au-delà de la borne sur un message",
+    "other": "un message tient {{.Limit}} liens au plus"
+  },
+  {
+    "id": "mail.error.links_full",
+    "description": "Erreur pour un lien au-delà de la borne de la boîte",
+    "other": "la boîte tient {{.Max}} liens au plus"
+  },
+  {
+    "id": "mail.error.no_link",
+    "description": "Erreur pour un unlink d'une cible à laquelle le message n'est pas relié",
+    "other": "ce message n'a pas de lien vers cette cible"
+  },
+  {
+    "id": "mail.error.links_unreadable",
+    "description": "Erreur pour un fichier de liens illisible",
+    "other": "le fichier des liens ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.links.empty",
+    "description": "Texte d'une liste de liens vide",
+    "other": "aucun lien dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.links.truncated",
+    "description": "Dernière ligne d'une liste de liens coupée à sa borne",
+    "other": "affichage de {{.Shown}} liens sur {{.Total}}"
+  },
+  {
+    "id": "mail.read.link",
+    "description": "Ligne qui nomme un lien d'un message",
+    "other": "lien {{.Type}} : {{.Value}}"
+  },
+  {
     "id": "mail.error.imap_no_label",
     "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
     "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, les déplacements vers la boîte de réception, les archives, la corbeille ou le spam, et les mots-clés sont écrits"

@@ -168,7 +168,7 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.Prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
-	erasure := guard.hold(func() error { return a.eraseExcludedDigests(lib) })
+	erasure := guard.hold(func() error { return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib)) })
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)
 	}
