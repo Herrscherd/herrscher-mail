@@ -28,11 +28,11 @@ func (a *account) depositFiles(ctx context.Context, lib *library, guard *mailbox
 	if err != nil {
 		return err
 	}
-	if err = raiseUnreadableDeposits(guard, lib, set); err != nil {
-		return err
+	if raiseErr := raiseUnreadableDeposits(guard, lib, set); raiseErr != nil {
+		return raiseErr
 	}
-	if err = a.finishDepositLinks(ctx, guard, lib, set); err != nil {
-		return err
+	if linkErr := a.finishDepositLinks(ctx, guard, lib, set); linkErr != nil {
+		return linkErr
 	}
 	due := set.Due(depositFilesPerPass, depositBytesPerPass)
 	if len(due) == 0 {
@@ -89,10 +89,10 @@ func (a *account) depositOne(ctx context.Context, lib *library, guard *mailboxGu
 	if err != nil {
 		return a.markDeposit(guard, lib, record, mailbox.DepositUnreadable)
 	}
-	if err = a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
+	if stageErr := a.updateDeposit(guard, lib, record, func(current *mailbox.Deposit) {
 		current.Stage, current.Deposit = mailbox.DepositDepositing, name.String()
-	}); err != nil {
-		return err
+	}); stageErr != nil {
+		return stageErr
 	}
 	var stored driveapi.StoredFile
 	called := false

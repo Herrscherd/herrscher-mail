@@ -99,11 +99,11 @@ func IsPDFContent(data []byte) bool {
 // PDFDepositName returns the name a PDF takes on a drive before its unique suffix: the attachment name without any character
 // that a drive refuses, cut to MaxDepositName bytes, and ending in .pdf.
 func PDFDepositName(name string) string {
-	clean := strings.Map(func(r rune) rune {
-		if r == '/' || r == '\\' || r == '"' || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+	clean := strings.Map(func(character rune) rune {
+		if character == '/' || character == '\\' || character == '"' || unicode.IsControl(character) || unicode.Is(unicode.Cf, character) {
 			return '_'
 		}
-		return r
+		return character
 	}, name)
 	stem := strings.TrimSpace(clean)
 	if strings.HasSuffix(strings.ToLower(stem), ".pdf") {

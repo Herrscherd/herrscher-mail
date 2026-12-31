@@ -89,8 +89,8 @@ func ruleSet(_ context.Context, box *account, call connector.OperationCall) (con
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	if err = checkLocalActions(box, actions); err != nil {
-		return connector.OperationOutput{}, err
+	if checkErr := checkLocalActions(box, actions); checkErr != nil {
+		return connector.OperationOutput{}, checkErr
 	}
 	conditions, err := ruleConditionsOf(call)
 	if err != nil {
