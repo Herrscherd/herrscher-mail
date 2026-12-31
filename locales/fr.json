@@ -1877,7 +1877,7 @@
   {
     "id": "mail.notice.rule_action",
     "description": "Message de mail.notice.rule_action",
-    "other": "la règle {{.rule}} n'a pas pu appliquer une ou plusieurs de ses actions à un message, et ne les retente pas"
+    "other": "une ou plusieurs actions de la règle {{.rule}} sur un message ont échoué ou ont été interrompues : vérifiez ses messages récents"
   },
   {
     "id": "mail.notice.rule_file_unknown",

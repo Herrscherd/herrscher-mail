@@ -879,10 +879,12 @@ while no drive is set. No rule shares a file or sends a message.
 
 Each local action applies once to each message, even when the mail server refuses the labels
 of the same rule and they are tried again. The message is marked before its local actions
-run, so a stop between the two leaves them undone and the next pass gives the operator the
-notice of the rule. An action that fails is not tried again. A group, a link and a PDF
-record are each kept once, so running the action again changes nothing, and removing a rule
-undoes none of them.
+run. When the mark cannot be written, none of them runs and the next pass may try them. When
+the sync stops before they are all recorded as done, some may be missing: the next pass runs
+none of them again. An action that fails after the mark is not tried again. In each case the
+operator gets the notice of the rule, which asks to check. A group, a link and a PDF record
+are each kept once, so running the action again changes nothing, and removing a rule undoes
+none of them.
 
 A PDF is deposited on the passes that follow the rule, at most 5 files and 50 MiB per
 pass; the rest waits for the next pass. Its record is written before the drive is called.
