@@ -380,6 +380,11 @@
     "other": "the plain file name of the attachment"
   },
   {
+    "id": "mail.param.attach_as",
+    "description": "Help of the parameter as of mail attach",
+    "other": "link: the file is sent as a link to the recipients when the draft leaves, empty for an attachment"
+  },
+  {
     "id": "mail.param.file",
     "description": "Help of the parameter file",
     "other": "the file of the worktree to attach, at most 25 MiB"
@@ -393,6 +398,11 @@
     "id": "mail.draft.attachment",
     "description": "Text of one attachment of a draft",
     "other": "attachment {{.Name}}, {{.Size}} bytes"
+  },
+  {
+    "id": "mail.draft.link",
+    "description": "Text of one attachment of a draft sent as a link",
+    "other": "link {{.Name}}, {{.Size}} bytes"
   },
   {
     "id": "mail.check.none",
@@ -418,6 +428,11 @@
     "id": "mail.check.external_recipient",
     "description": "Warning of mail check: recipients outside the domain of the sender",
     "other": "recipients outside the domain of the sender: {{.Addresses}}"
+  },
+  {
+    "id": "mail.check.link_access",
+    "description": "Warning of mail check: a link gives read access to the file to these recipients",
+    "other": "a link gives read access to the file to these recipients: {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -1418,6 +1433,11 @@
     "id": "mail.error.bad_calendar",
     "description": "Error of mail.error.bad_calendar",
     "other": "the calendar setting is not a connector name"
+  },
+  {
+    "id": "mail.error.link_bcc",
+    "description": "Error of mail.error.link_bcc",
+    "other": "a draft with a link cannot have a recipient in copy hidden"
   },
   {
     "id": "mail.error.bad_drive",

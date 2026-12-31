@@ -225,7 +225,7 @@ func (d *drafting) visibleDrafts() ([]mailbox.Draft, []string, error) {
 	return kept, unreadable, nil
 }
 
-func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mailbox.Draft, error) {
+func (d *drafting) attachFile(identifier, rawName string, asLink bool, source io.Reader) (mailbox.Draft, error) {
 	name, err := mailbox.AttachmentName(rawName)
 	if err != nil {
 		return mailbox.Draft{}, refusalError(err)
@@ -247,7 +247,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 	var result mailbox.Draft
 	err = d.guard.mutate([]string{identifier}, func() error {
 		var placeErr error
-		result, placeErr = d.placeAttachment(store, identifier, name, staged)
+		result, placeErr = d.placeAttachment(store, identifier, name, asLink, staged)
 		return placeErr
 	})
 	if err != nil {
@@ -256,7 +256,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 	return result, nil
 }
 
-func (d *drafting) placeAttachment(store *library, identifier, name string, staged disk.StagedAttachment) (mailbox.Draft, error) {
+func (d *drafting) placeAttachment(store *library, identifier, name string, asLink bool, staged disk.StagedAttachment) (mailbox.Draft, error) {
 	draft, err := d.editableDraft(store, identifier)
 	if err != nil {
 		return mailbox.Draft{}, err
@@ -273,7 +273,7 @@ func (d *drafting) placeAttachment(store *library, identifier, name string, stag
 	if err := store.PlaceStaged(identifier, staged, file); err != nil {
 		return mailbox.Draft{}, err
 	}
-	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: staged.Size})
+	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: staged.Size, Link: asLink})
 	draft.Updated = time.Now().UTC()
 	if err := store.SaveDraft(draft); err != nil {
 		return mailbox.Draft{}, errors.Join(err, store.RemoveAttachment(identifier, file))

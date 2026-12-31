@@ -380,6 +380,11 @@
     "other": "le nom de fichier simple de la pièce jointe"
   },
   {
+    "id": "mail.param.attach_as",
+    "description": "Aide du paramètre as de mail attach",
+    "other": "link : le fichier part en lien vers les destinataires au départ du brouillon, vide pour une pièce jointe"
+  },
+  {
     "id": "mail.param.file",
     "description": "Aide du paramètre file",
     "other": "le fichier de l'arbre de travail à joindre, 25 Mio au plus"
@@ -393,6 +398,11 @@
     "id": "mail.draft.attachment",
     "description": "Texte d'une pièce jointe d'un brouillon",
     "other": "pièce jointe {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.draft.link",
+    "description": "Texte d'une pièce d'un brouillon envoyée en lien",
+    "other": "lien {{.Name}}, {{.Size}} octets"
   },
   {
     "id": "mail.check.none",
@@ -418,6 +428,11 @@
     "id": "mail.check.external_recipient",
     "description": "Avertissement de mail check : destinataires hors du domaine de l'expéditeur",
     "other": "destinataires hors du domaine de l'expéditeur : {{.Addresses}}"
+  },
+  {
+    "id": "mail.check.link_access",
+    "description": "Avertissement de mail check : un lien donne accès en lecture au fichier à ces destinataires",
+    "other": "un lien donne accès en lecture au fichier à ces destinataires : {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -1418,6 +1433,11 @@
     "id": "mail.error.bad_calendar",
     "description": "Erreur de mail.error.bad_calendar",
     "other": "le réglage calendar n'est pas un nom de connecteur"
+  },
+  {
+    "id": "mail.error.link_bcc",
+    "description": "Erreur de mail.error.link_bcc",
+    "other": "un brouillon avec un lien ne peut pas avoir de destinataire en copie cachée"
   },
   {
     "id": "mail.error.bad_drive",

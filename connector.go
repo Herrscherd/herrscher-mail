@@ -41,6 +41,7 @@ const (
 	paramUntil        = "until"
 	paramAccept       = "accept"
 	paramAs           = "as"
+	attachAsLink      = "link"
 	operationLs       = "ls"
 	operationRead     = "read"
 	operationLabels   = "labels"

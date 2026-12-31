@@ -84,6 +84,7 @@ const (
 	keySlotWindowLong       = "mail.error.slot_window_long"
 	keyBadCalendar          = "mail.error.bad_calendar"
 	keyBadDrive             = "mail.error.bad_drive"
+	keyLinkBcc              = "mail.error.link_bcc"
 	keyUnreadableDraft      = "mail.error.unreadable_draft"
 	keyBadAddress           = "mail.error.bad_address"
 	keyHeaderBreak          = "mail.error.header_break"
@@ -170,6 +171,8 @@ var (
 	ErrBadCalendar = &messageError{text: "the calendar setting is not a connector name", key: keyBadCalendar}
 	// ErrBadDrive reports a drive setting that is not a connector name.
 	ErrBadDrive = &messageError{text: "the drive setting is not a connector name", key: keyBadDrive}
+	// ErrLinkBcc reports a draft that sends a file as a link while it has a recipient in copy hidden: the link would reveal that recipient.
+	ErrLinkBcc = &messageError{text: "a draft with a link cannot have a recipient in copy hidden", key: keyLinkBcc}
 	// ErrUnreadableDraft reports a stored draft that cannot be read: it is kept as it is, never replaced nor removed.
 	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
 	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.

@@ -115,11 +115,27 @@ func attach(_ context.Context, box *account, call connector.OperationCall) (conn
 	}
 	identifier, _ := call.Value(paramID)
 	name, _ := call.Value(paramAttachmentName)
-	draft, err := box.drafting().attachFile(identifier, name, source)
+	asLink, err := attachmentAsLink(call)
+	if err != nil {
+		return connector.OperationOutput{}, unsent(err)
+	}
+	draft, err := box.drafting().attachFile(identifier, name, asLink, source)
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
 	return connector.OperationOutput{Data: draft}, nil
+}
+
+func attachmentAsLink(call connector.OperationCall) (bool, error) {
+	raw, _ := call.Value(paramAs)
+	switch raw {
+	case "":
+		return false, nil
+	case attachAsLink:
+		return true, nil
+	default:
+		return false, ErrBadChoice
+	}
 }
 
 func detach(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
@@ -183,6 +199,7 @@ func draftOperations(probe forgeProbe) []connector.Operation[*account] {
 				{Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true},
 				{Name: paramAttachmentName, Help: "mail.param.attachment_name", Role: connector.ParamValue, Required: true},
 				{Name: paramFile, Help: "mail.param.file", Role: connector.ParamLocalSource, Required: true},
+				{Name: paramAs, Help: "mail.param.attach_as", Role: connector.ParamValue},
 			},
 			MaxBytes: mailbox.MaxAttachmentBytes, MaxDataBytes: listDataBytes,
 		}, attach),

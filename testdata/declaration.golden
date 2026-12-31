@@ -114,6 +114,7 @@ operation attach help=mail.op.attach resource=boîte effect=write proposable=fal
   param id help=mail.param.draft_id role=value required=true operator_only=false
   param name help=mail.param.attachment_name role=value required=true operator_only=false
   param file help=mail.param.file role=local_source required=true operator_only=false
+  param as help=mail.param.attach_as role=value required=false operator_only=false
 operation detach help=mail.op.detach resource=boîte effect=write proposable=false stream=false max_bytes=0 max_data_bytes=4194304
   param mailbox help=mail.param.mailbox role=target required=true operator_only=false
   param folder help=mail.param.folder role=scoped_path required=true operator_only=false

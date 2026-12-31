@@ -62,6 +62,9 @@ func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call connector.Op
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
+	if draft.HasLink() && strings.TrimSpace(draft.Bcc) != "" {
+		return connector.OperationOutput{}, unsent(ErrLinkBcc)
+	}
 	if err = o.checkAlerts(ctx, probe, call, draft); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
