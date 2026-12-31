@@ -39,6 +39,11 @@ func TestEachOperationDeclaresTheMailboxAndLevelItReaches(t *testing.T) {
 		operationFollowups:    {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationThread:       {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationDigest:       {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationUntriaged:    {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationTriage:       {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationToReply:      {Resource: resourceMailbox, Level: contracts.LevelRead},
+		operationDayWrite:     {Resource: resourceMailbox, Level: contracts.LevelWrite},
+		operationDays:         {Resource: resourceMailbox, Level: contracts.LevelRead},
 		operationDigestRemove: {Resource: resourceMailbox, Level: contracts.LevelWrite},
 		operationDigests:      {Resource: resourceMailbox, Level: contracts.LevelRead},
 	}
