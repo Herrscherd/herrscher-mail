@@ -29,15 +29,15 @@ func partClient(t *testing.T, sent *string, reply func(command string) string) *
 	return c
 }
 
-func partReply(uid int, header, body string) string {
-	return fmt.Sprintf("* 1 FETCH (UID %d BODY[2.MIME]<0> {%d}\r\n%s BODY[2]<0> {%d}\r\n%s)\r\nT1 OK FETCH completed\r\n",
-		uid, len(header), header, len(body), body)
+func partReply(header, body string) string {
+	return fmt.Sprintf("* 1 FETCH (UID 7 BODY[2.MIME]<0> {%d}\r\n%s BODY[2]<0> {%d}\r\n%s)\r\nT1 OK FETCH completed\r\n",
+		len(header), header, len(body), body)
 }
 
 func TestFetchPartReturnsTheHeaderAndTheBodyWithoutMarkingAnything(t *testing.T) {
 	var sent string
 	c := partClient(t, &sent, func(string) string {
-		return partReply(7, "Content-Type: text/csv\r\n\r\n", "a;b\r\n")
+		return partReply("Content-Type: text/csv\r\n\r\n", "a;b\r\n")
 	})
 	section, found, err := c.FetchPart(7, "2", 64)
 	if err != nil || !found || section.Missing || section.Truncated {
@@ -53,7 +53,7 @@ func TestFetchPartReturnsTheHeaderAndTheBodyWithoutMarkingAnything(t *testing.T)
 
 func TestFetchPartCutsTheBodyAtTheLimit(t *testing.T) {
 	c := partClient(t, new(string), func(string) string {
-		return partReply(7, "Content-Type: text/plain\r\n\r\n", "01234")
+		return partReply("Content-Type: text/plain\r\n\r\n", "01234")
 	})
 	section, found, err := c.FetchPart(7, "2", 4)
 	if err != nil || !found {
@@ -67,7 +67,7 @@ func TestFetchPartCutsTheBodyAtTheLimit(t *testing.T) {
 func TestFetchPartKeepsALiteralLargerThanTheDefaultBound(t *testing.T) {
 	body := strings.Repeat("z", literalKeep+1024)
 	c := partClient(t, new(string), func(string) string {
-		return partReply(7, "Content-Type: application/octet-stream\r\n\r\n", body)
+		return partReply("Content-Type: application/octet-stream\r\n\r\n", body)
 	})
 	section, found, err := c.FetchPart(7, "2", len(body)+1)
 	if err != nil || !found {
@@ -125,5 +125,16 @@ func TestFetchPartReportsANilBodyAsAMissingPart(t *testing.T) {
 	section, found, err := c.FetchPart(7, "2", 64)
 	if err != nil || !found || !section.Missing {
 		t.Fatalf("FetchPart() = %+v, %t, %v, want the part missing, not the word NIL as its content", section, found, err)
+	}
+}
+
+func TestFetchPartKeepsNoMoreThanTheLimitOfALiteralTheServerDidNotCut(t *testing.T) {
+	limit := literalKeep + 10
+	c := partClient(t, new(string), func(string) string {
+		return partReply("Content-Type: text/plain\r\n\r\n", strings.Repeat("z", limit+4096))
+	})
+	section, found, err := c.FetchPart(7, "2", limit)
+	if err != nil || !found || !section.Truncated || len(section.Body) != limit {
+		t.Fatalf("FetchPart() kept %d bytes, truncated %t, %v, want %d bytes and a cut", len(section.Body), section.Truncated, err, limit)
 	}
 }

@@ -172,7 +172,7 @@ func followupsOperation() connector.Operation[*account] {
 		Name: operationFollowups, Help: "mail.op.followups", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, followups).WithText(followupsText)
+	}, followups).WithText(shownText(followupsText))
 }
 
 func followupOperations() []connector.Operation[*account] {

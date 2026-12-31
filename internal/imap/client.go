@@ -172,8 +172,8 @@ func (c *Client) FetchPart(uid uint32, part string, limit int) (PartSection, boo
 	if !partNumber.MatchString(part) {
 		return PartSection{}, false, ErrMalformed
 	}
-	c.wide = true
-	defer func() { c.wide = false }()
+	c.wide = limit + 1
+	defer func() { c.wide = 0 }()
 	records, err := c.fetches(fmt.Sprintf("UID FETCH %d (UID BODY.PEEK[HEADER]<0.%d> BODY.PEEK[%s.MIME]<0.%d> BODY.PEEK[%s]<0.%d>)", uid, HeaderKeep, part, HeaderKeep, part, limit+1))
 	if err != nil {
 		return PartSection{}, false, err
@@ -193,8 +193,8 @@ func (f Fetch) part(number string, limit int) PartSection {
 		return PartSection{Missing: true}
 	}
 	section := PartSection{Body: body.text}
-	if len(section.Body) > limit {
-		section.Body, section.Truncated = section.Body[:limit], true
+	if body.truncated || len(section.Body) > limit {
+		section.Body, section.Truncated = section.Body[:min(limit, len(section.Body))], true
 	}
 	if header := f.fields["BODY["+number+".MIME]"]; !header.isNil() {
 		section.Header = header.text

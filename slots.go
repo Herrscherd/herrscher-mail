@@ -324,5 +324,5 @@ func slotOperation() connector.Operation[*account] {
 		},
 		Occupations:  &connector.OccupationWindow{From: paramWindowFrom, To: paramWindowTo},
 		MaxDataBytes: listDataBytes,
-	}, slots).WithText(slotsText)
+	}, slots).WithText(shownText(slotsText))
 }

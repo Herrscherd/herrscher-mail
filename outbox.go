@@ -383,6 +383,6 @@ func sendOperations(probe forgeProbe) []connector.Operation[*account] {
 			Name: operationOutbox, Help: "mail.op.outbox", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, listOutbox).WithText(outboxText),
+		}, listOutbox).WithText(shownText(outboxText)),
 	}
 }

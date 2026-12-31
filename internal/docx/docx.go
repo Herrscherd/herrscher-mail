@@ -16,6 +16,7 @@ const (
 	// MaxText is the most bytes of the main part of the document the reader decompresses.
 	MaxText = 8 << 20
 
+	maxDepth = 256
 	mainPart = "word/document.xml"
 	wordNS   = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 )
@@ -77,6 +78,9 @@ func paragraphs(raw []byte) (string, error) {
 			return "", ErrUnreadable
 		}
 		walker.feed(token)
+		if walker.depth > maxDepth {
+			return "", ErrUnreadable
+		}
 	}
 	return strings.Join(walker.lines, "\n"), nil
 }
@@ -85,16 +89,19 @@ type paragraphWalker struct {
 	lines   []string
 	current strings.Builder
 	runs    int
+	depth   int
 	inText  bool
 }
 
 func (w *paragraphWalker) feed(token xml.Token) {
 	switch element := token.(type) {
 	case xml.StartElement:
+		w.depth++
 		if element.Name.Space == wordNS {
 			w.start(element.Name.Local)
 		}
 	case xml.EndElement:
+		w.depth--
 		if element.Name.Space == wordNS {
 			w.end(element.Name.Local)
 		}

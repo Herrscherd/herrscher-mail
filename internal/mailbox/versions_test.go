@@ -122,3 +122,17 @@ func TestFindPreviousNeverTakesACopyOfTheMessageItself(t *testing.T) {
 		t.Fatalf("FindPrevious = %s, want no version in a copy of the same message", found.Message.ID)
 	}
 }
+
+func TestFindPreviousAtTheSameDateTakesTheGreaterIdentifierAsEarlier(t *testing.T) {
+	day := time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	files := []Attachment{{Part: "1", Name: "plan.docx"}}
+	first := Message{ID: "a", Thread: "t1", Date: day, Attachments: files}
+	second := Message{ID: "b", Thread: "t1", Date: day, Attachments: files}
+	both := []Message{first, second}
+	if found, ok := FindPrevious(first, "plan.docx", both); !ok || found.Message.ID != "b" {
+		t.Fatalf("FindPrevious(a) = %+v, %t, want b", found, ok)
+	}
+	if found, ok := FindPrevious(second, "plan.docx", both); ok {
+		t.Fatalf("FindPrevious(b) = %s, want none: two messages are never each other's previous version", found.Message.ID)
+	}
+}

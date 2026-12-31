@@ -80,7 +80,7 @@ func searchOperation() connector.Operation[*account] {
 		Name: operationSearch, Help: "mail.op.search", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       params,
 		MaxDataBytes: listDataBytes,
-	}, searchMessages).WithText(searchText)
+	}, searchMessages).WithText(shownText(searchText))
 }
 
 func searchMessages(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {

@@ -204,7 +204,7 @@ func listingOperations() []connector.Operation[*account] {
 				{Name: paramGroup, Help: "mail.param.group", Role: connector.ParamValue},
 			},
 			MaxDataBytes: listDataBytes,
-		}, list).WithText(listText),
+		}, list).WithText(shownText(listText)),
 		searchOperation(),
 	}
 }
@@ -215,18 +215,18 @@ func readingOperations() []connector.Operation[*account] {
 			Name: operationRead, Help: "mail.op.read", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpParamID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
-		}, read).WithText(readText),
+		}, read).WithText(shownText(readText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationLabels, Help: "mail.op.labels", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, labels).WithText(labelsText),
+		}, labels).WithText(shownText(labelsText)),
 		aliasOperation(),
 		compareOperation(),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationFolders, Help: "mail.op.folders", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: listDataBytes,
-		}, folders).WithText(foldersText),
+		}, folders).WithText(shownText(foldersText)),
 	}
 }

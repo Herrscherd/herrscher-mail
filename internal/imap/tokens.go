@@ -8,7 +8,6 @@ import (
 
 const (
 	literalKeep     = 4 << 20
-	partKeep        = 64 << 20
 	maxDepth        = 16
 	maxValues       = 1 << 20
 	maxQuoted       = 64 << 10
@@ -258,10 +257,7 @@ func (c *Client) readLiteral() (value, error) {
 }
 
 func (c *Client) literalLimit() int {
-	if c.wide {
-		return partKeep
-	}
-	return literalKeep
+	return max(c.wide, literalKeep)
 }
 
 func (c *Client) readNumber() (int, error) {

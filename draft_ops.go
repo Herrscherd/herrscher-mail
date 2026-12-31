@@ -186,12 +186,12 @@ func draftOperations(probe forgeProbe) []connector.Operation[*account] {
 			Name: operationDrafts, Help: "mail.op.drafts", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam()},
 			MaxDataBytes: draftListBytes,
-		}, drafts).WithText(draftsText),
+		}, drafts).WithText(shownText(draftsText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationDraftRead, Help: "mail.op.draft_read", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: listDataBytes,
-		}, draftRead).WithText(draftText),
+		}, draftRead).WithText(shownText(draftText)),
 		connector.NewOperation(connector.OperationSpec{
 			Name: operationAttach, Help: "mail.op.attach", Resource: resourceMailbox, Effect: contracts.EffectWrite,
 			Params: []connector.OperationParam{
@@ -224,7 +224,7 @@ func draftOperations(probe forgeProbe) []connector.Operation[*account] {
 			Name: operationCheck, Help: "mail.op.check", Resource: resourceMailbox, Effect: contracts.EffectRead,
 			Params:       []connector.OperationParam{mailboxParam(), {Name: paramID, Help: helpDraftID, Role: connector.ParamValue, Required: true}},
 			MaxDataBytes: messageDataBytes,
-		}, check(probe)).WithText(checkText),
+		}, check(probe)).WithText(shownText(checkText)),
 		slotOperation(),
 	}
 }

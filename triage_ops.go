@@ -229,7 +229,7 @@ func untriagedOperation() connector.Operation[*account] {
 		Name: operationUntriaged, Help: "mail.op.untriaged", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, untriagedOp).WithText(untriagedText)
+	}, untriagedOp).WithText(shownText(untriagedText))
 }
 
 func triageOperation() connector.Operation[*account] {
@@ -250,7 +250,7 @@ func toReplyOperation() connector.Operation[*account] {
 		Name: operationToReply, Help: "mail.op.to-reply", Resource: resourceMailbox, Effect: contracts.EffectRead,
 		Params:       []connector.OperationParam{mailboxParam()},
 		MaxDataBytes: listDataBytes,
-	}, toReplyOp).WithText(toReplyText)
+	}, toReplyOp).WithText(shownText(toReplyText))
 }
 
 func triageOperations() []connector.Operation[*account] {

@@ -33,7 +33,7 @@ func VersionKey(name string) string {
 	return stem + ext
 }
 
-// FindPrevious returns the newest earlier message, other than a copy of current, that carries an attachment with the key, looking in the thread of current first and then among the messages of its sender.
+// FindPrevious returns the newest earlier message, other than a copy of current, that carries an attachment with the key, looking in the thread of current first and then among the messages of its sender; at the same date, the greater identifier is the earlier.
 func FindPrevious(current Message, key string, messages []Message) (Version, bool) {
 	earlier := make([]Message, 0, len(messages))
 	for index := range messages {
