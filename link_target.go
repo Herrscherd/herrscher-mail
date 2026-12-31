@@ -14,7 +14,10 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
-const emojiJoiner = '\u200d'
+const (
+	emojiJoiner  = '\u200d'
+	emojiVariant = '\ufe0f'
+)
 
 var (
 	shortIssue = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#(\d+)$`)
@@ -135,12 +138,16 @@ func driveTarget(raw string) (string, error) {
 func hidesText(name string) bool {
 	runes := []rune(name)
 	for index, character := range runes {
-		joins := character == emojiJoiner && index+1 < len(runes) && unicode.Is(unicode.So, runes[index+1])
+		joins := character == emojiJoiner && index > 0 && index+1 < len(runes) && endsEmoji(runes[index-1]) && unicode.Is(unicode.So, runes[index+1])
 		if isHidden(character) && !joins {
 			return true
 		}
 	}
 	return false
+}
+
+func endsEmoji(character rune) bool {
+	return character == emojiVariant || unicode.In(character, unicode.So, unicode.Sk)
 }
 
 func connectionName(raw string) (string, bool) {

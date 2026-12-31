@@ -1351,7 +1351,7 @@
   },
   {
     "id": "mail.error.bad_session_link",
-    "description": "Error for a session identifier with a space or a invisible character",
+    "description": "Error for a session identifier with a space or an invisible character",
     "other": "a session is an identifier without spaces or invisible characters"
   },
   {
@@ -1371,7 +1371,7 @@
   },
   {
     "id": "mail.error.bad_project_link",
-    "description": "Error for a project name with a invisible character",
+    "description": "Error for a project name with an invisible character",
     "other": "a project is a name without invisible characters"
   },
   {

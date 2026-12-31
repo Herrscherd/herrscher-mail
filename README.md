@@ -1049,8 +1049,8 @@ The target forms, each refused with an error that names the form expected:
   cleaned of its redundant slashes.
 - `project`: a name, trimmed of its blanks.
 
-No target holds a control character or an invisible format character, except the joiner of
-a composed emoji, before an emoji, in a project name.
+No target holds a control character or an invisible format character, except, in a
+project name, the joiner between the two symbols of a composed emoji.
 
 A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
 Past a bound the operation is refused with an error, and no link is dropped.
