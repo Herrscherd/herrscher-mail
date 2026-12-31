@@ -20,6 +20,7 @@ const (
 	AlertExternalRecipient AlertCode = "external_recipient"
 	AlertPrivateRepository AlertCode = "private_repository"
 	AlertUnverifiedRepo    AlertCode = "unverified_repository"
+	AlertLinkAccess        AlertCode = "link_access"
 	alertOwnUnknown        AlertCode = "own_address_unknown"
 )
 
@@ -38,7 +39,7 @@ const (
 func knownAlertCodes() []AlertCode {
 	return []AlertCode{
 		AlertNoRecipient, AlertEmptySubject, AlertAttachmentMissing, AlertExternalRecipient,
-		AlertPrivateRepository, AlertUnverifiedRepo, alertOwnUnknown,
+		AlertPrivateRepository, AlertUnverifiedRepo, AlertLinkAccess, alertOwnUnknown,
 	}
 }
 
@@ -71,7 +72,19 @@ func DraftAlerts(draft Draft, own string) []Alert {
 	if announcesAttachment(draft.Body) && len(draft.Attachments) == 0 {
 		alerts = append(alerts, Alert{Code: AlertAttachmentMissing})
 	}
+	alerts = append(alerts, linkAlerts(draft)...)
 	return append(alerts, externalAlerts(draft, own)...)
+}
+
+func linkAlerts(draft Draft) []Alert {
+	if !draft.HasLink() {
+		return nil
+	}
+	addresses := JoinAddresses(draft.To, draft.Cc)
+	if strings.TrimSpace(addresses) == "" {
+		return nil
+	}
+	return []Alert{{Code: AlertLinkAccess, Addresses: addresses}}
 }
 
 func (d *Draft) hasRecipient() bool {

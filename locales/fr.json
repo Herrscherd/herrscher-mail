@@ -380,6 +380,11 @@
     "other": "le nom de fichier simple de la pièce jointe"
   },
   {
+    "id": "mail.param.attach_as",
+    "description": "Aide du paramètre as de mail attach",
+    "other": "link : le fichier part en lien vers les destinataires au départ du brouillon, vide pour une pièce jointe"
+  },
+  {
     "id": "mail.param.file",
     "description": "Aide du paramètre file",
     "other": "le fichier de l'arbre de travail à joindre, 25 Mio au plus"
@@ -393,6 +398,11 @@
     "id": "mail.draft.attachment",
     "description": "Texte d'une pièce jointe d'un brouillon",
     "other": "pièce jointe {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.draft.link",
+    "description": "Texte d'une pièce d'un brouillon envoyée en lien",
+    "other": "lien {{.Name}}, {{.Size}} octets"
   },
   {
     "id": "mail.check.none",
@@ -418,6 +428,11 @@
     "id": "mail.check.external_recipient",
     "description": "Avertissement de mail check : destinataires hors du domaine de l'expéditeur",
     "other": "destinataires hors du domaine de l'expéditeur : {{.Addresses}}"
+  },
+  {
+    "id": "mail.check.link_access",
+    "description": "Avertissement de mail check : un lien donne accès en lecture au fichier à ces destinataires",
+    "other": "un lien donne accès en lecture au fichier à ces destinataires : {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -1305,6 +1320,106 @@
     "other": "affiche {{.Shown}} résumés sur {{.Total}}"
   },
   {
+    "id": "mail.op.link",
+    "description": "Aide de l'opération link",
+    "other": "relier un message à une session, une issue, un événement, un dossier de drive ou un projet, en local seulement"
+  },
+  {
+    "id": "mail.op.unlink",
+    "description": "Aide de l'opération unlink",
+    "other": "retirer le lien d'un message vers une cible"
+  },
+  {
+    "id": "mail.op.links",
+    "description": "Aide de l'opération links",
+    "other": "lister les liens, du plus récent au plus ancien, avec le sujet de leur message"
+  },
+  {
+    "id": "mail.param.type",
+    "description": "Aide du paramètre type",
+    "other": "le type du lien : session, issue, event, drive ou project"
+  },
+  {
+    "id": "mail.param.target",
+    "description": "Aide du paramètre target",
+    "other": "la cible du lien, sous la forme qu'exige son type"
+  },
+  {
+    "id": "mail.error.bad_link_type",
+    "description": "Erreur pour un type de lien qui n'est pas l'un des cinq",
+    "other": "un type de lien est session, issue, event, drive ou project"
+  },
+  {
+    "id": "mail.error.bad_session_link",
+    "description": "Erreur pour un identifiant de session avec un espace ou un caractère invisible",
+    "other": "une session est un identifiant sans espace ni caractère invisible"
+  },
+  {
+    "id": "mail.error.bad_issue_link",
+    "description": "Erreur pour une cible qui n'est ni une référence ni une adresse d'issue",
+    "other": "une issue est propriétaire/dépôt#numéro, ou une adresse https d'issue ou de demande de fusion, sans caractère invisible"
+  },
+  {
+    "id": "mail.error.bad_event_link",
+    "description": "Erreur pour un événement qui n'est pas une connexion, deux-points et un identifiant",
+    "other": "un événement est un nom de connexion, deux-points, puis l'identifiant de l'événement, par exemple travail:evt123, sans caractère invisible"
+  },
+  {
+    "id": "mail.error.bad_drive_link",
+    "description": "Erreur pour un dossier de drive qui n'est pas une connexion, deux-points et un chemin relatif",
+    "other": "un dossier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026, sans caractère invisible"
+  },
+  {
+    "id": "mail.error.bad_project_link",
+    "description": "Erreur pour un nom de projet avec un caractère invisible",
+    "other": "un projet est un nom sans caractère invisible"
+  },
+  {
+    "id": "mail.error.link_too_large",
+    "description": "Erreur pour une cible au-delà de sa borne en octets",
+    "other": "une cible de lien tient en {{.TargetBytes}} octets au plus"
+  },
+  {
+    "id": "mail.error.link_type_needed",
+    "description": "Erreur pour une cible donnée à la liste sans son type",
+    "other": "une cible de lien se donne avec son type"
+  },
+  {
+    "id": "mail.error.too_many_links",
+    "description": "Erreur pour un lien au-delà de la borne sur un message",
+    "other": "un message tient {{.Limit}} liens au plus"
+  },
+  {
+    "id": "mail.error.links_full",
+    "description": "Erreur pour un lien au-delà de la borne de la boîte",
+    "other": "la boîte tient {{.Max}} liens au plus"
+  },
+  {
+    "id": "mail.error.no_link",
+    "description": "Erreur pour un unlink d'une cible à laquelle le message n'est pas relié",
+    "other": "ce message n'a pas de lien vers cette cible"
+  },
+  {
+    "id": "mail.error.links_unreadable",
+    "description": "Erreur pour un fichier de liens illisible",
+    "other": "le fichier des liens ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.links.empty",
+    "description": "Texte d'une liste de liens vide",
+    "other": "aucun lien dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.links.truncated",
+    "description": "Dernière ligne d'une liste de liens coupée à sa borne",
+    "other": "affichage de {{.Shown}} liens sur {{.Total}}"
+  },
+  {
+    "id": "mail.read.link",
+    "description": "Ligne qui nomme un lien d'un message",
+    "other": "lien {{.Type}} : {{.Value}}"
+  },
+  {
     "id": "mail.error.imap_no_label",
     "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
     "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, les déplacements vers la boîte de réception, les archives, la corbeille ou le spam, et les mots-clés sont écrits"
@@ -1375,6 +1490,11 @@
     "other": "connecteur de calendrier dont l'opération slots lit les créneaux libres, vide pour aucun"
   },
   {
+    "id": "mail.setting.drive",
+    "description": "Aide de mail.setting.drive",
+    "other": "connecteur de drive qui dépose et partage les fichiers envoyés en lien, vide pour aucun"
+  },
+  {
     "id": "mail.error.calendar_undeclared",
     "description": "Erreur de mail.error.calendar_undeclared",
     "other": "aucun calendrier réglé : réglez le réglage calendar sur un connecteur de calendrier"
@@ -1420,6 +1540,16 @@
     "other": "le réglage calendar n'est pas un nom de connecteur"
   },
   {
+    "id": "mail.error.link_bcc",
+    "description": "Erreur de mail.error.link_bcc",
+    "other": "un brouillon avec un lien ne peut pas avoir de destinataire en copie cachée"
+  },
+  {
+    "id": "mail.error.bad_drive",
+    "description": "Erreur de mail.error.bad_drive",
+    "other": "le réglage drive n'est pas un nom de connecteur"
+  },
+  {
     "id": "mail.slots.none",
     "description": "Ligne de réponse de mail.slots.none",
     "other": "aucun créneau libre sur cette fenêtre, le brouillon est inchangé"
@@ -1443,6 +1573,61 @@
     "id": "mail.error.imap_moves",
     "description": "Erreur quand le journal des déplacements IMAP est illisible",
     "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.drive_undeclared",
+    "description": "Message de mail.error.drive_undeclared",
+    "other": "aucun drive n'est réglé : renseignez le réglage drive avec un connecteur de drive"
+  },
+  {
+    "id": "mail.error.drive_absent",
+    "description": "Message de mail.error.drive_absent",
+    "other": "le connecteur de drive réglé est absent"
+  },
+  {
+    "id": "mail.error.drive_not_offered",
+    "description": "Message de mail.error.drive_not_offered",
+    "other": "le connecteur de drive réglé n'offre aucun dossier à ses pairs"
+  },
+  {
+    "id": "mail.error.drive_not_permitted",
+    "description": "Message de mail.error.drive_not_permitted",
+    "other": "le connecteur de drive ne permet pas à cette boîte de déposer des fichiers : accordez-lui ce droit"
+  },
+  {
+    "id": "mail.error.drive_access",
+    "description": "Message de mail.error.drive_access",
+    "other": "le compte de drive refuse de recevoir des fichiers : reconnectez-le ou rétablissez ses droits"
+  },
+  {
+    "id": "mail.error.drive_unavailable",
+    "description": "Message de mail.error.drive_unavailable",
+    "other": "le drive ne peut pas être utilisé pour l'instant, réessayez plus tard"
+  },
+  {
+    "id": "mail.error.drive_no_sharing",
+    "description": "Message de mail.error.drive_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées, le fichier n'est donc pas envoyé en lien"
+  },
+  {
+    "id": "mail.notice.link_refused",
+    "description": "Message de mail.notice.link_refused",
+    "other": "le fichier {{.file}} n'a pas été envoyé en lien : le message est revenu au brouillon, et le fichier peut rester sur le drive sans accès donné"
+  },
+  {
+    "id": "mail.notice.link_unknown",
+    "description": "Message de mail.notice.link_unknown",
+    "other": "l'envoi du fichier {{.file}} en lien a une issue inconnue : le message est revenu au brouillon, le fichier peut être sur le drive et n'est pas renvoyé"
+  },
+  {
+    "id": "mail.notice.link_access",
+    "description": "Message mail.notice.link_access",
+    "other": "l'accès au fichier {{.file}} sur le drive reste donné à {{.addresses}} : reprenez-le sur le drive"
+  },
+  {
+    "id": "mail.notice.link_no_sharing",
+    "description": "Message mail.notice.link_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées : rien n'a été déposé, le message est revenu au brouillon et rien n'a été envoyé"
   },
   {
     "id": "mail.error.imap_keyword",

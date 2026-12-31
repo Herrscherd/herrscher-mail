@@ -17,6 +17,7 @@ type smtpBehaviour struct {
 	password        string
 	rejectLogin     bool
 	refuseRecipient string
+	deferRecipient  string
 	cutAfterData    bool
 	dataAnswer      string
 }
@@ -201,6 +202,10 @@ func (s *smtpSession) recipient(argument string) bool {
 	refused := s.fake.current().refuseRecipient
 	if refused != "" && strings.Contains(argument, refused) {
 		return s.reply("550 no such user")
+	}
+	deferred := s.fake.current().deferRecipient
+	if deferred != "" && strings.Contains(argument, deferred) {
+		return s.reply("451 try later")
 	}
 	s.recipients = append(s.recipients, envelopeAddress(argument))
 	return s.reply("250 OK")

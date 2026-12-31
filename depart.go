@@ -42,17 +42,24 @@ func (o *outbox) departOne(ctx context.Context, identifier string) error {
 	case mailbox.StepDepart:
 		return o.depart(ctx, identifier)
 	case mailbox.StepSettleStale:
-		return o.settleStale(identifier)
+		return errors.Join(o.settleStale(identifier), o.completeReturn(ctx, identifier))
 	case mailbox.StepFinishReturn:
-		return o.completeReturn(identifier)
+		return o.completeReturn(ctx, identifier)
 	case mailbox.StepTidy:
 		return o.tidySent(record, now)
 	case mailbox.StepWait:
+		if record.State == mailbox.OutgoingBlocked {
+			o.takeBack(ctx, record)
+		}
 	}
 	return nil
 }
 
 func (o *outbox) depart(ctx context.Context, identifier string) error {
+	return errors.Join(o.departWaiting(ctx, identifier), o.releaseBlocked(ctx, identifier), o.completeReturn(ctx, identifier))
+}
+
+func (o *outbox) departWaiting(ctx context.Context, identifier string) error {
 	due, err := o.dueOutgoing(identifier, time.Now())
 	if err != nil || !due {
 		return err
@@ -68,6 +75,12 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	record, claimed, err := o.claim(identifier, time.Now())
 	if err != nil || !claimed {
 		return err
+	}
+	if record.HasLinks() {
+		record, err = o.driveLinks(ctx, record)
+		if err != nil {
+			return o.settle(record, err)
+		}
 	}
 	composed, err := o.outgoingBytes(record, time.Now(), link.carriesBcc())
 	if err != nil {
@@ -210,7 +223,11 @@ func (o *outbox) confirmCopy(identifier string) error {
 func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
 	return o.guard.mutate([]string{record.ID}, func() error {
 		now := time.Now().UTC()
+		var failure *linkFailureError
 		switch {
+		case errors.As(sendErr, &failure):
+			notice := linkNotice(record, failure)
+			return o.returnRecord(record, &notice)
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return o.returnRecord(record, &notice)
@@ -241,6 +258,10 @@ func (o *outbox) settleStale(identifier string) error {
 		now := time.Now()
 		if current.Next(now) != mailbox.StepSettleStale {
 			return nil
+		}
+		if current.StaleOutcome() == mailbox.StaleReturned {
+			notice := linkNotice(current, &linkFailureError{name: current.OpenLinkName(), unknown: true})
+			return o.returnRecord(current, &notice)
 		}
 		current = current.MarkUncertain(now)
 		if err := o.store.SaveOutgoing(current); err != nil {
@@ -293,23 +314,19 @@ func (o *outbox) reportWaitingCopy(current mailbox.Outgoing) (mailbox.Outgoing, 
 }
 
 func (o *outbox) returnRecord(record mailbox.Outgoing, notice *mailbox.Notice) error {
-	returning, err := o.beginReturn(record, notice)
-	if err != nil {
-		return err
-	}
-	return o.finishPending(returning)
+	return o.beginReturn(record, notice)
 }
 
-func (o *outbox) beginReturn(record mailbox.Outgoing, notice *mailbox.Notice) (mailbox.Outgoing, error) {
+func (o *outbox) beginReturn(record mailbox.Outgoing, notice *mailbox.Notice) error {
 	returning := record.Return(notice, time.Now())
 	if err := o.store.SaveOutgoing(returning); err != nil {
 		stored, loadErr := o.store.Outgoing(record.ID)
 		if loadErr == nil && stored.State == mailbox.OutgoingReturning {
-			return mailbox.Outgoing{}, returnPendingError{cause: err}
+			return returnPendingError{cause: err}
 		}
-		return mailbox.Outgoing{}, err
+		return err
 	}
-	return returning, nil
+	return nil
 }
 
 func (o *outbox) finishPending(record mailbox.Outgoing) error {
@@ -319,20 +336,53 @@ func (o *outbox) finishPending(record mailbox.Outgoing) error {
 	return nil
 }
 
-func (o *outbox) completeReturn(identifier string) error {
-	return o.guard.mutate([]string{identifier}, func() error {
-		record, err := o.store.Outgoing(identifier)
+func (o *outbox) completeReturn(ctx context.Context, identifier string) error {
+	record, returning, err := o.recordIn(identifier, mailbox.OutgoingReturning)
+	if err != nil || !returning {
+		return err
+	}
+	releaseErr := o.releaseAccess(ctx, record)
+	finishErr := o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if record.State != mailbox.OutgoingReturning {
+		if current.State != mailbox.OutgoingReturning {
 			return nil
 		}
-		return o.finishPending(record)
+		return o.finishPending(current)
 	})
+	return errors.Join(releaseErr, finishErr)
+}
+
+func (o *outbox) releaseBlocked(ctx context.Context, identifier string) error {
+	record, blocked, err := o.recordIn(identifier, mailbox.OutgoingBlocked)
+	if err != nil || !blocked {
+		return err
+	}
+	return o.releaseAccess(ctx, record)
+}
+
+func (o *outbox) recordIn(identifier string, state mailbox.OutgoingState) (mailbox.Outgoing, bool, error) {
+	var record mailbox.Outgoing
+	found := false
+	err := o.guard.hold(func() error {
+		current, err := o.store.Outgoing(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.State == state {
+			record, found = current, true
+		}
+		return nil
+	})
+	return record, found, err
 }
 
 func (o *outbox) finishReturn(record mailbox.Outgoing) error {
@@ -356,11 +406,13 @@ func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
 }
 
 func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
-	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
+	attachments, err := o.store.ReadAttachments(record.ID, fileAttachments(record.Draft.Attachments))
 	if err != nil {
 		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, withBcc)
+	draft := record.Draft
+	draft.Body = mailbox.AppendLinks(draft.Body, record.LinkLines())
+	message, err := buildOutgoing(draft, attachments, record.MessageID, sentAt, withBcc)
 	if err != nil {
 		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}

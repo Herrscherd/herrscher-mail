@@ -586,6 +586,80 @@ before it is queued, and the error names its size and the limit. That limit is
 the `users.messages.send.mediaUpload.maxSize` of the discovery document
 (https://gmail.googleapis.com/$discovery/rest?version=v1).
 
+## Files sent as links
+
+A file can leave as a link to a drive instead of as an attachment. The `drive`
+setting names a drive connector, on `gmail` and `imap` kinds. The drive is
+declared as a peer next to the `calendar` setting, and it is read only through
+the `driveapi` interface, never its root module.
+
+- `mail attach --id <draft> --name <name> --file <path> --as link` copies the
+  file into the draft as usual, marked as a link. Nothing leaves the machine:
+  attaching only writes the draft. `mail detach`, `mail discard`, `mail
+  draft-read` and `mail check` treat the file as a link and show it as one.
+  Without `--as` the file is an attachment. Any other value is refused.
+- `mail check` warns that a link gives read access to the file to the recipients
+  of To and Cc, and names their addresses. `mail send` and `mail schedule` need
+  that warning accepted with `--accept link_access`.
+- A draft with a link and a recipient in Bcc is refused by `send` and `schedule`
+  with a typed error: the list of people holding access would reveal the Bcc. So is a
+  draft with a link when the `drive` setting is empty.
+- The size limit of a linked file is the size of an attachment, 25 MiB. The
+  copy is kept locally, so the same limit applies; a link does not count in the
+  size of the sent message.
+
+At departure, after the send was accepted and the ten seconds of cancellation
+passed, each linked file goes through three steps, recorded in the outbox before
+each drive call:
+
+1. the file is deposited at the root of the offered folder of the drive
+   (`driveapi.OfferedFolder()`), under its name with a short suffix before the
+   extension (`rapport.pdf` becomes `rapport-9a1f2c3b.pdf`), so a deposit never
+   overwrites a file and a new try never meets the file of an earlier one;
+2. read access is given to the real recipients of To and Cc, through the sharing
+   interface of the drive;
+3. one line `name : link` is added at the end of the sent body, and the message
+   is sent. The draft keeps its body; the link appears only in the sent message,
+   its copy in the Sent folder, and the outbox record.
+
+A link is accepted only when it is `https` on one line; anything else is refused
+before it enters a body. A drive that cannot share is recognised before any deposit
+by the absence of the sharing interface, and the draft comes back with a notice
+saying the drive cannot share, nothing deposited. `driveapi.ErrSharingUnsupported`
+at share time is refused the same way, with the file left on the drive.
+
+Every failure returns the message to the drafts and takes back the access given
+so far (`Unshare`), whatever the cause: a refused deposit or share, a refusal of
+the send, a cancelled or late message, an uncertain send settled to the draft by
+`mail resolve`, or a message that cannot be built. The take back happens outside
+the locks of the drafts and the outbox, and it runs in the return path: a stop
+between the return and the take back is finished by the next pass.
+
+- A deposit or a share whose outcome is unknown is never replayed. The message
+  returns to the drafts with a notice naming the file as it is on the drive; the
+  requested addresses are taken back, including any address that already had
+  access given by hand. The drive never deletes a file, so a deposited file may
+  remain on the drive with no access given.
+- A deposit error is an unknown outcome unless the drive says the file was not
+  sent (it wraps `connector.ErrUnsent`).
+- A message found in the sending state after a stop is uncertain only when every
+  link was shared; before that, no mail left, and the message returns to the
+  drafts with the unknown drive outcome notice.
+- A transient send failure after a share reuses the saved link: the next attempt
+  makes no new deposit and no new share.
+- If a take back fails, the return still completes, and a separate notice names
+  the files on the drive and the addresses that keep access, so the operator can
+  take it back on the drive.
+- A recipient in an excluded domain blocks the departure before any deposit.
+  When the domain is excluded after a share, the message is blocked and the access is
+  taken back at once; a take back that fails is notified, then tried at each pass.
+- With two links, a failure on the second takes back the access of the first.
+
+Google Drive is the only drive that gives read access to named addresses. The
+`driveapi` sharing interface is implemented by Google Drive only from drive
+v0.8.0; other drives give the deposit interface alone and are refused before any
+deposit.
+
 ## Send-as aliases
 
 Each sync pass reads the send-as addresses of the mailbox
@@ -985,6 +1059,59 @@ An instruction for a scheduled task that triages and then writes the summary of 
 > with `mail triage`: `reply` when it asks me something or needs a decision from me, `none`
 > otherwise, with a short reason. Then write today's summary with `mail day-write`, covering
 > the messages you read, in a few lines.
+## Links
+
+The box can link a message to a session, an issue, an event, a drive folder or a project. A
+link is kept locally in `links.json`. Nothing is sent to the mail server or to the target:
+the plugin is not given the sessions, issues, events or projects, so it checks the form of
+a target and writes it in its normalized form, and never checks that the target exists.
+
+- `mail link` links a message. It names a folder, which must hold the message, the message
+  `id`, the `type` (`session`, `issue`, `event`, `drive` or `project`) and the `target`. Setting
+  a link that is already set is not a duplicate and not an error: the answer says `added:
+  false`.
+- `mail unlink` removes a link, named the same way. A link that is not there is an error.
+- `mail links` lists the links, the most recently set first, with the subject of their
+  message. The optional `type` filters by type. A `target` filter needs its `type`, since
+  the target is read in the form of that type. It lists at most 200 links, and the cut is
+  reported with the total.
+- `mail read` and `mail thread` show the links of each message.
+
+The target forms, each refused with an error that names the form expected:
+
+- `session`: an identifier without spaces.
+- `issue`: `owner/repo#number`, or an https address of an issue or a pull request. An address
+  on github.com is written `owner/repo#number`; any other address is kept as it was given.
+- `event`: `connection:identifier`, where the connection is a connection name, as for the
+  `calendar` setting.
+- `drive`: `connection:path`, where the path is relative, holds no `..` segment, and is
+  cleaned of its redundant slashes.
+- `project`: a name, trimmed of its blanks.
+
+No target holds a control character or an invisible format character, except, in a
+project name, the joiner between the two symbols of a composed emoji.
+
+A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
+Past a bound the operation is refused with an error, and no link is dropped.
+
+A link holds its message by the local identity of the message. A move made by the plugin
+with COPYUID keeps the link. A move made by another client, or one without COPYUID, appears
+as a new identity, as it does for a snooze: the link stays on the old identity and does not
+follow the message.
+
+A link to a message is answered like the message itself: `link`, `unlink` and `links` treat an
+excluded message as an absent one, and `read` and `thread` do not show it. When an exclusion
+covers a message with links, the next pass that reads the server erases those links from the
+disk, at the pace of the summaries. A link keeps the domains of its message, so it is erased
+even when the message left the store before the exclusion was set. A pass erases no link for
+another reason. A linked message is never evicted, and nothing is evicted while
+`links.json` cannot be read. A write drops the links whose message has left the store. Two
+links set at the same time are both kept.
+
+A `links.json` that cannot be read is reported by each pass and refuses each operation on
+links. `read` and `thread` still show the messages and say that their links cannot be read.
+The file is kept as it is, does not stop the pass, and the excluded messages still leave
+the store.
 
 ## Errors
 

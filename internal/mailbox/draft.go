@@ -49,6 +49,7 @@ type DraftAttachment struct {
 	Name string `json:"name"`
 	File string `json:"file"`
 	Size int64  `json:"size"`
+	Link bool   `json:"link,omitempty"`
 }
 
 // Field names a header of a draft.
@@ -75,6 +76,7 @@ const (
 	ReasonBodyTooLarge      Reason = "the body is too long"
 	ReasonBadAttachmentName Reason = "an attachment name is not a plain file name"
 	ReasonCopyUnparsable    Reason = "a list of recipients to copy does not parse"
+	ReasonBadLink           Reason = "a shared link is not one https address on one line"
 )
 
 // RefusalError is the error a draft or an attachment name is refused with, naming the field when one is at fault.
@@ -131,6 +133,11 @@ func (d *Draft) DropAttachment(name string) bool {
 	}
 	d.Attachments = slices.Delete(d.Attachments, index, index+1)
 	return true
+}
+
+// HasLink reports whether the draft carries an attachment sent as a link.
+func (d *Draft) HasLink() bool {
+	return slices.ContainsFunc(d.Attachments, func(item DraftAttachment) bool { return item.Link })
 }
 
 // HoldsFile reports whether an attachment of the draft is kept under this internal file name.

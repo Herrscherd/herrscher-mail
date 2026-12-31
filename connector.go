@@ -41,6 +41,7 @@ const (
 	paramUntil        = "until"
 	paramAccept       = "accept"
 	paramAs           = "as"
+	attachAsLink      = "link"
 	operationLs       = "ls"
 	operationRead     = "read"
 	operationLabels   = "labels"
@@ -84,6 +85,7 @@ func newConnectorWith(files disk.Files, clock func() time.Time, client, forge *h
 		digestOperations(),
 		triageOperations(),
 		dayOperations(),
+		linkOperations(),
 	)
 	return connector.New(
 		Family, kinds(), buildFactory(client, api, backoff, guards, files, clock),
@@ -101,7 +103,7 @@ func connectorHooks(client *http.Client, api string, backoff time.Duration, guar
 		NotifyEvery:  SyncEvery,
 		Acknowledge:  acknowledgeOperator(guards),
 		Peer:         newMetadataSearch(api, client, backoff).peer,
-		DeclarePeers: declaredCalendar,
+		DeclarePeers: declaredPeers,
 	}
 }
 
@@ -141,6 +143,7 @@ func kinds() []connector.Kind {
 				{Key: settingExclude, Help: "mail.setting.exclude"},
 				{Key: settingFollowup, Help: "mail.setting.followup"},
 				{Key: settingCalendar, Help: "mail.setting.calendar"},
+				{Key: settingDrive, Help: "mail.setting.drive"},
 			},
 		},
 	}
@@ -211,7 +214,14 @@ func read(_ context.Context, box *account, call connector.OperationCall) (connec
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	return connector.OperationOutput{Data: full(message, layout)}, nil
+	lib, err := box.openLibrary()
+	if err != nil {
+		return connector.OperationOutput{}, err
+	}
+	showLinks := linkViewer(lib)
+	view := full(message, layout)
+	showLinks(&view)
+	return connector.OperationOutput{Data: view}, nil
 }
 
 func labels(_ context.Context, box *account, _ connector.OperationCall) (connector.OperationOutput, error) {

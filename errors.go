@@ -83,6 +83,15 @@ const (
 	keyOccupationsCapped    = "mail.error.occupations_capped"
 	keySlotWindowLong       = "mail.error.slot_window_long"
 	keyBadCalendar          = "mail.error.bad_calendar"
+	keyBadDrive             = "mail.error.bad_drive"
+	keyLinkBcc              = "mail.error.link_bcc"
+	keyDriveUndeclared      = "mail.error.drive_undeclared"
+	keyDriveAbsent          = "mail.error.drive_absent"
+	keyDriveNotOffered      = "mail.error.drive_not_offered"
+	keyDriveNotPermitted    = "mail.error.drive_not_permitted"
+	keyDriveAccess          = "mail.error.drive_access"
+	keyDriveUnavailable     = "mail.error.drive_unavailable"
+	keyDriveNoSharing       = "mail.error.drive_no_sharing"
 	keyUnreadableDraft      = "mail.error.unreadable_draft"
 	keyBadAddress           = "mail.error.bad_address"
 	keyHeaderBreak          = "mail.error.header_break"
@@ -167,6 +176,24 @@ var (
 	ErrSlotWindowLong = &messageError{text: "the window of a slot search is longer than " + strconv.Itoa(slotWindowDays) + " days", key: keySlotWindowLong, params: map[string]any{textDays: slotWindowDays}}
 	// ErrBadCalendar reports a calendar setting that is not a connector name.
 	ErrBadCalendar = &messageError{text: "the calendar setting is not a connector name", key: keyBadCalendar}
+	// ErrBadDrive reports a drive setting that is not a connector name.
+	ErrBadDrive = &messageError{text: "the drive setting is not a connector name", key: keyBadDrive}
+	// ErrDriveUndeclared reports a link sent without a drive named in the drive setting.
+	ErrDriveUndeclared = &messageError{text: "no drive is set: set the drive setting to a drive connector", key: keyDriveUndeclared}
+	// ErrDriveAbsent reports a drive named in the settings that is not present in the host.
+	ErrDriveAbsent = &messageError{text: "the drive connector named in the settings is absent", key: keyDriveAbsent}
+	// ErrDriveNotOffered reports a drive connector that does not offer a folder to its peers.
+	ErrDriveNotOffered = &messageError{text: "the drive connector named in the settings does not offer a folder to its peers", key: keyDriveNotOffered}
+	// ErrDriveNotPermitted reports a drive connector that does not allow this mailbox to deposit files.
+	ErrDriveNotPermitted = &messageError{text: "the drive connector does not allow this mailbox to deposit files: grant it that permission", key: keyDriveNotPermitted}
+	// ErrDriveAccess reports a drive account that refuses to have files deposited.
+	ErrDriveAccess = &messageError{text: "the drive account refuses to have files deposited: sign in again or restore its rights", key: keyDriveAccess}
+	// ErrDriveUnavailable reports a drive that cannot be used for now.
+	ErrDriveUnavailable = &messageError{text: "the drive cannot be used for now, try again later", key: keyDriveUnavailable}
+	// ErrDriveNoSharing reports a drive that cannot give read access to named addresses, so a link is refused before any deposit.
+	ErrDriveNoSharing = &messageError{text: "the drive cannot share with named addresses, so the file is not sent as a link", key: keyDriveNoSharing}
+	// ErrLinkBcc reports a draft that sends a file as a link while it has a recipient in copy hidden: the link would reveal that recipient.
+	ErrLinkBcc = &messageError{text: "a draft with a link cannot have a recipient in copy hidden", key: keyLinkBcc}
 	// ErrUnreadableDraft reports a stored draft that cannot be read: it is kept as it is, never replaced nor removed.
 	ErrUnreadableDraft = &messageError{text: "the stored draft cannot be read: it is kept as it is", key: keyUnreadableDraft}
 	// ErrBadAddress reports a recipient or sender that net/mail does not parse as an address.

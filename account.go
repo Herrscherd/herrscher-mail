@@ -30,6 +30,7 @@ type account struct {
 	provider    provider
 	courier     courier
 	calendar    contracts.ConnectorName
+	drive       contracts.ConnectorName
 	peers       connector.PeerResolver
 }
 
@@ -54,6 +55,10 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		return nil, err
 	}
 	calendar, err := parseCalendar(config.Settings.Get(settingCalendar))
+	if err != nil {
+		return nil, err
+	}
+	drive, err := parseDrive(config.Settings.Get(settingDrive))
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +87,7 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		provider:    chosen,
 		courier:     chosen.courier(),
 		calendar:    calendar,
+		drive:       drive,
 		peers:       config.Peers,
 	}, nil
 }
@@ -168,7 +174,9 @@ func (a *account) sync(ctx context.Context) error {
 	if err := lib.Prepare(); err != nil {
 		return errors.Join(departErr, err)
 	}
-	erasure := guard.hold(func() error { return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedDays(lib)) })
+	erasure := guard.hold(func() error {
+		return errors.Join(a.eraseExcludedDigests(lib), a.eraseExcludedLinks(lib), a.eraseExcludedDays(lib))
+	})
 	if err := guard.hold(lib.forgetLastSync); err != nil {
 		return errors.Join(departErr, erasure, err)
 	}
@@ -217,6 +225,16 @@ func (a *account) evict(lib *library) error {
 	}
 	protected := snoozes.Protected()
 	maps.Copy(protected, followed)
+	links, err := lib.Links()
+	if errors.Is(err, ErrLinksUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		protected.Protect(link.Message)
+	}
 	return lib.evict(a.capacity, protected)
 }
 

@@ -26,6 +26,7 @@ import (
 
 const (
 	testCalendar   = "work"
+	testDrive      = "office-drive"
 	slotsFrom      = "2026-01-05T09:00:00+01:00"
 	slotsTo        = "2026-01-05T19:00:00+01:00"
 	dentistStart   = "2026-01-05T15:00:00Z"
@@ -644,7 +645,7 @@ func peerNames(peers []contracts.ConnectorName) []string {
 	return names
 }
 
-func TestDeclarePeersNamesOnlyTheConfiguredCalendar(t *testing.T) {
+func TestDeclarePeersNamesOnlyTheConfiguredCalendarAndDrive(t *testing.T) {
 	tests := []struct {
 		name     string
 		settings map[string]string
@@ -654,10 +655,13 @@ func TestDeclarePeersNamesOnlyTheConfiguredCalendar(t *testing.T) {
 		{name: "no setting gives no peer", settings: make(map[string]string)},
 		{name: "a setting gives only that peer", settings: map[string]string{settingCalendar: testCalendar}, want: []string{testCalendar}},
 		{name: "an invalid setting is refused", settings: map[string]string{settingCalendar: "not a connector"}, sentinel: ErrBadCalendar},
+		{name: "a drive setting gives that peer", settings: map[string]string{settingDrive: testDrive}, want: []string{testDrive}},
+		{name: "both settings give both peers in order", settings: map[string]string{settingCalendar: testCalendar, settingDrive: testDrive}, want: []string{testCalendar, testDrive}},
+		{name: "an invalid drive setting is refused", settings: map[string]string{settingDrive: "not a connector"}, sentinel: ErrBadDrive},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			peers, err := declaredCalendar(contracts.PluginConfig{Settings: tc.settings})
+			peers, err := declaredPeers(contracts.PluginConfig{Settings: tc.settings})
 			if !errors.Is(err, tc.sentinel) {
 				t.Fatalf("err = %v, want %v", err, tc.sentinel)
 			}
