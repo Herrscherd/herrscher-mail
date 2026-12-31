@@ -83,7 +83,7 @@ func TestIMAPCompareReadsTheVersionWithoutMarkingAnything(t *testing.T) {
 		t.Fatalf("compare sent %d SELECT commands, want none", n)
 	}
 	for _, command := range fake.commandsContaining("BODY[") {
-		if !strings.Contains(command, "BODY.PEEK[") {
+		if strings.Contains(strings.ReplaceAll(command, "BODY.PEEK[", ""), "BODY[") {
 			t.Fatalf("compare sent %q, want PEEK sections only", command)
 		}
 	}
