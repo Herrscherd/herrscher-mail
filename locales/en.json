@@ -1468,5 +1468,60 @@
     "id": "mail.error.imap_moves",
     "description": "Error when the IMAP moves journal cannot be read",
     "other": "the IMAP moves journal is unreadable: nothing was changed"
+  },
+  {
+    "id": "mail.error.drive_undeclared",
+    "description": "Message of mail.error.drive_undeclared",
+    "other": "no drive is set: set the drive setting to a drive connector"
+  },
+  {
+    "id": "mail.error.drive_absent",
+    "description": "Message of mail.error.drive_absent",
+    "other": "the drive connector named in the settings is absent"
+  },
+  {
+    "id": "mail.error.drive_not_offered",
+    "description": "Message of mail.error.drive_not_offered",
+    "other": "the drive connector named in the settings does not offer a folder to its peers"
+  },
+  {
+    "id": "mail.error.drive_not_permitted",
+    "description": "Message of mail.error.drive_not_permitted",
+    "other": "the drive connector does not allow this mailbox to deposit files: grant it that permission"
+  },
+  {
+    "id": "mail.error.drive_access",
+    "description": "Message of mail.error.drive_access",
+    "other": "the drive account refuses to have files deposited: sign in again or restore its rights"
+  },
+  {
+    "id": "mail.error.drive_unavailable",
+    "description": "Message of mail.error.drive_unavailable",
+    "other": "the drive cannot be used for now, try again later"
+  },
+  {
+    "id": "mail.error.drive_no_sharing",
+    "description": "Message of mail.error.drive_no_sharing",
+    "other": "the drive cannot share with named addresses, so the file is not sent as a link"
+  },
+  {
+    "id": "mail.notice.link_refused",
+    "description": "Message of mail.notice.link_refused",
+    "other": "the file {{.file}} was not sent as a link: the message is back in the draft, and a copy of the file may remain on the drive with no access given"
+  },
+  {
+    "id": "mail.notice.link_refused_held",
+    "description": "Message of mail.notice.link_refused_held",
+    "other": "the file {{.file}} was not sent as a link: the message is back in the draft; access is still held by {{.addresses}}, take it back on the drive"
+  },
+  {
+    "id": "mail.notice.link_unknown",
+    "description": "Message of mail.notice.link_unknown",
+    "other": "the sending of the file {{.file}} as a link has an unknown outcome: the message is back in the draft, the file may be on the drive and is not sent again"
+  },
+  {
+    "id": "mail.notice.link_unknown_held",
+    "description": "Message of mail.notice.link_unknown_held",
+    "other": "the sending of the file {{.file}} as a link has an unknown outcome: the message is back in the draft; access may be held by {{.addresses}}, take it back on the drive"
   }
 ]

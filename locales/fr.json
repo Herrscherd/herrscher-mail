@@ -1468,5 +1468,60 @@
     "id": "mail.error.imap_moves",
     "description": "Erreur quand le journal des déplacements IMAP est illisible",
     "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.drive_undeclared",
+    "description": "Message de mail.error.drive_undeclared",
+    "other": "aucun drive n'est réglé : renseigne le réglage drive avec un connecteur de drive"
+  },
+  {
+    "id": "mail.error.drive_absent",
+    "description": "Message de mail.error.drive_absent",
+    "other": "le connecteur de drive réglé est absent"
+  },
+  {
+    "id": "mail.error.drive_not_offered",
+    "description": "Message de mail.error.drive_not_offered",
+    "other": "le connecteur de drive réglé n'offre aucun dossier à ses pairs"
+  },
+  {
+    "id": "mail.error.drive_not_permitted",
+    "description": "Message de mail.error.drive_not_permitted",
+    "other": "le connecteur de drive ne permet pas à cette boîte de déposer des fichiers : accorde-lui ce droit"
+  },
+  {
+    "id": "mail.error.drive_access",
+    "description": "Message de mail.error.drive_access",
+    "other": "le compte de drive refuse de recevoir des fichiers : reconnecte-le ou rétablis ses droits"
+  },
+  {
+    "id": "mail.error.drive_unavailable",
+    "description": "Message de mail.error.drive_unavailable",
+    "other": "le drive ne peut pas être utilisé pour l'instant, réessaie plus tard"
+  },
+  {
+    "id": "mail.error.drive_no_sharing",
+    "description": "Message de mail.error.drive_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées, le fichier n'est donc pas envoyé en lien"
+  },
+  {
+    "id": "mail.notice.link_refused",
+    "description": "Message de mail.notice.link_refused",
+    "other": "le fichier {{.file}} n'a pas été envoyé en lien : le message est revenu au brouillon, et une copie du fichier peut rester sur le drive sans accès donné"
+  },
+  {
+    "id": "mail.notice.link_refused_held",
+    "description": "Message de mail.notice.link_refused_held",
+    "other": "le fichier {{.file}} n'a pas été envoyé en lien : le message est revenu au brouillon ; l'accès reste donné à {{.addresses}}, reprends-le sur le drive"
+  },
+  {
+    "id": "mail.notice.link_unknown",
+    "description": "Message de mail.notice.link_unknown",
+    "other": "l'envoi du fichier {{.file}} en lien a une issue inconnue : le message est revenu au brouillon, le fichier peut être sur le drive et n'est pas renvoyé"
+  },
+  {
+    "id": "mail.notice.link_unknown_held",
+    "description": "Message de mail.notice.link_unknown_held",
+    "other": "l'envoi du fichier {{.file}} en lien a une issue inconnue : le message est revenu au brouillon ; l'accès peut rester donné à {{.addresses}}, reprends-le sur le drive"
   }
 ]

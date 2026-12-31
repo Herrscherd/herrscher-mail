@@ -69,9 +69,15 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if err != nil || !claimed {
 		return err
 	}
+	if record.HasLinks() {
+		record, err = o.driveLinks(ctx, record)
+		if err != nil {
+			return o.settleAfterDrive(ctx, record, err)
+		}
+	}
 	composed, err := o.outgoingBytes(record, time.Now(), link.carriesBcc())
 	if err != nil {
-		return o.settle(record, err)
+		return o.settleAfterDrive(ctx, record, err)
 	}
 	sendErr := o.departureSender(ctx, link, record)
 	if sendErr == nil {
@@ -80,7 +86,7 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 		})
 	}
 	if sendErr != nil {
-		return o.settle(record, sendErr)
+		return o.settleAfterDrive(ctx, record, sendErr)
 	}
 	copyPending := link.needsSentCopy()
 	settleErr := o.markSent(record, copyPending)
@@ -210,7 +216,11 @@ func (o *outbox) confirmCopy(identifier string) error {
 func (o *outbox) settle(record mailbox.Outgoing, sendErr error) error {
 	return o.guard.mutate([]string{record.ID}, func() error {
 		now := time.Now().UTC()
+		var failure *linkFailure
 		switch {
+		case errors.As(sendErr, &failure):
+			notice := linkNotice(record, failure)
+			return o.returnRecord(record, &notice)
 		case errors.Is(sendErr, errBuildMessage):
 			notice := unbuildableNotice(record)
 			return o.returnRecord(record, &notice)
@@ -356,11 +366,13 @@ func (o *outbox) restoreDraft(record mailbox.Outgoing) error {
 }
 
 func (o *outbox) outgoingBytes(record mailbox.Outgoing, sentAt time.Time, withBcc bool) (mimetext.Composed, error) {
-	attachments, err := o.store.ReadAttachments(record.ID, record.Draft.Attachments)
+	attachments, err := o.store.ReadAttachments(record.ID, fileAttachments(record.Draft.Attachments))
 	if err != nil {
 		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}
-	message, err := buildOutgoing(record.Draft, attachments, record.MessageID, sentAt, withBcc)
+	draft := record.Draft
+	draft.Body = mailbox.AppendLinks(draft.Body, record.LinkLines())
+	message, err := buildOutgoing(draft, attachments, record.MessageID, sentAt, withBcc)
 	if err != nil {
 		return mimetext.Composed{}, errors.Join(errSendRefused, errBuildMessage, err)
 	}

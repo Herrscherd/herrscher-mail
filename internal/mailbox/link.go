@@ -28,6 +28,7 @@ type LinkRecord struct {
 	Ref     string    `json:"ref,omitempty"`
 	Link    string    `json:"link,omitempty"`
 	Grants  []string  `json:"grants,omitempty"`
+	Asked   []string  `json:"asked,omitempty"`
 }
 
 // LinkAction is the next drive work a waiting message needs before it leaves.
@@ -94,6 +95,22 @@ func (o Outgoing) StartDeposit(index int, deposit string) Outgoing {
 	})
 }
 
+// ResetLink returns the message with the link at index waiting again, when its deposit never reached the drive.
+func (o Outgoing) ResetLink(index int) Outgoing {
+	return o.withLink(index, func(link LinkRecord) LinkRecord {
+		link.Stage, link.Deposit = LinkWaiting, ""
+		return link
+	})
+}
+
+// ResetShare returns the message with the link at index deposited again, when its share never reached the drive.
+func (o Outgoing) ResetShare(index int) Outgoing {
+	return o.withLink(index, func(link LinkRecord) LinkRecord {
+		link.Stage, link.Asked = LinkDeposited, nil
+		return link
+	})
+}
+
 // FinishDeposit returns the message with the link at index deposited, under the reference the drive gave it.
 func (o Outgoing) FinishDeposit(index int, ref string) Outgoing {
 	return o.withLink(index, func(link LinkRecord) LinkRecord {
@@ -102,10 +119,18 @@ func (o Outgoing) FinishDeposit(index int, ref string) Outgoing {
 	})
 }
 
-// StartShare returns the message with the link at index marked as being shared.
-func (o Outgoing) StartShare(index int) Outgoing {
+// StartShare returns the message with the link at index marked as being shared with the asked addresses.
+func (o Outgoing) StartShare(index int, asked []string) Outgoing {
 	return o.withLink(index, func(link LinkRecord) LinkRecord {
-		link.Stage = LinkSharing
+		link.Stage, link.Asked = LinkSharing, slices.Clone(asked)
+		return link
+	})
+}
+
+// NoteGrants returns the message with the addresses the drive granted before a share was refused, so they can be taken back.
+func (o Outgoing) NoteGrants(index int, grants []string) Outgoing {
+	return o.withLink(index, func(link LinkRecord) LinkRecord {
+		link.Grants, link.Asked = slices.Clone(grants), nil
 		return link
 	})
 }
@@ -113,7 +138,7 @@ func (o Outgoing) StartShare(index int) Outgoing {
 // FinishShare returns the message with the link at index shared: the link, and the addresses given access, are kept.
 func (o Outgoing) FinishShare(index int, link string, grants []string) Outgoing {
 	return o.withLink(index, func(record LinkRecord) LinkRecord {
-		record.Stage, record.Link, record.Grants = LinkShared, link, slices.Clone(grants)
+		record.Stage, record.Link, record.Grants, record.Asked = LinkShared, link, slices.Clone(grants), nil
 		return record
 	})
 }
@@ -124,30 +149,43 @@ func (o Outgoing) WithoutGrants(index int, taken []string) Outgoing {
 		link.Grants = slices.DeleteFunc(slices.Clone(link.Grants), func(address string) bool {
 			return slices.Contains(taken, address)
 		})
+		link.Asked = slices.DeleteFunc(slices.Clone(link.Asked), func(address string) bool {
+			return slices.Contains(taken, address)
+		})
 		return link
 	})
 }
 
-// Revocations returns, for each link that gave access, the reference of the file and the addresses holding it.
+// Revocations returns, for each link that may give access, the reference of the file and the addresses to take back: the
+// granted ones, and the asked ones while a share has an unknown outcome. A link whose deposit has no reference has none.
 func (o Outgoing) Revocations() []LinkGrant {
 	var grants []LinkGrant
 	for _, link := range o.Links {
-		if len(link.Grants) > 0 {
-			grants = append(grants, LinkGrant{Ref: link.Ref, Addresses: slices.Clone(link.Grants)})
+		addresses := slices.Clone(link.Grants)
+		if link.Stage == LinkSharing {
+			addresses = appendMissing(addresses, link.Asked)
+		}
+		if len(addresses) > 0 && link.Ref != "" {
+			grants = append(grants, LinkGrant{Ref: link.Ref, Addresses: addresses})
 		}
 	}
 	return grants
 }
 
-// HeldAddresses returns the addresses that still hold access to a file of the message, in order and without repeats.
+func appendMissing(list, items []string) []string {
+	for _, item := range items {
+		if !slices.Contains(list, item) {
+			list = append(list, item)
+		}
+	}
+	return list
+}
+
+// HeldAddresses returns the addresses that may still hold access to a file of the message, in order and without repeats.
 func (o Outgoing) HeldAddresses() []string {
 	var held []string
-	for _, link := range o.Links {
-		for _, address := range link.Grants {
-			if !slices.Contains(held, address) {
-				held = append(held, address)
-			}
-		}
+	for _, grant := range o.Revocations() {
+		held = appendMissing(held, grant.Addresses)
 	}
 	return held
 }
@@ -157,11 +195,13 @@ func (o Outgoing) HasLinks() bool {
 	return len(o.Links) > 0
 }
 
-// LinkLines returns the line of each linked file of the message, once every link is shared.
+// LinkLines returns the line of each shared link of the message, in order.
 func (o Outgoing) LinkLines() []LinkLine {
 	var lines []LinkLine
 	for _, link := range o.Links {
-		lines = append(lines, LinkLine{Name: link.Name, Link: link.Link})
+		if link.Stage == LinkShared && link.Link != "" {
+			lines = append(lines, LinkLine{Name: link.Name, Link: link.Link})
+		}
 	}
 	return lines
 }

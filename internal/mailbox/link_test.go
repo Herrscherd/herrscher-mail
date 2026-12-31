@@ -35,7 +35,7 @@ func TestTheNextLinkDepositsThenSharesThenIsReady(t *testing.T) {
 	if action, index := record.NextLink(); action != LinkShare || index != 0 {
 		t.Fatalf("NextLink after the deposit = %v, %d, want a share", action, index)
 	}
-	record = record.StartShare(0).FinishShare(0, "https://drive.google.com/file/d/x", []string{"bob@partner.test"})
+	record = record.StartShare(0, []string{"bob@partner.test"}).FinishShare(0, "https://drive.google.com/file/d/x", []string{"bob@partner.test"})
 	if action, _ := record.NextLink(); action != LinkReady {
 		t.Fatalf("NextLink after the share = %v, want ready", action)
 	}
@@ -46,7 +46,7 @@ func TestAStartedButUnfinishedDriveCallIsUnsettledAndNeverReplayed(t *testing.T)
 	if action, _ := deposit.NextLink(); action != LinkUnsettled {
 		t.Fatalf("NextLink with a deposit started = %v, want unsettled", action)
 	}
-	share := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref").StartShare(0)
+	share := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref").StartShare(0, []string{"bob@partner.test"})
 	if action, _ := share.NextLink(); action != LinkUnsettled {
 		t.Fatalf("NextLink with a share started = %v, want unsettled", action)
 	}
@@ -54,7 +54,7 @@ func TestAStartedButUnfinishedDriveCallIsUnsettledAndNeverReplayed(t *testing.T)
 
 func TestAnAlreadySharedLinkIsNeverDepositedOrSharedAgain(t *testing.T) {
 	record := linkedOutgoing("a.pdf", "b.pdf").
-		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test"})
+		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0, []string{"bob@partner.test"}).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test"})
 	action, index := record.NextLink()
 	if action != LinkDeposit || index != 1 {
 		t.Fatalf("NextLink after the first link = %v, %d, want a deposit of link 1 only", action, index)
@@ -63,7 +63,7 @@ func TestAnAlreadySharedLinkIsNeverDepositedOrSharedAgain(t *testing.T) {
 
 func TestRevocationNamesEveryFileAndItsAddresses(t *testing.T) {
 	record := linkedOutgoing("a.pdf", "b.pdf").
-		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test", "carl@partner.test"})
+		StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0, []string{"bob@partner.test", "carl@partner.test"}).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test", "carl@partner.test"})
 	if got := record.Revocations(); len(got) != 1 || got[0].Ref != "ref-a" || !slices.Equal(got[0].Addresses, []string{"bob@partner.test", "carl@partner.test"}) {
 		t.Fatalf("Revocations = %+v, want the first file and its two addresses", got)
 	}
@@ -76,6 +76,17 @@ func TestRevocationNamesEveryFileAndItsAddresses(t *testing.T) {
 	}
 	if len(record.Revocations()) != 1 || record.Links[0].Grants[0] != "bob@partner.test" {
 		t.Fatal("taking addresses back changed the original record")
+	}
+}
+
+func TestAnUnknownShareTakesBackTheAskedAddresses(t *testing.T) {
+	record := linkedOutgoing("a.pdf").StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a").StartShare(0, []string{"bob@partner.test"})
+	if got := record.Revocations(); len(got) != 1 || !slices.Equal(got[0].Addresses, []string{"bob@partner.test"}) || got[0].Ref != "ref-a" {
+		t.Fatalf("Revocations after an unknown share = %+v, want the asked address", got)
+	}
+	refused := record.NoteGrants(0, nil)
+	if got := refused.Revocations(); len(got) != 0 {
+		t.Fatalf("Revocations after a refused share with no grant = %+v, want none", got)
 	}
 }
 
