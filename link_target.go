@@ -134,9 +134,9 @@ func driveTarget(raw string) (string, error) {
 
 func hidesText(name string) bool {
 	runes := []rune(name)
-	for index, r := range runes {
-		joins := r == emojiJoiner && index+1 < len(runes) && unicode.Is(unicode.So, runes[index+1])
-		if isHidden(r) && !joins {
+	for index, character := range runes {
+		joins := character == emojiJoiner && index+1 < len(runes) && unicode.Is(unicode.So, runes[index+1])
+		if isHidden(character) && !joins {
 			return true
 		}
 	}
