@@ -229,16 +229,21 @@ Writes:
   Adding or removing it sets or clears the flag with `UID STORE`. A folder whose
   PERMANENTFLAGS do not keep the flag is refused before any command (`ErrIMAPFlagNotKept`),
   and a name that is not an IMAP atom is refused before any command (`ErrIMAPKeyword`).
-  The `folder:` labels stay refused (`ErrIMAPNoLabel`).
+  A rule whose action sets a `folder:` label is refused when it is registered
+  (`ErrIMAPNoLabel`), before anything is stored.
 - A snooze archives the message, as a move out of the inbox does, and keeps its return
   date locally by identity. It needs UIDPLUS: without it the snooze is refused before any
   change (`ErrIMAPNoSnooze`). If the server moves the message without reporting its new
   place, the message is moved but its return date cannot follow it: the operation fails
-  with `ErrIMAPSnoozeUntracked` and the archive folder must be checked by hand. When the
-  date comes, the message returns to the inbox and unread, by the same kind of move.
+  with `ErrIMAPSnoozeUntracked` and the archive folder must be checked by hand. Only the
+  message that moved loses its date: the other messages of the same operation keep theirs.
+  When the date comes, the message returns to the inbox and unread, by the same kind of move.
 - A pass opens its write connection only when a rule or a due snooze has something to
   write, and keeps it for the rest of the pass. A failed connection is not dialled again
-  in that pass.
+  in that pass. A read outage (network, login, certificate) stops the pass before any
+  rule or release runs. A failure on one folder alone does not stop the rules. A login
+  refusal, a certificate error or a write connection that cannot open stops the rules and
+  the releases of that pass, and is reported once.
 - Refused before any network call: sends when `smtp_host` is not given (`ErrIMAPReadOnly`).
   Drafts are local, so they are written as on Gmail.
 

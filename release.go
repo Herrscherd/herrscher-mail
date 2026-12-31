@@ -24,7 +24,11 @@ func (s *snoozePass) release(ctx context.Context) error {
 	}
 	var failures []error
 	for _, identifier := range due {
-		failures = append(failures, s.releaseOne(ctx, identifier))
+		err := s.releaseOne(ctx, identifier)
+		failures = append(failures, err)
+		if stopsPass(ctx, err) {
+			break
+		}
 	}
 	return errors.Join(failures...)
 }

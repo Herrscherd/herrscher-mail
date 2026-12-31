@@ -150,13 +150,14 @@ func (g imapGroup) uids() []uint32 {
 }
 
 type imapWriter struct {
-	link    *imapLink
-	caps    imap.Capabilities
-	boxes   []imap.Folder
-	lib     *library
-	guard   *mailboxGuard
-	plan    imapPlan
-	written bool
+	link      *imapLink
+	caps      imap.Capabilities
+	boxes     []imap.Folder
+	lib       *library
+	guard     *mailboxGuard
+	plan      imapPlan
+	written   bool
+	untracked []string
 }
 
 func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error) {
@@ -203,7 +204,11 @@ func (w *imapWriter) relabel(_ context.Context, ids []string, change mailbox.Cha
 	if err != nil {
 		return unsent(err)
 	}
-	return w.writeAll(groups, destination)
+	err = w.writeAll(groups, destination)
+	if len(w.untracked) > 0 {
+		return errors.Join(err, &untrackedSnoozeError{identities: slices.Clone(w.untracked)})
+	}
+	return err
 }
 
 func (w *imapWriter) prepare(ids []string, change mailbox.Change) ([]imapGroup, string, error) {
@@ -213,6 +218,7 @@ func (w *imapWriter) prepare(ids []string, change mailbox.Change) ([]imapGroup, 
 	}
 	w.plan = plan
 	w.written = false
+	w.untracked = nil
 	groups, err := w.groupsOf(ids)
 	if err != nil {
 		return nil, "", err
@@ -381,23 +387,19 @@ func (w *imapWriter) relocate(place imapPlace, destination string) error {
 		return err
 	}
 	w.written = true
-	untracked := w.carry(place, destination, copied)
-	if untracked != nil && !errors.Is(untracked, ErrIMAPSnoozeUntracked) {
-		return untracked
+	if err := w.carry(place, destination, copied); err != nil {
+		return err
 	}
 	if err := w.link.setFlag([]uint32{place.uid}, imapFlagDeleted, true); err != nil {
 		return err
 	}
-	if err := w.link.expunge(place.uid); err != nil {
-		return err
-	}
-	return untracked
+	return w.link.expunge(place.uid)
 }
 
 func (w *imapWriter) carry(place imapPlace, destination string, copied imap.CopyUID) error {
 	if !copied.Found {
 		if w.plan.snooze {
-			return ErrIMAPSnoozeUntracked
+			w.untracked = append(w.untracked, place.identity)
 		}
 		return nil
 	}
@@ -406,7 +408,7 @@ func (w *imapWriter) carry(place imapPlace, destination string, copied imap.Copy
 }
 
 func (w *imapWriter) settle(err error) error {
-	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown || errors.Is(err, ErrIMAPSnoozeUntracked) {
+	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
 		return err
 	}
 	if w.written {

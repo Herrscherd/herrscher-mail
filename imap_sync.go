@@ -100,11 +100,18 @@ func (s *imapSync) run(ctx context.Context) error {
 	if failure == nil && !s.partial {
 		failure = s.dropAbsent(listed)
 	}
-	return errors.Join(failure, s.writeLabels(folders), s.applyRules(ctx))
+	labelsErr := s.writeLabels(folders)
+	if stopsPass(ctx, failure) {
+		return errors.Join(failure, labelsErr)
+	}
+	return errors.Join(failure, labelsErr, s.applyRules(ctx))
 }
 
 func (s *imapSync) applyRules(ctx context.Context) error {
 	rulesErr := s.rules.apply(ctx)
+	if stopsRules(ctx, rulesErr) {
+		return rulesErr
+	}
 	return errors.Join(rulesErr, s.snoozes.release(ctx))
 }
 

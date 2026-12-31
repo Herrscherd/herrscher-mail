@@ -17,6 +17,7 @@ type provider interface {
 	ownAddress(lib *library) (string, error)
 	selfAddresses(lib *library) ([]string, error)
 	sendable() bool
+	checkRule(change mailbox.Change) error
 	writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error)
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 	knownAliases(lib *library) ([]Alias, error)
@@ -94,6 +95,10 @@ func (gmailProvider) sendable() bool {
 	return true
 }
 
+func (gmailProvider) checkRule(mailbox.Change) error {
+	return nil
+}
+
 func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change) (labelWriter, func(), error) {
 	client, err := p.gmail.open(ctx)
 	if err != nil {
@@ -134,6 +139,11 @@ func (p *imapProvider) ownAddress(*library) (string, error) {
 
 func (p *imapProvider) selfAddresses(*library) ([]string, error) {
 	return append([]string{p.settings.address}, p.settings.aliases...), nil
+}
+
+func (p *imapProvider) checkRule(change mailbox.Change) error {
+	_, err := planIMAP(change)
+	return err
 }
 
 func (p *imapProvider) sendable() bool {

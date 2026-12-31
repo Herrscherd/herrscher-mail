@@ -20,7 +20,11 @@ func (d *deferredWriter) relabel(ctx context.Context, ids []string, change mailb
 	}
 	if !d.opened {
 		d.opened = true
-		d.writer, d.closer, d.err = d.open(ctx, change)
+		var err error
+		d.writer, d.closer, err = d.open(ctx, change)
+		if err != nil {
+			d.err = &writerOpenError{err: err}
+		}
 	}
 	if d.err != nil {
 		return d.err

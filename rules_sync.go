@@ -120,7 +120,7 @@ func (s *rulesPass) sendRules(ctx context.Context, verdicts []mailbox.Verdict, e
 }
 
 func stopsRules(ctx context.Context, err error) bool {
-	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, connector.ErrForbidden) || isServerError(err) || errors.Is(err, ErrIMAPNetwork) {
+	if ctx.Err() != nil || errors.Is(err, gmail.ErrBudgetSpent) || errors.Is(err, ErrSignInExpired) || errors.Is(err, connector.ErrForbidden) || isServerError(err) || isIMAPOutage(err) {
 		return true
 	}
 	status, found := errors.AsType[*apiError](err)

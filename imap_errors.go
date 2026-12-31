@@ -118,6 +118,47 @@ func (e *imapCertificateError) Unwrap() error {
 	return e.cause
 }
 
+type writerOpenError struct {
+	err error
+}
+
+func (e *writerOpenError) Error() string {
+	return e.err.Error()
+}
+
+func (e *writerOpenError) Unwrap() error {
+	return e.err
+}
+
+type untrackedSnoozeError struct {
+	identities []string
+}
+
+func (e *untrackedSnoozeError) Error() string {
+	return ErrIMAPSnoozeUntracked.Error()
+}
+
+func (e *untrackedSnoozeError) MessageKey() string {
+	return keyIMAPSnoozeUntracked
+}
+
+func (e *untrackedSnoozeError) MessageParams() map[string]any {
+	return nil
+}
+
+func (e *untrackedSnoozeError) Unwrap() error {
+	return ErrIMAPSnoozeUntracked
+}
+
+func isIMAPOutage(err error) bool {
+	if errors.Is(err, ErrIMAPNetwork) || errors.Is(err, ErrIMAPLogin) {
+		return true
+	}
+	_, certificate := errors.AsType[*imapCertificateError](err)
+	_, opened := errors.AsType[*writerOpenError](err)
+	return certificate || opened
+}
+
 type imapMissingFolderError struct {
 	attr string
 }

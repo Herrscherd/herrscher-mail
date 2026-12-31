@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,16 +259,6 @@ func keywordLabelPrefixed(name string) string {
 	return imapKeywordLabelPrefix + name
 }
 
-func TestIMAPNetworkFailuresStopTheRulesAndThePass(t *testing.T) {
-	network := fmt.Errorf("dial: %w", ErrIMAPNetwork)
-	if !stopsRules(context.Background(), network) {
-		t.Fatal("a network failure does not stop the rules")
-	}
-	if !endsPass(network) {
-		t.Fatal("a network failure does not end the pass")
-	}
-}
-
 func TestIMAPFlagsRefreshedOnceAMessageIsStoredKeepTheirRulesSeen(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	config, a, inbox := imapRuleMailbox(t, fake)
@@ -491,4 +482,238 @@ func snoozesOf(t *testing.T, lib *library) mailbox.Snoozes {
 		t.Fatal(err)
 	}
 	return dates
+}
+
+func loginRefusedFromTheReadConnection(fake *fakeIMAP) {
+	fake.setExamineHook(func(name string) {
+		if name == "INBOX" {
+			fake.setRefuseLogin(true)
+		}
+	})
+}
+
+func loginRefusedAfterTheReads(fake *fakeIMAP, last string) {
+	fake.setExamineHook(func(name string) {
+		if name == last {
+			fake.setRefuseLogin(true)
+		}
+	})
+}
+
+func clearOutage(fake *fakeIMAP) {
+	fake.setExamineHook(nil)
+	fake.setRefuseLogin(false)
+}
+
+func TestIMAPCancelledReadStartsNoWriteConnectionNorRule(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.addFolder("Archive", imapFolderArchive)
+	config, a, inbox := imapRuleMailbox(t, fake)
+	shopRule(t, a, config, "star")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fake.setExamineHook(func(name string) {
+		if name == "INBOX" {
+			cancel()
+		}
+	})
+	before := fake.connected()
+	err := a.sync(ctx)
+	clearOutage(fake)
+	if err == nil {
+		t.Fatal("a pass cancelled while reading reported no error")
+	}
+	if got := fake.connected() - before; got != 1 {
+		t.Fatalf("a pass cancelled while reading opened %d connections, want the read one only", got)
+	}
+	if got := fake.commandsContaining("UID STORE"); len(got) != 0 {
+		t.Fatalf("a pass cancelled while reading wrote: %v", got)
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); hasFlag(got, imap.FlagFlagged) {
+		t.Fatal("the rule ran after the cancelled read")
+	}
+}
+
+func TestIMAPLoginRefusedOnTheWriteConnectionStopsTheRulesOnce(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	config, a, _ := imapRuleMailbox(t, fake)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	if _, err := ruleSet(t.Context(), a, ruleCall(config, map[string]string{paramRuleName: "bill", paramQuery: "Colis", "actions": "unread"})); err != nil {
+		t.Fatalf("rule-set = %v, want nil", err)
+	}
+	loginRefusedFromTheReadConnection(fake)
+	logins := fake.sent("LOGIN")
+	err := a.sync(t.Context())
+	clearOutage(fake)
+	if !errors.Is(err, ErrIMAPLogin) {
+		t.Fatalf("sync = %v, want ErrIMAPLogin", err)
+	}
+	if got := strings.Count(err.Error(), ErrIMAPLogin.Error()); got != 1 {
+		t.Fatalf("the login refusal was reported %d times, want once", got)
+	}
+	if got := fake.sent("LOGIN") - logins; got != 2 {
+		t.Fatalf("LOGIN commands = %d, want the read connection and one write attempt", got)
+	}
+}
+
+func TestIMAPLoginRefusedOnTheWriteConnectionStopsTheReleasesOnce(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	for _, message := range lib.List() {
+		setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
+	}
+	loginRefusedFromTheReadConnection(fake)
+	err := a.sync(t.Context())
+	clearOutage(fake)
+	if !errors.Is(err, ErrIMAPLogin) {
+		t.Fatalf("sync = %v, want ErrIMAPLogin", err)
+	}
+	if got := strings.Count(err.Error(), ErrIMAPLogin.Error()); got != 1 {
+		t.Fatalf("the login refusal was reported %d times, want once", got)
+	}
+}
+
+func TestIMAPLoginRefusedStopsTheReleasesAfterTheRules(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	fake.addFolder("Zz", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	if _, err := snooze(t.Context(), a, editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})); err != nil {
+		t.Fatalf("snooze = %v, want nil", err)
+	}
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
+	loginRefusedAfterTheReads(fake, "Zz")
+	logins := fake.sent("LOGIN")
+	err := a.sync(t.Context())
+	clearOutage(fake)
+	if got := fake.sent("LOGIN") - logins; got != 2 {
+		t.Fatalf("LOGIN commands = %d, want the read connection and one write attempt", got)
+	}
+	if got := strings.Count(err.Error(), ErrIMAPLogin.Error()); got != 1 {
+		t.Fatalf("the login refusal was reported %d times, want once: the releases ran after the rules", got)
+	}
+	if got := fake.uidsIn(archive); len(got) != 1 {
+		t.Fatalf("the due message left the archive after the rules stopped: %v", got)
+	}
+}
+
+func TestIMAPFolderFailureDoesNotStopTheRules(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.addFolder("Work", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	fake.setExamineHook(func(name string) {
+		if name == "Work" {
+			fake.dropFolder("Work")
+		}
+	})
+	err := a.sync(t.Context())
+	clearOutage(fake)
+	if err == nil {
+		t.Fatal("a folder that vanished during the pass was not reported")
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); !hasFlag(got, imap.FlagFlagged) {
+		t.Fatal("the rule did not run although only one folder failed")
+	}
+}
+
+func TestIMAPSnoozeOfTwoMessagesKeepsTheDateOfTheMovedOne(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	lost := bySubject(t, lib)["Colis"]
+	kept := bySubject(t, lib)["Facture"]
+	fake.setCopyUIDOmittedFor(fake.uidsIn(inbox)[0])
+
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: lost.ID + "," + kept.ID, paramUntil: until})
+	_, err := snooze(t.Context(), a, call)
+	if !errors.Is(err, ErrIMAPSnoozeUntracked) {
+		t.Fatalf("snooze = %v, want ErrIMAPSnoozeUntracked", err)
+	}
+	if len(fake.uidsIn(archive)) != 2 {
+		t.Fatalf("archived messages = %d, want both moved", len(fake.uidsIn(archive)))
+	}
+	dates := snoozesOf(t, lib)
+	if dates.Holds(lost.ID) {
+		t.Fatal("the message whose new place is unknown kept its return date")
+	}
+	if !dates.Holds(kept.ID) {
+		t.Fatal("the message that was moved with its place lost its return date")
+	}
+}
+
+func TestIMAPRuleSetRefusesAFolderLabelBeforeAnyLocalWrite(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.addFolder("Projets", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	_, err := ruleSet(t.Context(), a, ruleCall(config, map[string]string{paramRuleName: "dossier", paramQuery: "Colis", "actions": "label:Projets"}))
+	if !errors.Is(err, ErrIMAPNoLabel) {
+		t.Fatalf("rule-set = %v, want ErrIMAPNoLabel", err)
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := lib.Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rules) != 0 {
+		t.Fatalf("the refused rule was stored: %v", rules)
+	}
+}
+
+func TestIMAPReadOutageOpensNoWriteConnectionAndRunsNoRule(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	setDate(t, config, bySubject(t, lib)["Facture"].ID, time.Now().Add(-time.Minute).UTC())
+	imapSettingsOf(t, a).timeouts = imap.Timeouts{Handshake: time.Minute, Command: imapShortTimeout}
+	fake.setSilentOn("EXAMINE")
+	logins := fake.sent("LOGIN")
+	err := withWatchdog(t, fake, func() error { return a.sync(t.Context()) })
+	fake.setSilentOn("")
+	if !errors.Is(err, ErrIMAPNetwork) {
+		t.Fatalf("pass = %v, want ErrIMAPNetwork", err)
+	}
+	if got := strings.Count(err.Error(), ErrIMAPNetwork.Error()); got != 1 {
+		t.Fatalf("the network outage was reported %d times, want once", got)
+	}
+	if got := fake.sent("LOGIN") - logins; got != 1 {
+		t.Fatalf("LOGIN commands = %d, want the read connection only", got)
+	}
+	if got := fake.commandsContaining("UID STORE"); len(got) != 0 {
+		t.Fatalf("a rule or a release wrote after the read outage: %v", got)
+	}
 }

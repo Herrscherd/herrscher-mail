@@ -231,6 +231,11 @@ func (r Rule) destination() string {
 	return r.Actions[index]
 }
 
+// Change is the edit that the rule makes to a message, with its moves.
+func (r Rule) Change(labels []Label) Change {
+	return r.edit(labels, true)
+}
+
 func (r Rule) edit(labels []Label, moves bool) Change {
 	var total Change
 	for _, token := range r.Actions {
