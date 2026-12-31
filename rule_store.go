@@ -82,9 +82,8 @@ func queueDeposits(lib *library, message mailbox.Message) error {
 		if !mailbox.IsPDFType(part.Type) || set.Find(message.ID, part.Part) >= 0 {
 			continue
 		}
-		var roomy bool
-		if set, roomy = set.Room(); !roomy {
-			return ErrDepositsFull
+		if set, err = roomForDeposit(lib, set); err != nil {
+			return err
 		}
 		set = append(set, mailbox.Deposit{
 			Message: message.ID, Part: part.Part, Name: part.Name, Size: part.Size, Stage: mailbox.DepositWaiting,
@@ -96,6 +95,23 @@ func queueDeposits(lib *library, message mailbox.Message) error {
 		return nil
 	}
 	return lib.SaveDeposits(set)
+}
+
+func roomForDeposit(lib *library, set mailbox.DepositSet) (mailbox.DepositSet, error) {
+	if len(set) < mailbox.MaxDeposits {
+		return set, nil
+	}
+	notices, err := lib.Notices()
+	if err != nil {
+		return nil, err
+	}
+	roomy, found := set.Room(func(deposit mailbox.Deposit) bool {
+		return slices.ContainsFunc(notices.Pending, func(notice mailbox.Notice) bool { return namesDeposit(notice, deposit) })
+	})
+	if !found {
+		return nil, ErrDepositsFull
+	}
+	return roomy, nil
 }
 
 func depositNoticeID(kind, message, part string) string {
@@ -142,18 +158,17 @@ func (a *account) eraseExcludedDeposits(guard *mailboxGuard, lib *library) error
 func dropDepositNotices(state *mailbox.NoticeState, erased []mailbox.Deposit) bool {
 	before := len(state.Pending)
 	state.Pending = slices.DeleteFunc(state.Pending, func(notice mailbox.Notice) bool {
-		if !strings.HasPrefix(notice.ID, ruleFileNoticeHead) {
-			return false
+		named := slices.ContainsFunc(erased, func(deposit mailbox.Deposit) bool { return namesDeposit(notice, deposit) })
+		if named {
+			delete(state.Delivered, notice.ID)
 		}
-		for index := range erased {
-			deposit := erased[index]
-			if strings.HasSuffix(notice.ID, ":"+deposit.Message+":"+deposit.Part) {
-				return true
-			}
-		}
-		return false
+		return named
 	})
 	return len(state.Pending) != before
+}
+
+func namesDeposit(notice mailbox.Notice, deposit mailbox.Deposit) bool {
+	return strings.HasPrefix(notice.ID, ruleFileNoticeHead) && strings.HasSuffix(notice.ID, ":"+deposit.Message+":"+deposit.Part)
 }
 
 func ruleActionNoticeFor(rule string) mailbox.Notice {

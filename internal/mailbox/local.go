@@ -96,8 +96,7 @@ func IsPDFContent(data []byte) bool {
 	return bytes.HasPrefix(data, []byte("%PDF-"))
 }
 
-// PDFDepositName returns the name a PDF takes on a drive before its unique suffix: the attachment name without any character
-// that a drive refuses, cut to MaxDepositName bytes, and ending in .pdf.
+// PDFDepositName returns the name a PDF takes on a drive before its unique suffix: the attachment name cleaned, cut and ending in .pdf.
 func PDFDepositName(name string) string {
 	clean := strings.Map(func(character rune) rune {
 		if character == '/' || character == '\\' || character == '"' || unicode.IsControl(character) || unicode.Is(unicode.Cf, character) {
@@ -127,8 +126,7 @@ func truncateName(name string, limit int) string {
 	return name[:cut]
 }
 
-// Member is a message filed in a group: its group, the message, a snapshot of what a listing shows, and the domains it had,
-// which an exclusion is checked against once the message has left the store.
+// Member is a message filed in a group, with what a listing shows and the domains an exclusion is checked against.
 type Member struct {
 	Group      string    `json:"group"`
 	Message    string    `json:"message"`
@@ -194,8 +192,7 @@ const (
 	DepositUnreadable DepositStage = "unreadable"
 )
 
-// Deposit is the record of one PDF of a message: its part, its name in the message, the name and reference it took on the
-// drive, and the domains of the message, which an exclusion is checked against once the message has left the store.
+// Deposit is the record of one PDF of a message: its names in the message and on the drive, its stage and the domains of the message.
 type Deposit struct {
 	Message    string       `json:"message"`
 	Part       string       `json:"part"`
@@ -221,12 +218,12 @@ func (s DepositSet) Keep(keep func(Deposit) bool) DepositSet {
 	return slices.DeleteFunc(slices.Clone(s), func(deposit Deposit) bool { return !keep(deposit) })
 }
 
-// Room returns the set with room for one more record, and reports false when every record still waits: the oldest settled one leaves.
-func (s DepositSet) Room() (DepositSet, bool) {
+// Room returns the set with room for one more record, the oldest settled one leaving, and reports false when each one waits or is held.
+func (s DepositSet) Room(held func(Deposit) bool) (DepositSet, bool) {
 	if len(s) < MaxDeposits {
 		return s, true
 	}
-	index := slices.IndexFunc(s, func(deposit Deposit) bool { return !deposit.pending() })
+	index := slices.IndexFunc(s, func(deposit Deposit) bool { return !deposit.pending() && !held(deposit) })
 	if index < 0 {
 		return s, false
 	}
@@ -247,8 +244,7 @@ func (d Deposit) pending() bool {
 	return d.Stage == DepositWaiting || d.Stage == DepositDepositing || d.Stage == DepositDeposited
 }
 
-// Due returns the indexes of the waiting records, oldest first, that fit in a pass of at most files records and bytes bytes:
-// the first record always fits, so a pass makes progress.
+// Due returns the indexes of the waiting records, oldest first, that fit in a pass; the first one always fits.
 func (s DepositSet) Due(files int, budget int64) []int {
 	var due []int
 	var used int64

@@ -221,6 +221,7 @@ func UnmarkVerdict(message Message, verdict Verdict) Message {
 // ForgetRule removes a rule from the rules seen and matched by a message.
 func ForgetRule(message Message, name string) Message {
 	message.RulesSeen = withoutName(message.RulesSeen, name)
+	message.RulesLocal = withoutName(message.RulesLocal, name)
 	message.RulesMatched = withoutName(message.RulesMatched, name)
 	return message
 }

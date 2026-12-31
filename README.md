@@ -877,7 +877,8 @@ links the message to that file with a `drive` link. A part is a PDF when its dec
 is `application/pdf` and its content begins with `%PDF-`. `rule-set` refuses `file-pdf`
 while no drive is set. No rule shares a file or sends a message.
 
-Each local action applies once to each message, like every rule action. A group, a link
+Each local action applies once to each message, even when the mail server refuses the labels of
+the same rule and they are tried again. A group, a link
 and a PDF record are each kept once, so running the action again changes nothing, and
 removing a rule undoes none of them.
 
@@ -888,7 +889,8 @@ When the outcome is unknown, or the sync stopped during the call, the PDF is nev
 again, and the operator gets one notice naming the file as the drive may hold it. A PDF
 that the mail server fails to give is read again by the next pass, behind the others. A file
 that is not a PDF, is above 25 MiB or has left the server is not deposited, and the operator
-gets one notice. Any drive that offers a folder takes the PDFs, not only Google Drive. A
+gets one notice. When the `drive` setting is emptied later, the PDFs wait and each pass says that
+no drive is set. Any drive that offers a folder takes the PDFs, not only Google Drive. A
 failing action does not stop the
 other actions of its rule, and the operator is told once per rule.
 
@@ -902,7 +904,7 @@ other actions of its rule, and the operator is told once per rule.
 
 The box holds at most 50 groups, 5000 grouped messages and 500 PDF records. A new group past
 the bound is refused; a message past it takes the place of the one filed first, and a PDF the
-place of the oldest settled record. A message whose PDF is not settled is never evicted. A message of
+place of the oldest settled record whose notice the operator has read. A message whose PDF is not settled is never evicted. A message of
 an excluded domain is in none of these: its memberships, PDF records, notices and links
 are erased by the next pass that reads the server, even when the message has already left
 the store. A group listing keeps what it showed when the message was filed, so eviction

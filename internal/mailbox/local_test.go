@@ -123,16 +123,18 @@ func TestAFullBoxDropsTheMemberFiledFirst(t *testing.T) {
 }
 
 func TestAFullTrackingDropsTheOldestSettledPDFAndRefusesOnlyWhenAllWait(t *testing.T) {
+	free := func(Deposit) bool { return false }
 	full := make(DepositSet, MaxDeposits)
 	for index := range full {
 		full[index].Stage = DepositWaiting
 	}
-	if _, ok := full.Room(); ok {
+	if _, ok := full.Room(free); ok {
 		t.Fatal("Room() = true while every record waits, want a refusal")
 	}
 	full[3].Stage, full[7].Stage = DepositDone, DepositUnknown
+	full[1].Stage, full[1].Message = DepositUnreadable, "noticed"
 	full[4].Message = "next"
-	roomy, ok := full.Room()
+	roomy, ok := full.Room(func(deposit Deposit) bool { return deposit.Message == "noticed" })
 	if !ok || len(roomy) != MaxDeposits-1 || roomy[3].Message != "next" {
 		t.Fatalf("Room() = %d records, %t, want the oldest settled one dropped", len(roomy), ok)
 	}

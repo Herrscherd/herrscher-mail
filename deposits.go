@@ -24,9 +24,14 @@ var ErrDepositRetry = &messageError{text: "the drive did not take a PDF: it is t
 var errNotPDF = errors.New("the content is not a PDF")
 
 func (a *account) depositFiles(ctx context.Context, lib *library, guard *mailboxGuard) error {
-	if err := a.settleDeposits(guard, lib); err != nil {
-		return err
+	settleErr := a.settleDeposits(guard, lib)
+	if errors.Is(settleErr, ErrDepositsUnreadable) {
+		return settleErr
 	}
+	return errors.Join(settleErr, a.depositDue(ctx, lib, guard))
+}
+
+func (a *account) depositDue(ctx context.Context, lib *library, guard *mailboxGuard) error {
 	set, err := lib.Deposits()
 	if err != nil {
 		return err

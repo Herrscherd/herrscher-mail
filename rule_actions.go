@@ -10,6 +10,9 @@ import (
 func (s *rulesPass) applyLocal(verdicts []mailbox.Verdict) error {
 	var failures []error
 	for index := range verdicts {
+		if len(verdicts[index].Local) == 0 {
+			continue
+		}
 		refused, err := s.applyVerdictLocal(verdicts[index])
 		failures = append(failures, err)
 		for _, rule := range refused {
@@ -22,14 +25,30 @@ func (s *rulesPass) applyLocal(verdicts []mailbox.Verdict) error {
 func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error) {
 	var refused []string
 	err := s.guard.hold(func() error {
+		message, err := s.library.Get(verdict.Message.ID)
+		if errors.Is(err, ErrNoMessage) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var applied []string
 		for _, work := range verdict.Local {
-			if workErr := applyLocalWork(s.library, verdict.Message, work.Action); workErr != nil && !slices.Contains(refused, work.Rule) {
+			if slices.Contains(message.RulesLocal, work.Rule) {
+				continue
+			}
+			applied = append(applied, work.Rule)
+			if workErr := applyLocalWork(s.library, verdict.Message, work.Action); workErr != nil {
 				refused = append(refused, work.Rule)
 			}
 		}
-		return nil
+		if len(applied) == 0 {
+			return nil
+		}
+		message.RulesLocal = mailbox.UnionIDs(message.RulesLocal, applied)
+		return errors.Join(s.library.Put(message), s.library.dropIndex())
 	})
-	return refused, err
+	return slices.Compact(refused), err
 }
 
 func applyLocalWork(lib *library, message mailbox.Message, action mailbox.LocalAction) error {

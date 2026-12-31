@@ -554,3 +554,60 @@ func TestGroupsAndTheWeekAreBounded(t *testing.T) {
 		t.Errorf("groups listed = %d, want every group of the box", len(listing.Groups))
 	}
 }
+
+func TestALocalActionIsNotReplayedWhenTheServerRefusesTheLabels(t *testing.T) {
+	drive := newFakeDrive()
+	fake, instance, conn, config := localMailbox(t, fakePeers{value: drive}, "drive")
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("facture.pdf", pdfBytes()))
+	if err := setRule(instance, config, "shop", "group:achats,file-pdf,label:Projets", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.modifyRefused = true
+	if err := syncErr(conn, config, fake); err == nil {
+		t.Fatal("the refused labels went unreported")
+	}
+	if _, err := instance.Run(context.Background(), operationGroupRemove, ruleCall(config, map[string]string{paramGroupName: "achats"})); err != nil {
+		t.Fatal(err)
+	}
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.SaveDeposits(nil); err != nil {
+		t.Fatal(err)
+	}
+	fake.modifyRefused = false
+	ruleSync(t, conn, config, fake)
+	if got := fake.labelsOf("p1"); !slices.Contains(got, "Label_1") {
+		t.Fatalf("labels = %v, want the refused label tried again", got)
+	}
+	if members := storedMembers(t, config); len(members) != 0 {
+		t.Errorf("members = %+v, want the removed group left alone", members)
+	}
+	if got := drive.depositCount(); got != 1 {
+		t.Errorf("deposits = %d, want no second deposit once its record is gone", got)
+	}
+}
+
+func TestAFullTrackingKeepsTheRecordOfAPDFWhoseNoticeIsUnread(t *testing.T) {
+	_, _, _, config := localMailbox(t, nil, "")
+	lib, err := openLibraryWith(mailRoot(config), disk.OSFiles())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := make(mailbox.DepositSet, mailbox.MaxDeposits)
+	for index := range set {
+		set[index] = mailbox.Deposit{Message: fmt.Sprintf("m%d", index), Part: "1", Name: "a.pdf", Stage: mailbox.DepositUnreadable}
+	}
+	if err := errors.Join(lib.SaveDeposits(set), lib.raiseNotice(depositNotice(mailbox.DepositUnreadable, set[0]))); err != nil {
+		t.Fatal(err)
+	}
+	added := mailbox.Message{ID: "new", Attachments: []mailbox.Attachment{{Part: "1", Name: "b.pdf", Type: "application/pdf"}}}
+	if err := queueDeposits(lib, added); err != nil {
+		t.Fatal(err)
+	}
+	kept := storedDeposits(t, config)
+	if kept.Find("m0", "1") < 0 || kept.Find("m1", "1") >= 0 || kept.Find("new", "1") < 0 {
+		t.Fatal("the record behind an unread notice left, want it kept so that an exclusion erases both")
+	}
+}
