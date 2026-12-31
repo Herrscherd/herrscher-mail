@@ -22,9 +22,10 @@ type imapFlagWrite struct {
 }
 
 type imapPlan struct {
-	flags []imapFlagWrite
-	attr  string
-	inbox bool
+	flags  []imapFlagWrite
+	attr   string
+	inbox  bool
+	snooze bool
 }
 
 func (p imapPlan) moves(folder string) bool {
@@ -50,10 +51,13 @@ func isIMAPWrittenLabel(label string) bool {
 }
 
 func planIMAP(change mailbox.Change) (imapPlan, error) {
-	if !change.Until.IsZero() {
-		return imapPlan{}, ErrIMAPNoSnooze
-	}
 	for _, label := range slices.Concat(change.Add, change.Remove) {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			if !isIMAPAtom(keyword) {
+				return imapPlan{}, ErrIMAPKeyword
+			}
+			continue
+		}
 		if !isIMAPWrittenLabel(label) {
 			return imapPlan{}, ErrIMAPNoLabel
 		}
@@ -61,6 +65,7 @@ func planIMAP(change mailbox.Change) (imapPlan, error) {
 	var plan imapPlan
 	plan.flags = flagWrites(change)
 	plan.attr, plan.inbox = destinationOf(change)
+	plan.snooze = !change.Until.IsZero()
 	if plan.attr == "" && !plan.inbox && mentionsFolderLabel(change) {
 		return imapPlan{}, ErrIMAPNoLabel
 	}
@@ -80,6 +85,16 @@ func flagWrites(change mailbox.Change) []imapFlagWrite {
 	}
 	if slices.Contains(change.Remove, mailbox.StarredLabel) {
 		writes = append(writes, imapFlagWrite{flag: imap.FlagFlagged, on: false})
+	}
+	for _, label := range change.Add {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			writes = append(writes, imapFlagWrite{flag: keyword, on: true})
+		}
+	}
+	for _, label := range change.Remove {
+		if keyword, isKeyword := keywordName(label); isKeyword {
+			writes = append(writes, imapFlagWrite{flag: keyword, on: false})
+		}
 	}
 	return writes
 }
@@ -160,6 +175,10 @@ func (p *imapProvider) writer(ctx context.Context, lib *library, change mailbox.
 	if err != nil {
 		closer()
 		return nil, nil, unsent(err)
+	}
+	if !change.Until.IsZero() && !writer.caps.UIDPlus {
+		closer()
+		return nil, nil, unsent(ErrIMAPNoSnooze)
 	}
 	return writer, closer, nil
 }
@@ -362,17 +381,24 @@ func (w *imapWriter) relocate(place imapPlace, destination string) error {
 		return err
 	}
 	w.written = true
-	if err := w.carry(place, destination, copied); err != nil {
-		return err
+	untracked := w.carry(place, destination, copied)
+	if untracked != nil && !errors.Is(untracked, ErrIMAPSnoozeUntracked) {
+		return untracked
 	}
 	if err := w.link.setFlag([]uint32{place.uid}, imapFlagDeleted, true); err != nil {
 		return err
 	}
-	return w.link.expunge(place.uid)
+	if err := w.link.expunge(place.uid); err != nil {
+		return err
+	}
+	return untracked
 }
 
 func (w *imapWriter) carry(place imapPlace, destination string, copied imap.CopyUID) error {
 	if !copied.Found {
+		if w.plan.snooze {
+			return ErrIMAPSnoozeUntracked
+		}
 		return nil
 	}
 	move := imapMove{Identity: place.identity, Folder: destination, Validity: copied.Validity, UID: copied.UID}
@@ -380,7 +406,7 @@ func (w *imapWriter) carry(place imapPlace, destination string, copied imap.Copy
 }
 
 func (w *imapWriter) settle(err error) error {
-	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown {
+	if _, unknown := errors.AsType[*unknownOutcomeError](err); unknown || errors.Is(err, ErrIMAPSnoozeUntracked) {
 		return err
 	}
 	if w.written {

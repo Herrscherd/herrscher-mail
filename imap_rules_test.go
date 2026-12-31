@@ -1,0 +1,461 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Herrscherd/herrscher-contracts/connector"
+
+	"github.com/Herrscherd/herrscher-mail/internal/imap"
+	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
+)
+
+const imapRuleDate = "Mon, 04 Jan 2038 10:00:00 +0000"
+
+func fakeRawDated(from, subject string) string {
+	return fmt.Sprintf("From: %s\r\nTo: reader@example.test\r\nSubject: %s\r\nDate: %s\r\nMessage-ID: <%s@example.test>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nbody\r\n", from, subject, imapRuleDate, subject)
+}
+
+func shopRule(t *testing.T, a *account, config connector.Config, actions string) {
+	t.Helper()
+	if _, err := ruleSet(t.Context(), a, ruleCall(config, map[string]string{paramRuleName: "shop", paramQuery: "Colis", "actions": actions})); err != nil {
+		t.Fatalf("rule-set = %v, want nil", err)
+	}
+}
+
+func imapRuleMailbox(t *testing.T, fake *fakeIMAP) (connector.Config, *account, *fakeIMAPFolder) {
+	t.Helper()
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	return config, a, inbox
+}
+
+func TestIMAPRuleStarsOnceAndDoesNotRunAgainAfterTheOperatorUnstars(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	config, a, inbox := imapRuleMailbox(t, fake)
+	shopRule(t, a, config, "star")
+	syncIMAP(t, a)
+	uid := fake.uidsIn(inbox)[0]
+	if !hasFlag(fake.flagsOf(inbox, uid), imap.FlagFlagged) {
+		t.Fatal("the rule did not star the message")
+	}
+	fake.setFlags(inbox, uid)
+	lib := syncIMAP(t, a)
+	stores := len(fake.commandsContaining("UID STORE"))
+	syncIMAP(t, a)
+	if got := len(fake.commandsContaining("UID STORE")); got != stores {
+		t.Fatalf("the rule wrote again: %d STORE commands, was %d", got, stores)
+	}
+	message, err := lib.Get(imapIdentity(inbox.name, inbox.validity, uid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(message.RulesSeen, "shop") {
+		t.Fatalf("RulesSeen after a flag refresh = %v, want shop", message.RulesSeen)
+	}
+}
+
+func TestIMAPRuleArchiveMovesOnceAndKeepsTheMessageIdentity(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, inbox := imapRuleMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	before := fake.uidsIn(inbox)[0]
+	identity := imapIdentity(inbox.name, inbox.validity, before)
+	shopRule(t, a, config, "archive")
+	syncIMAP(t, a)
+	if len(fake.uidsIn(inbox)) != 0 || len(fake.uidsIn(archive)) != 1 {
+		t.Fatal("the rule did not archive the message")
+	}
+	moves := len(fake.commandsContaining("UID MOVE"))
+	lib := syncIMAP(t, a)
+	if got := len(fake.commandsContaining("UID MOVE")); got != moves {
+		t.Fatalf("the rule moved again: %d MOVE commands, was %d", got, moves)
+	}
+	message, err := lib.Get(identity)
+	if err != nil {
+		t.Fatalf("the archived message lost its identity: %v", err)
+	}
+	if slices.Contains(message.LabelIDs, mailbox.InboxLabel) {
+		t.Fatal("the archived message is still in the inbox")
+	}
+}
+
+func TestIMAPExcludedMessageIsNeverReadOrTouchedByARule(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@blocked.example", "Colis"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf, settingExclude: "blocked.example"})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	fake.setMoveSupport(true, true)
+	syncIMAP(t, a)
+	if got := fake.commandsContaining("UID STORE"); len(got) != 0 {
+		t.Fatalf("a rule wrote on an excluded message: %v", got)
+	}
+	if got := fake.bodiesFetched(); len(got) != 0 {
+		t.Fatalf("an excluded message had its body read: %v", got)
+	}
+	if ids := storedIDs(t, config); len(ids) != 0 {
+		t.Fatalf("an excluded message is stored: %v", ids)
+	}
+}
+
+func TestIMAPSnoozeArchivesAndReleasesBackToTheInboxUnread(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	fake.setFlags(inbox, fake.uidsIn(inbox)[0], imap.FlagSeen)
+
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+	if _, err := snooze(t.Context(), a, call); err != nil {
+		t.Fatalf("snooze = %v, want nil", err)
+	}
+	if len(fake.uidsIn(inbox)) != 0 || len(fake.uidsIn(archive)) != 1 {
+		t.Fatal("the snoozed message did not leave the inbox for the archive")
+	}
+	lib := syncIMAP(t, a)
+	kept, err := lib.Get(message.ID)
+	if err != nil {
+		t.Fatalf("the snoozed message lost its identity: %v", err)
+	}
+	if slices.Contains(kept.LabelIDs, mailbox.InboxLabel) {
+		t.Fatal("the snoozed message is still in the inbox")
+	}
+	if dates, _ := lib.Snoozes(); !dates.Holds(message.ID) {
+		t.Fatal("the snooze date was lost")
+	}
+
+	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
+	lib = syncIMAP(t, a)
+	if len(fake.uidsIn(inbox)) != 1 || len(fake.uidsIn(archive)) != 0 {
+		t.Fatal("the due message did not return to the inbox")
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); hasFlag(got, imap.FlagSeen) {
+		t.Fatalf("the returned message is read: flags %v", got)
+	}
+	back, err := lib.Get(message.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(back.LabelIDs, mailbox.InboxLabel) || !slices.Contains(back.LabelIDs, mailbox.UnreadLabel) {
+		t.Fatalf("labels after the release = %v, want inbox and unread", back.LabelIDs)
+	}
+	if dates, _ := lib.Snoozes(); dates.Holds(message.ID) {
+		t.Fatal("the released message kept its snooze date")
+	}
+}
+
+func TestIMAPSnoozeWithoutCopyUIDKeepsTheMoveAndSaysSo(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	fake.setCopyUIDOmitted(true)
+
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+	_, err := snooze(t.Context(), a, call)
+	if !errors.Is(err, ErrIMAPSnoozeUntracked) {
+		t.Fatalf("snooze = %v, want ErrIMAPSnoozeUntracked", err)
+	}
+	if errors.Is(err, connector.ErrUnsent) {
+		t.Fatal("a snooze that moved the message is reported as unsent")
+	}
+	if len(fake.uidsIn(inbox)) != 0 || len(fake.uidsIn(archive)) != 1 {
+		t.Fatal("the message did not leave the inbox")
+	}
+}
+
+func TestIMAPKeywordIsALabelThatWritesAndRemovesTheServerFlag(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"), "work")
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	labels, err := lib.Labels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := labelIDOf(labels, "work"); !found {
+		t.Fatalf("labels = %v, want the keyword work", labels)
+	}
+	other := bySubject(t, lib)["Facture"]
+	add := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: other.ID, paramLabel: "work", paramAction: actionAdd})
+	if _, err := labelEditOp(t.Context(), a, add); err != nil {
+		t.Fatalf("label add = %v, want nil", err)
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[1]); !hasFlag(got, "Work") {
+		t.Fatalf("server flags after the label add = %v, want Work", got)
+	}
+	remove := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: other.ID, paramLabel: "work", paramAction: actionRemove})
+	if _, err := labelEditOp(t.Context(), a, remove); err != nil {
+		t.Fatalf("label remove = %v, want nil", err)
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[1]); hasFlag(got, "Work") {
+		t.Fatalf("server flags after the label remove = %v, want no Work", got)
+	}
+}
+
+func TestIMAPKeywordRefusedWhenThePermanentFlagsDoNotKeepIt(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"), "work")
+	fake.setPermanent(inbox, `\Seen \Flagged \Deleted`)
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	message := bySubject(t, lib)["Colis"]
+	stores := len(fake.commandsContaining("UID STORE"))
+	add := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramLabel: "work", paramAction: actionRemove})
+	_, err := labelEditOp(t.Context(), a, add)
+	if !errors.Is(err, ErrIMAPFlagNotKept) || !errors.Is(err, connector.ErrUnsent) {
+		t.Fatalf("label change = %v, want ErrIMAPFlagNotKept wrapped in connector.ErrUnsent", err)
+	}
+	if got := len(fake.commandsContaining("UID STORE")); got != stores {
+		t.Fatalf("a refused keyword change sent %d STORE commands", got-stores)
+	}
+}
+
+func TestIMAPPlanRefusesWhatTheServerCannotHoldAsAKeyword(t *testing.T) {
+	cases := []struct {
+		name   string
+		label  string
+		wanted error
+	}{
+		{name: "a keyword with a space", label: keywordLabelPrefixed("a b"), wanted: ErrIMAPKeyword},
+		{name: "a keyword with a paren", label: keywordLabelPrefixed("a(b"), wanted: ErrIMAPKeyword},
+		{name: "a dollar keyword", label: keywordLabelPrefixed("$Forwarded"), wanted: ErrIMAPKeyword},
+		{name: "a folder label", label: imapFolderLabelPrefix + "Projets", wanted: ErrIMAPNoLabel},
+		{name: "a system label", label: mailbox.SentLabel, wanted: ErrIMAPNoLabel},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := planIMAP(mailbox.Change{Add: []string{tc.label}})
+			if !errors.Is(err, tc.wanted) {
+				t.Fatalf("planIMAP(%q) = %v, want %v", tc.label, err, tc.wanted)
+			}
+		})
+	}
+	if _, err := planIMAP(mailbox.Change{Add: []string{keywordLabelPrefixed("Work")}}); err != nil {
+		t.Fatalf("planIMAP of a plain keyword = %v, want nil", err)
+	}
+}
+
+func keywordLabelPrefixed(name string) string {
+	return imapKeywordLabelPrefix + name
+}
+
+func TestIMAPNetworkFailuresStopTheRulesAndThePass(t *testing.T) {
+	network := fmt.Errorf("dial: %w", ErrIMAPNetwork)
+	if !stopsRules(context.Background(), network) {
+		t.Fatal("a network failure does not stop the rules")
+	}
+	if !endsPass(network) {
+		t.Fatal("a network failure does not end the pass")
+	}
+}
+
+func TestIMAPFlagsRefreshedOnceAMessageIsStoredKeepTheirRulesSeen(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	config, a, inbox := imapRuleMailbox(t, fake)
+	shopRule(t, a, config, "star")
+	lib := syncIMAP(t, a)
+	identity := imapIdentity(inbox.name, inbox.validity, fake.uidsIn(inbox)[0])
+	message, err := lib.Get(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(message.RulesSeen, "shop") {
+		t.Fatalf("RulesSeen = %v, want shop", message.RulesSeen)
+	}
+	fake.setFlags(inbox, fake.uidsIn(inbox)[0], imap.FlagSeen)
+	lib = syncIMAP(t, a)
+	message, err = lib.Get(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(message.RulesSeen, "shop") {
+		t.Fatalf("RulesSeen after a flag refresh = %v, want shop", message.RulesSeen)
+	}
+}
+
+func TestIMAPMessageReadInTheProvisionalWindowIsSeenAsNewByARule(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, inbox := imapRuleMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	shopRule(t, a, config, "star")
+	syncIMAP(t, a)
+	origin := imapIdentity(inbox.name, inbox.validity, fake.uidsIn(inbox)[0])
+	fake.setFlags(inbox, fake.uidsIn(inbox)[0])
+	syncIMAP(t, a)
+	stores := len(fake.commandsContaining("UID STORE"))
+
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := false
+	fake.setExamineHook(func(name string) {
+		if name != "Archive" || moved {
+			return
+		}
+		moved = true
+		raw := fakeRawDated("alice@example.test", "Colis")
+		fake.remove(inbox, fake.uidsIn(inbox)[0])
+		uid := fake.add(archive, raw)
+		if err := lib.appendIMAPMove(imapMove{Identity: origin, Folder: archive.name, Validity: archive.validity, UID: uid}); err != nil {
+			t.Error(err)
+		}
+	})
+	syncIMAP(t, a)
+	fake.setExamineHook(nil)
+	if got := len(fake.commandsContaining("UID STORE")); got == stores {
+		t.Fatal("the rule did not see the provisional copy as new")
+	}
+	lib = syncIMAP(t, a)
+	if _, err := lib.Get(origin); err != nil {
+		t.Fatalf("the origin identity is lost after the journal: %v", err)
+	}
+	if got := len(fake.commandsContaining("UID STORE")); got != stores+1 {
+		t.Fatalf("STORE commands after the journal pass = %d, want the one rule write", got-stores)
+	}
+}
+
+func TestIMAPPassOpensAWriterOnlyWhenThereIsSomethingToWrite(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	config, a, _ := imapRuleMailbox(t, fake)
+	before := fake.connected()
+	syncIMAP(t, a)
+	if got := fake.connected() - before; got != 1 {
+		t.Fatalf("a pass with nothing to write opened %d connections, want 1", got)
+	}
+	shopRule(t, a, config, "star")
+	before = fake.connected()
+	syncIMAP(t, a)
+	if got := fake.connected() - before; got != 2 {
+		t.Fatalf("a pass with a rule to apply opened %d connections, want 2", got)
+	}
+}
+
+func TestIMAPRuleLabelWritesTheKeywordFlag(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"), "work")
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "label:work")
+	syncIMAP(t, a)
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); !hasFlag(got, "work") {
+		t.Fatalf("server flags after the rule = %v, want work", got)
+	}
+}
+
+func TestIMAPUndoKeepsIdentityRulesSeenAndKeywords(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"), "work")
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	syncIMAP(t, a)
+	identity := imapIdentity(inbox.name, inbox.validity, fake.uidsIn(inbox)[0])
+
+	out := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: identity, paramTo: mailbox.FolderArchive})
+	if _, err := move(t.Context(), a, out); err != nil {
+		t.Fatalf("archive = %v, want nil", err)
+	}
+	syncIMAP(t, a)
+	back := editCall(t, config, mailbox.FolderArchive, map[string]string{paramIDs: identity, paramTo: mailbox.FolderInbox})
+	if _, err := move(t.Context(), a, back); err != nil {
+		t.Fatalf("back to the inbox = %v, want nil", err)
+	}
+	lib := syncIMAP(t, a)
+	if len(fake.uidsIn(archive)) != 0 || len(fake.uidsIn(inbox)) != 1 {
+		t.Fatal("the message is not back in the inbox")
+	}
+	message, err := lib.Get(identity)
+	if err != nil {
+		t.Fatalf("the undone message lost its identity: %v", err)
+	}
+	if !slices.Contains(message.RulesSeen, "shop") {
+		t.Fatalf("RulesSeen after the undo = %v, want shop", message.RulesSeen)
+	}
+	if !slices.Contains(message.LabelIDs, imapKeywordLabelPrefix+"work") || !slices.Contains(message.LabelIDs, mailbox.InboxLabel) {
+		t.Fatalf("labels after the undo = %v, want the keyword and the inbox", message.LabelIDs)
+	}
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); !hasFlag(got, "work") || !hasFlag(got, imap.FlagFlagged) {
+		t.Fatalf("server flags after the undo = %v, want work and flagged", got)
+	}
+}
+
+func TestIMAPReleaseNeverMovesAMessageThatBecameExcluded(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	archive := fake.addFolder("Archive", imapFolderArchive)
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
+	if _, err := snooze(t.Context(), a, call); err != nil {
+		t.Fatalf("snooze = %v, want nil", err)
+	}
+	syncIMAP(t, a)
+	setDate(t, config, message.ID, time.Now().Add(-time.Minute).UTC())
+	config.Settings.Settings[settingExclude] = "example.test"
+	a = imapAccount(t, config, fakeIMAPPassword)
+	stores := len(fake.commandsContaining("UID MOVE"))
+	syncIMAP(t, a)
+	syncIMAP(t, a)
+	if got := len(fake.commandsContaining("UID MOVE")); got != stores {
+		t.Fatalf("the release moved an excluded message: %d MOVE commands, was %d", got, stores)
+	}
+	if len(fake.uidsIn(inbox)) != 0 || len(fake.uidsIn(archive)) != 1 {
+		t.Fatal("the excluded message left the archive")
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dates, _ := lib.Snoozes(); dates.Holds(message.ID) {
+		t.Fatal("the reminder of the excluded message is still held")
+	}
+}
+
+func TestIMAPMessageBehindTheEvictionHorizonIsNotRuled(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lib.RaiseHorizon(time.Date(2039, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	syncIMAP(t, a)
+	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); hasFlag(got, imap.FlagFlagged) {
+		t.Fatalf("a message behind the horizon was ruled: flags %v", got)
+	}
+}

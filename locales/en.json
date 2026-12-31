@@ -1086,8 +1086,8 @@
   },
   {
     "id": "mail.error.imap_read_only",
-    "description": "Error when a rule or a send is asked on an IMAP mailbox",
-    "other": "rules are not available on an IMAP mailbox, and sends need the SMTP settings"
+    "description": "Error when a send is asked on an IMAP mailbox without the SMTP settings",
+    "other": "an IMAP mailbox sends only with the SMTP settings: nothing was sent"
   },
   {
     "id": "mail.error.smtp_login",
@@ -1302,12 +1302,12 @@
   {
     "id": "mail.error.imap_no_label",
     "description": "Error when a label cannot be stored on an IMAP mailbox",
-    "other": "this label cannot be stored on an IMAP mailbox: only read, starred and the moves to the inbox, the archive, the trash or the spam are written"
+    "other": "this label cannot be stored on an IMAP mailbox: only read, starred, the moves to the inbox, the archive, the trash or the spam, and the keywords are written"
   },
   {
     "id": "mail.error.imap_no_snooze",
     "description": "Error when a snooze is asked on an IMAP mailbox",
-    "other": "snoozes cannot be stored on an IMAP mailbox yet: nothing was changed"
+    "other": "snoozes need the UIDPLUS extension on the IMAP server: nothing was changed"
   },
   {
     "id": "mail.error.imap_no_move",
@@ -1438,5 +1438,15 @@
     "id": "mail.error.imap_moves",
     "description": "Error when the IMAP moves journal cannot be read",
     "other": "the IMAP moves journal is unreadable: nothing was changed"
+  },
+  {
+    "id": "mail.error.imap_keyword",
+    "description": "Error when a keyword is not an IMAP atom",
+    "other": "this keyword is not an IMAP atom: nothing was changed"
+  },
+  {
+    "id": "mail.error.imap_snooze_untracked",
+    "description": "Error when the IMAP server moves a snoozed message without reporting its new place",
+    "other": "the IMAP server moved the message without reporting its new place: its return date is lost, check the archive folder"
   }
 ]

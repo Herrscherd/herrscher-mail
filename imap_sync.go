@@ -50,6 +50,8 @@ type imapSync struct {
 	bytes     int
 	remaining int
 	partial   bool
+	rules     *rulesPass
+	snoozes   *snoozePass
 }
 
 func newIMAPSync(lib *library, excluded mailbox.Exclusions, exclude string, conn *imapLink, guard *mailboxGuard, examinable int) *imapSync {
@@ -62,7 +64,14 @@ func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, 
 		return false, err
 	}
 	defer conn.close()
-	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, p.guards.of(p.root), p.examinable)
+	guard := p.guards.of(p.root)
+	writes := &deferredWriter{open: func(ctx context.Context, change mailbox.Change) (labelWriter, func(), error) {
+		return p.writer(ctx, lib, change)
+	}}
+	defer writes.close()
+	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, guard, p.examinable)
+	pass.rules = &rulesPass{library: lib, exclusions: p.exclusions, guard: guard, writer: writes}
+	pass.snoozes = &snoozePass{library: lib, guard: guard, clock: p.clock, writer: writes, exclusions: p.exclusions}
 	if err := pass.run(ctx); err != nil {
 		return false, err
 	}
@@ -84,17 +93,19 @@ func (s *imapSync) run(ctx context.Context) error {
 	}
 	folders, unsafe := partitionFolders(listed)
 	sortFolders(folders)
-	if err := s.writeLabels(folders); err != nil {
-		return err
-	}
 	failure := s.readFolders(ctx, folders)
 	if unsafe {
 		failure = errors.Join(failure, ErrIMAPFolderName)
 	}
-	if failure != nil || s.partial {
-		return failure
+	if failure == nil && !s.partial {
+		failure = s.dropAbsent(listed)
 	}
-	return s.dropAbsent(listed)
+	return errors.Join(failure, s.writeLabels(folders), s.applyRules(ctx))
+}
+
+func (s *imapSync) applyRules(ctx context.Context) error {
+	rulesErr := s.rules.apply(ctx)
+	return errors.Join(rulesErr, s.snoozes.release(ctx))
 }
 
 func (s *imapSync) applyMoves() error {
@@ -293,7 +304,24 @@ func (s *imapSync) writeLabels(folders []imap.Folder) error {
 			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: folder.DecodedName(), Type: mailbox.UserLabelType})
 		}
 	}
-	return s.lib.WriteJSON(disk.LabelsFile, labels)
+	return s.lib.WriteJSON(disk.LabelsFile, append(labels, keywordLabels(s.lib)...))
+}
+
+func keywordLabels(lib *library) []mailbox.Label {
+	seen := make(map[string]bool)
+	for _, entry := range lib.List() {
+		for _, labelID := range entry.LabelIDs {
+			if _, isKeyword := keywordName(labelID); isKeyword {
+				seen[labelID] = true
+			}
+		}
+	}
+	var labels []mailbox.Label
+	for _, labelID := range slices.Sorted(maps.Keys(seen)) {
+		name, _ := keywordName(labelID)
+		labels = append(labels, mailbox.Label{ID: labelID, Name: name, Type: mailbox.UserLabelType})
+	}
+	return labels
 }
 
 func (s *imapSync) folder(info imap.Folder) error {
@@ -470,7 +498,10 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 	}
 	truncated := body.Truncated || record.Size() > int64(len(body.Text))
 	header, _ := record.Header()
-	message := buildIMAPMessage(identity, []byte(body.Text), truncated || header.Truncated, labels, internal)
+	message, err := carryRules(buildIMAPMessage(identity, []byte(body.Text), truncated || header.Truncated, labels, internal), s.lib)
+	if err != nil {
+		return err
+	}
 	s.messages++
 	s.bytes += len(body.Text) + len(header.Text)
 	applied, err := s.guard.commit(identity, s.observed, func() error { return s.lib.Put(message) })

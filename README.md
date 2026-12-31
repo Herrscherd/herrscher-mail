@@ -72,8 +72,8 @@ The `imap` kind reads a mailbox over IMAP, for example Proton Mail through
 Proton Mail Bridge. It sends only when the `smtp_host` setting is given: the
 message then leaves over SMTP with the same user and password. Without
 `smtp_host`, nothing is sent. Local drafts and follow-ups work as on a Gmail box.
-Rules are never run on an IMAP mailbox. The changes written to the IMAP server
-are the ones listed under Writes, and the copy of a sent message (see Sending).
+Rules run on an IMAP mailbox as they do on Gmail. The changes written to the IMAP
+server are the ones listed under Writes, and the copy of a sent message (see Sending).
 
 Settings: `host`, `port` (993 for TLS, 143 for STARTTLS), `security` (`tls` by
 default, or `starttls`; any other value is refused), `user`, `address` (the
@@ -149,7 +149,12 @@ Sync:
   removed when the arrival folder is read in full. Whatever was set on the
   provisional copy during that interval is lost with it: the origin message's state
   is kept. A move made by another client, or one without COPYUID, appears as a
-  removal plus an addition.
+  removal plus an addition, which is a new identity: rules see the moved message as new,
+  and a snooze or a label set locally on the old identity does not follow it.
+- A message read in the provisional window above keeps its rules state only on its
+  origin. Its provisional copy is new to the rules: a rule dated after its creation can
+  run on it, and the write reaches the server. When the journal replaces the copy, the
+  origin's `RulesSeen` decides, so the rule does not run again.
 - Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
   before the body is downloaded. When the header is cut at 64 KiB, the address
   fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are
@@ -219,9 +224,23 @@ Writes:
 - A command the server answers with NO or BAD changes nothing, and the local label
   is kept. A connection cut after a command was sent is an unknown outcome: it is
   reported as such and never replayed silently.
-- Refused before any network call: user labels (`ErrIMAPNoLabel`), snooze
-  (`ErrIMAPNoSnooze`), rules (`ErrIMAPReadOnly`), and sends when `smtp_host` is not
-  given (`ErrIMAPReadOnly`). Drafts are local, so they are written as on Gmail.
+- Keywords: an IMAP keyword read on a message (a flag that is neither `\` nor `$`)
+  is a label of the box, `keyword:<name>`, in lower case as the client reads flags.
+  Adding or removing it sets or clears the flag with `UID STORE`. A folder whose
+  PERMANENTFLAGS do not keep the flag is refused before any command (`ErrIMAPFlagNotKept`),
+  and a name that is not an IMAP atom is refused before any command (`ErrIMAPKeyword`).
+  The `folder:` labels stay refused (`ErrIMAPNoLabel`).
+- A snooze archives the message, as a move out of the inbox does, and keeps its return
+  date locally by identity. It needs UIDPLUS: without it the snooze is refused before any
+  change (`ErrIMAPNoSnooze`). If the server moves the message without reporting its new
+  place, the message is moved but its return date cannot follow it: the operation fails
+  with `ErrIMAPSnoozeUntracked` and the archive folder must be checked by hand. When the
+  date comes, the message returns to the inbox and unread, by the same kind of move.
+- A pass opens its write connection only when a rule or a due snooze has something to
+  write, and keeps it for the rest of the pass. A failed connection is not dialled again
+  in that pass.
+- Refused before any network call: sends when `smtp_host` is not given (`ErrIMAPReadOnly`).
+  Drafts are local, so they are written as on Gmail.
 
 Peer-address search is refused with `ErrIMAPSearch`. The own address is the
 `address` setting, so no state file is read.

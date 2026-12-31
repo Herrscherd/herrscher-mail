@@ -112,7 +112,7 @@ func isBudgetSpent(err error) bool {
 
 func endsPass(err error) bool {
 	status, isStatus := errors.AsType[*apiError](err)
-	return isBudgetSpent(err) || errors.Is(err, ErrSignInExpired) || (isStatus && status.code == http.StatusTooManyRequests)
+	return isBudgetSpent(err) || errors.Is(err, ErrSignInExpired) || errors.Is(err, ErrIMAPNetwork) || (isStatus && status.code == http.StatusTooManyRequests)
 }
 
 func stopsPass(ctx context.Context, err error) bool {

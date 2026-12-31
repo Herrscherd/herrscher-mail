@@ -1086,8 +1086,8 @@
   },
   {
     "id": "mail.error.imap_read_only",
-    "description": "Erreur quand une règle ou un envoi est demandé sur une boîte IMAP",
-    "other": "les règles ne sont pas disponibles sur une boîte IMAP, et les envois exigent les réglages SMTP"
+    "description": "Erreur quand un envoi est demandé sur une boîte IMAP sans les réglages SMTP",
+    "other": "une boîte IMAP n'envoie qu'avec les réglages SMTP : rien n'a été envoyé"
   },
   {
     "id": "mail.error.smtp_login",
@@ -1302,12 +1302,12 @@
   {
     "id": "mail.error.imap_no_label",
     "description": "Erreur quand une étiquette ne peut pas être enregistrée sur une boîte IMAP",
-    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori et les déplacements vers la boîte de réception, les archives, la corbeille ou le spam sont écrits"
+    "other": "cette étiquette ne peut pas être enregistrée sur une boîte IMAP : seuls lu, favori, les déplacements vers la boîte de réception, les archives, la corbeille ou le spam, et les mots-clés sont écrits"
   },
   {
     "id": "mail.error.imap_no_snooze",
     "description": "Erreur quand une mise en attente est demandée sur une boîte IMAP",
-    "other": "les mises en attente ne peuvent pas encore être enregistrées sur une boîte IMAP : rien n'a été modifié"
+    "other": "les mises en attente demandent l'extension UIDPLUS sur le serveur IMAP : rien n'a été modifié"
   },
   {
     "id": "mail.error.imap_no_move",
@@ -1438,5 +1438,15 @@
     "id": "mail.error.imap_moves",
     "description": "Erreur quand le journal des déplacements IMAP est illisible",
     "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_keyword",
+    "description": "Erreur quand un mot-clé n'est pas un atome IMAP",
+    "other": "ce mot-clé n'est pas un atome IMAP : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.imap_snooze_untracked",
+    "description": "Erreur quand le serveur IMAP déplace un message en attente sans indiquer sa nouvelle place",
+    "other": "le serveur IMAP a déplacé le message sans indiquer sa nouvelle place : sa date de retour est perdue, vérifiez le dossier d'archive"
   }
 ]

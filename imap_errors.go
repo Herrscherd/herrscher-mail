@@ -9,33 +9,35 @@ import (
 )
 
 const (
-	keyIMAPInsecure       = "mail.error.imap_insecure"
-	keyIMAPSetting        = "mail.error.imap_setting"
-	keyIMAPFingerprint    = "mail.error.imap_fingerprint"
-	keyIMAPCertificate    = "mail.error.imap_certificate"
-	keyIMAPNoSTARTTLS     = "mail.error.imap_no_starttls"
-	keyIMAPPlaintext      = "mail.error.imap_plaintext"
-	keyIMAPMalformed      = "mail.error.imap_malformed"
-	keyIMAPOversized      = "mail.error.imap_oversized"
-	keyIMAPLogin          = "mail.error.imap_login"
-	keyIMAPRefused        = "mail.error.imap_refused"
-	keyIMAPReadOnly       = "mail.error.imap_read_only"
-	keyIMAPState          = "mail.error.imap_state"
-	keyIMAPNetwork        = "mail.error.imap_network"
-	keyIMAPListing        = "mail.error.imap_listing"
-	keyIMAPFolderName     = "mail.error.imap_folder_name"
-	keyIMAPNonASCII       = "mail.error.imap_non_ascii"
-	keyIMAPAddress        = "mail.error.imap_address"
-	keyIMAPAliases        = "mail.error.imap_aliases"
-	keyIMAPSearch         = "mail.error.imap_search"
-	keyIMAPNoLabel        = "mail.error.imap_no_label"
-	keyIMAPNoSnooze       = "mail.error.imap_no_snooze"
-	keyIMAPNoMove         = "mail.error.imap_no_move"
-	keyIMAPFlagNotKept    = "mail.error.imap_flag_not_kept"
-	keyIMAPFolderReadOnly = "mail.error.imap_folder_read_only"
-	keyIMAPValidity       = "mail.error.imap_validity"
-	keyIMAPMissingFolder  = "mail.error.imap_missing_folder"
-	keyIMAPMoves          = "mail.error.imap_moves"
+	keyIMAPInsecure        = "mail.error.imap_insecure"
+	keyIMAPSetting         = "mail.error.imap_setting"
+	keyIMAPFingerprint     = "mail.error.imap_fingerprint"
+	keyIMAPCertificate     = "mail.error.imap_certificate"
+	keyIMAPNoSTARTTLS      = "mail.error.imap_no_starttls"
+	keyIMAPPlaintext       = "mail.error.imap_plaintext"
+	keyIMAPMalformed       = "mail.error.imap_malformed"
+	keyIMAPOversized       = "mail.error.imap_oversized"
+	keyIMAPLogin           = "mail.error.imap_login"
+	keyIMAPRefused         = "mail.error.imap_refused"
+	keyIMAPReadOnly        = "mail.error.imap_read_only"
+	keyIMAPState           = "mail.error.imap_state"
+	keyIMAPNetwork         = "mail.error.imap_network"
+	keyIMAPListing         = "mail.error.imap_listing"
+	keyIMAPFolderName      = "mail.error.imap_folder_name"
+	keyIMAPNonASCII        = "mail.error.imap_non_ascii"
+	keyIMAPAddress         = "mail.error.imap_address"
+	keyIMAPAliases         = "mail.error.imap_aliases"
+	keyIMAPSearch          = "mail.error.imap_search"
+	keyIMAPNoLabel         = "mail.error.imap_no_label"
+	keyIMAPNoSnooze        = "mail.error.imap_no_snooze"
+	keyIMAPNoMove          = "mail.error.imap_no_move"
+	keyIMAPFlagNotKept     = "mail.error.imap_flag_not_kept"
+	keyIMAPFolderReadOnly  = "mail.error.imap_folder_read_only"
+	keyIMAPValidity        = "mail.error.imap_validity"
+	keyIMAPMissingFolder   = "mail.error.imap_missing_folder"
+	keyIMAPMoves           = "mail.error.imap_moves"
+	keyIMAPKeyword         = "mail.error.imap_keyword"
+	keyIMAPSnoozeUntracked = "mail.error.imap_snooze_untracked"
 )
 
 var (
@@ -57,12 +59,16 @@ var (
 	ErrIMAPLogin = &messageError{text: "the IMAP server refused the login: check the user and the application password", key: keyIMAPLogin}
 	// ErrIMAPRefused reports a command the server refused.
 	ErrIMAPRefused = &messageError{text: "the IMAP server refused a command", key: keyIMAPRefused}
-	// ErrIMAPReadOnly reports a rule or a send asked on an IMAP mailbox, which has neither yet.
-	ErrIMAPReadOnly = &messageError{text: "rules are not available on an IMAP mailbox, and sends need the SMTP settings", key: keyIMAPReadOnly}
+	// ErrIMAPReadOnly reports a send asked on an IMAP mailbox without the SMTP settings.
+	ErrIMAPReadOnly = &messageError{text: "an IMAP mailbox sends only with the SMTP settings: nothing was sent", key: keyIMAPReadOnly}
 	// ErrIMAPNoLabel reports a label that an IMAP mailbox cannot store, so nothing is changed.
-	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred and the moves to the inbox, the archive, the trash or the spam are written", key: keyIMAPNoLabel}
-	// ErrIMAPNoSnooze reports a snooze, which an IMAP mailbox cannot store, so nothing is changed.
-	ErrIMAPNoSnooze = &messageError{text: "snoozes cannot be stored on an IMAP mailbox yet: nothing was changed", key: keyIMAPNoSnooze}
+	ErrIMAPNoLabel = &messageError{text: "this label cannot be stored on an IMAP mailbox: only read, starred, the moves to the inbox, the archive, the trash or the spam, and the keywords are written", key: keyIMAPNoLabel}
+	// ErrIMAPNoSnooze reports a snooze asked on a server without UIDPLUS, which would lose the return date, so nothing is changed.
+	ErrIMAPNoSnooze = &messageError{text: "snoozes need the UIDPLUS extension on the IMAP server: nothing was changed", key: keyIMAPNoSnooze}
+	// ErrIMAPKeyword reports a keyword that is not an IMAP atom, so nothing is sent.
+	ErrIMAPKeyword = &messageError{text: "this keyword is not an IMAP atom: nothing was changed", key: keyIMAPKeyword}
+	// ErrIMAPSnoozeUntracked reports a snooze whose message the server moved without reporting its new place, so its return date is lost.
+	ErrIMAPSnoozeUntracked = &messageError{text: "the IMAP server moved the message without reporting its new place: its return date is lost, check the archive folder", key: keyIMAPSnoozeUntracked}
 	// ErrIMAPNoMove reports a server that offers neither MOVE nor UIDPLUS, so no message can leave its folder.
 	ErrIMAPNoMove = &messageError{text: "the IMAP server offers neither MOVE nor UIDPLUS: nothing was changed", key: keyIMAPNoMove}
 	// ErrIMAPFlagNotKept reports a folder that does not store a flag the change needs, so nothing is changed.
