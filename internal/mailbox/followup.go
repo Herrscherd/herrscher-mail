@@ -134,8 +134,12 @@ func isAutoReply(message Message) bool {
 	return state != "" && state != "no"
 }
 
+func followsIn(reply, sent Message) bool {
+	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !reply.HasID(DraftLabel)
+}
+
 func isReplyTo(reply, sent Message, own Ownership) bool {
-	return reply.Thread == sent.Thread && reply.Date.After(sent.Date) && !own.sentByBox(reply) && !reply.HasID(DraftLabel) && !isBounce(reply) && !isAutoReply(reply)
+	return followsIn(reply, sent) && !own.SentByBox(reply) && !isBounce(reply) && !isAutoReply(reply)
 }
 
 func indexThreads(messages []Message) threadIndex {

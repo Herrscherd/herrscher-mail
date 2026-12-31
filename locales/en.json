@@ -1718,5 +1718,115 @@
     "id": "mail.error.part_needed",
     "description": "Error of a message with several attachments and no part named",
     "other": "this message has several attachments: name one with the part parameter, by its part identifier or its file name"
+  },
+  {
+    "id": "mail.op.untriaged",
+    "description": "Help of the operation untriaged",
+    "other": "list the received messages of the inbox with no decision yet, newest first"
+  },
+  {
+    "id": "mail.op.triage",
+    "description": "Help of the operation triage",
+    "other": "record whether a received message needs a reply, with an optional one-line reason; a new decision replaces the previous one"
+  },
+  {
+    "id": "mail.op.to-reply",
+    "description": "Help of the operation to-reply",
+    "other": "list the messages that need a reply and have none from the box, oldest first, with their reason and age"
+  },
+  {
+    "id": "mail.op.day-write",
+    "description": "Help of the operation day-write",
+    "other": "write the summary of a day from the messages it covers; a new summary replaces the previous one of that day"
+  },
+  {
+    "id": "mail.op.days",
+    "description": "Help of the operation days",
+    "other": "list the summaries of the days, the most recent day first, with their text"
+  },
+  {
+    "id": "mail.param.triage_as",
+    "description": "Help of the parameter as of triage",
+    "other": "reply if the message needs an answer, none if it does not"
+  },
+  {
+    "id": "mail.param.reason",
+    "description": "Help of the parameter reason",
+    "other": "why, in one line of at most 300 bytes"
+  },
+  {
+    "id": "mail.param.day",
+    "description": "Help of the parameter day",
+    "other": "the day, written YYYY-MM-DD"
+  },
+  {
+    "id": "mail.param.day_text",
+    "description": "Help of the parameter text of day-write",
+    "other": "the text of the day summary, at most 8 KiB"
+  },
+  {
+    "id": "mail.error.bad_triage",
+    "description": "Error for a decision with an unknown answer or a bad reason",
+    "other": "the answer is reply or none, and the reason is one line of at most {{.ReasonBytes}} bytes"
+  },
+  {
+    "id": "mail.error.triage_unreadable",
+    "description": "Error for a file of decisions that cannot be read",
+    "other": "the file of decisions cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.error.bad_day",
+    "description": "Error for a day that is not a real date",
+    "other": "a day is a real date written YYYY-MM-DD"
+  },
+  {
+    "id": "mail.error.bad_day_summary",
+    "description": "Error for a day summary that is empty or too large",
+    "other": "a day summary holds text of at most {{.TextKiB}} KiB"
+  },
+  {
+    "id": "mail.error.day_too_old",
+    "description": "Error for a day older than every kept summary",
+    "other": "the box keeps {{.Days}} day summaries, all more recent than this day"
+  },
+  {
+    "id": "mail.error.not_received",
+    "description": "Error for a decision on a message the box sent",
+    "other": "only a received message is triaged: the box sent this one"
+  },
+  {
+    "id": "mail.error.days_unreadable",
+    "description": "Error for a file of day summaries that cannot be read",
+    "other": "the file of day summaries cannot be read: it is kept as it is"
+  },
+  {
+    "id": "mail.untriaged.empty",
+    "description": "Text of an empty list of messages to triage",
+    "other": "nothing to triage in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.untriaged.truncated",
+    "description": "Last line of a list of messages to triage cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} messages"
+  },
+  {
+    "id": "mail.to_reply.empty",
+    "description": "Text of an empty list of messages to answer",
+    "other": "no message waiting for a reply in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.to_reply.truncated",
+    "description": "Last line of a list of messages to answer cut at its bound",
+    "other": "showing {{.Shown}} of {{.Total}} messages waiting for a reply"
+  },
+  {
+    "id": "mail.days.empty",
+    "description": "Text of an empty list of day summaries",
+    "other": "no day summary in {{.Mailbox}}"
+  },
+  {
+    "id": "mail.day.head",
+    "description": "Head of a day summary",
+    "other": "summary of {{.Day}}, written {{.Written}}, covering {{.Covered}} messages"
   }
 ]

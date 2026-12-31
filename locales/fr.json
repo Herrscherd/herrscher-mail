@@ -1718,5 +1718,115 @@
     "id": "mail.error.part_needed",
     "description": "Erreur d'un message à plusieurs pièces sans pièce nommée",
     "other": "ce message a plusieurs pièces jointes : nommez-en une avec le paramètre part, par son identifiant de partie ou son nom de fichier"
+  },
+  {
+    "id": "mail.op.untriaged",
+    "description": "Aide de l'opération untriaged",
+    "other": "lister les messages reçus de la boîte de réception sans décision, du plus récent au plus ancien"
+  },
+  {
+    "id": "mail.op.triage",
+    "description": "Aide de l'opération triage",
+    "other": "noter si un message reçu appelle une réponse, avec une raison facultative d'une ligne ; une nouvelle décision remplace la précédente"
+  },
+  {
+    "id": "mail.op.to-reply",
+    "description": "Aide de l'opération to-reply",
+    "other": "lister les messages qui appellent une réponse et n'en ont pas reçu de la boîte, du plus ancien au plus récent, avec leur raison et leur âge"
+  },
+  {
+    "id": "mail.op.day-write",
+    "description": "Aide de l'opération day-write",
+    "other": "écrire le résumé d'un jour à partir des messages qu'il couvre ; un nouveau résumé remplace celui du même jour"
+  },
+  {
+    "id": "mail.op.days",
+    "description": "Aide de l'opération days",
+    "other": "lister les résumés des jours, le plus récent d'abord, avec leur texte"
+  },
+  {
+    "id": "mail.param.triage_as",
+    "description": "Aide du paramètre as de triage",
+    "other": "reply si le message appelle une réponse, none sinon"
+  },
+  {
+    "id": "mail.param.reason",
+    "description": "Aide du paramètre reason",
+    "other": "la raison, en une ligne d'au plus 300 octets"
+  },
+  {
+    "id": "mail.param.day",
+    "description": "Aide du paramètre day",
+    "other": "le jour, écrit AAAA-MM-JJ"
+  },
+  {
+    "id": "mail.param.day_text",
+    "description": "Aide du paramètre text de day-write",
+    "other": "le texte du résumé du jour, 8 Kio au plus"
+  },
+  {
+    "id": "mail.error.bad_triage",
+    "description": "Erreur d'une décision à la réponse inconnue ou à la raison invalide",
+    "other": "la réponse est reply ou none, et la raison tient en une ligne de {{.ReasonBytes}} octets au plus"
+  },
+  {
+    "id": "mail.error.triage_unreadable",
+    "description": "Erreur d'un fichier de décisions illisible",
+    "other": "le fichier des décisions ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.error.bad_day",
+    "description": "Erreur d'un jour qui n'est pas une vraie date",
+    "other": "un jour est une vraie date écrite AAAA-MM-JJ"
+  },
+  {
+    "id": "mail.error.bad_day_summary",
+    "description": "Erreur d'un résumé du jour vide ou trop grand",
+    "other": "un résumé du jour tient en un texte de {{.TextKiB}} Kio au plus"
+  },
+  {
+    "id": "mail.error.day_too_old",
+    "description": "Erreur d'un jour plus ancien que tous les résumés gardés",
+    "other": "la boîte garde {{.Days}} résumés du jour, tous plus récents que ce jour"
+  },
+  {
+    "id": "mail.error.not_received",
+    "description": "Erreur d'une décision sur un message envoyé par la boîte",
+    "other": "seul un message reçu se trie : la boîte a envoyé celui-ci"
+  },
+  {
+    "id": "mail.error.days_unreadable",
+    "description": "Erreur d'un fichier de résumés du jour illisible",
+    "other": "le fichier des résumés du jour ne peut pas être lu : il est gardé tel quel"
+  },
+  {
+    "id": "mail.untriaged.empty",
+    "description": "Texte d'une liste vide de messages à trier",
+    "other": "rien à trier dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.untriaged.truncated",
+    "description": "Dernière ligne d'une liste de messages à trier coupée à sa borne",
+    "other": "affichage de {{.Shown}} messages sur {{.Total}}"
+  },
+  {
+    "id": "mail.to_reply.empty",
+    "description": "Texte d'une liste vide de messages à répondre",
+    "other": "aucun message en attente de réponse dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.to_reply.truncated",
+    "description": "Dernière ligne d'une liste de messages à répondre coupée à sa borne",
+    "other": "affichage de {{.Shown}} messages en attente de réponse sur {{.Total}}"
+  },
+  {
+    "id": "mail.days.empty",
+    "description": "Texte d'une liste vide de résumés du jour",
+    "other": "aucun résumé du jour dans {{.Mailbox}}"
+  },
+  {
+    "id": "mail.day.head",
+    "description": "Tête d'un résumé du jour",
+    "other": "résumé du {{.Day}}, écrit {{.Written}}, couvre {{.Covered}} messages"
   }
 ]
