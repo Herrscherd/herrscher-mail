@@ -55,12 +55,18 @@ func (o *outbox) queue(ctx context.Context, probe *forgeProbe, call connector.Op
 	if !mailbox.ValidMessageID(identifier) {
 		return connector.OperationOutput{}, unsent(ErrNoDraft)
 	}
-	if err := o.completeReturn(identifier); err != nil {
+	if err := o.completeReturn(ctx, identifier); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
 	draft, err := o.box.drafting().visibleDraft(o.store, identifier)
 	if err != nil {
 		return connector.OperationOutput{}, unsent(err)
+	}
+	if draft.HasLink() && strings.TrimSpace(draft.Bcc) != "" {
+		return connector.OperationOutput{}, unsent(ErrLinkBcc)
+	}
+	if draft.HasLink() && o.box.drive.IsZero() {
+		return connector.OperationOutput{}, unsent(ErrDriveUndeclared)
 	}
 	if err = o.checkAlerts(ctx, probe, call, draft); err != nil {
 		return connector.OperationOutput{}, unsent(err)
@@ -150,17 +156,21 @@ func outgoingAddresses(record mailbox.Outgoing) string {
 	return mailbox.JoinAddresses(record.Draft.To, record.Draft.Cc, record.Draft.Bcc)
 }
 
-func (o *outbox) cancelOutgoing(identifier string, now time.Time) error {
+func (o *outbox) cancelOutgoing(ctx context.Context, identifier string, now time.Time) error {
 	if err := o.box.refuseSends(); err != nil {
 		return err
 	}
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoOutgoing)
 	}
-	return o.cancelWith(identifier, now)
+	return o.cancelWith(ctx, identifier, now)
 }
 
-func (o *outbox) cancelWith(identifier string, now time.Time) error {
+func (o *outbox) cancelWith(ctx context.Context, identifier string, now time.Time) error {
+	return errors.Join(o.cancelOpen(identifier, now), o.completeReturn(ctx, identifier))
+}
+
+func (o *outbox) cancelOpen(identifier string, now time.Time) error {
 	return o.guard.mutate([]string{identifier}, func() error {
 		record, err := o.store.Outgoing(identifier)
 		if err != nil {
@@ -168,20 +178,19 @@ func (o *outbox) cancelWith(identifier string, now time.Time) error {
 		}
 		switch {
 		case record.State == mailbox.OutgoingReturning:
-			return o.finishPending(record)
+			return nil
 		case record.Cancellable(now):
-			returning, err := o.beginReturn(record, nil)
-			if err != nil {
+			if err := o.beginReturn(record, nil); err != nil {
 				return unsent(err)
 			}
-			return o.finishPending(returning)
+			return nil
 		default:
 			return unsent(ErrCancelTooLate)
 		}
 	})
 }
 
-func (o *outbox) resolveOutgoing(identifier, choice string) error {
+func (o *outbox) resolveOutgoing(ctx context.Context, identifier, choice string) error {
 	if err := o.box.refuseSends(); err != nil {
 		return err
 	}
@@ -191,7 +200,7 @@ func (o *outbox) resolveOutgoing(identifier, choice string) error {
 	if choice != resolvedSent && choice != resolvedDraft {
 		return ErrBadChoice
 	}
-	return o.resolveWith(identifier, choice)
+	return errors.Join(o.resolveWith(identifier, choice), o.completeReturn(ctx, identifier))
 }
 
 func (o *outbox) resolveWith(identifier, choice string) error {
@@ -270,18 +279,18 @@ func schedule(probe forgeProbe) func(context.Context, *account, connector.Operat
 	}
 }
 
-func cancel(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+func cancel(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
-	if err := box.outbox().cancelOutgoing(identifier, time.Now()); err != nil {
+	if err := box.outbox().cancelOutgoing(ctx, identifier, time.Now()); err != nil {
 		return connector.OperationOutput{}, err
 	}
 	return connector.OperationOutput{Data: editResult{Changed: 1}}, nil
 }
 
-func resolve(_ context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
+func resolve(ctx context.Context, box *account, call connector.OperationCall) (connector.OperationOutput, error) {
 	identifier, _ := call.Value(paramID)
 	choice, _ := call.Value(paramAs)
-	if err := box.outbox().resolveOutgoing(identifier, choice); err != nil {
+	if err := box.outbox().resolveOutgoing(ctx, identifier, choice); err != nil {
 		return connector.OperationOutput{}, err
 	}
 	return connector.OperationOutput{Data: editResult{Changed: 1}}, nil

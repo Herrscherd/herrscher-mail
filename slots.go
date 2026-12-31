@@ -50,17 +50,6 @@ type slotsOutcome struct {
 	SyncedAt *time.Time    `json:"synced_at,omitempty"`
 }
 
-func declaredCalendar(settings contracts.PluginConfig) ([]contracts.ConnectorName, error) {
-	name, err := parseCalendar(settings.Get(settingCalendar))
-	if err != nil {
-		return nil, err
-	}
-	if name.IsZero() {
-		return nil, nil
-	}
-	return []contracts.ConnectorName{name}, nil
-}
-
 func parseCalendar(raw string) (contracts.ConnectorName, error) {
 	if raw == "" {
 		return contracts.ConnectorName{}, nil
@@ -236,7 +225,7 @@ func slots(ctx context.Context, box *account, call connector.OperationCall) (con
 		return connector.OperationOutput{}, unsent(err)
 	}
 	identifier, _ := call.Value(paramID)
-	if err := box.drafting().checkSlotTarget(identifier); err != nil {
+	if err := box.drafting().checkSlotTarget(ctx, identifier); err != nil {
 		return connector.OperationOutput{}, unsent(err)
 	}
 	request, err := readSlotRequest(call)
@@ -262,11 +251,11 @@ func slots(ctx context.Context, box *account, call connector.OperationCall) (con
 	return connector.OperationOutput{Data: slotsOutcome{Draft: draft, Added: lines, Partial: found.Partial, SyncedAt: syncedAt(found.SyncedAt)}}, nil
 }
 
-func (d *drafting) checkSlotTarget(identifier string) error {
+func (d *drafting) checkSlotTarget(ctx context.Context, identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return ErrNoDraft
 	}
-	if err := d.returns(identifier); err != nil {
+	if err := d.returns(ctx, identifier); err != nil {
 		return err
 	}
 	_, err := d.editableDraft(d.store(), identifier)

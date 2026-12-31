@@ -42,6 +42,11 @@ type smtpBox struct {
 
 func newSMTPBox(t *testing.T) *smtpBox {
 	t.Helper()
+	return newSMTPBoxWith(t, nil, nil)
+}
+
+func newSMTPBoxWith(t *testing.T, extra map[string]string, peers connector.PeerResolver) *smtpBox {
+	t.Helper()
 	imapFake := newFakeIMAP(t, true, false)
 	imapFake.addFolder("INBOX", `\HasNoChildren`)
 	sent := imapFake.addFolder("Sent", `\HasNoChildren \Sent`)
@@ -54,7 +59,9 @@ func newSMTPBox(t *testing.T) *smtpBox {
 		settingSMTPSecurity: securityTLS,
 		settingSMTPPin:      smtpFake.leaf,
 	}
+	maps.Copy(settings, extra)
 	config := imapConfig(t, imapFake, securityTLS, settings)
+	config.Peers = peers
 	if err := os.MkdirAll(instanceRoot(config), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -120,9 +127,9 @@ func (b *smtpBox) departNow(identifier string) error {
 	return b.sync()
 }
 
-func (b *smtpBox) excluding(domain string) connector.Config {
+func (b *smtpBox) excludingPartners() connector.Config {
 	settings := maps.Clone(b.config.Settings.Settings)
-	settings[settingExclude] = domain
+	settings[settingExclude] = "partner.test"
 	config := b.config
 	config.Settings = contracts.PluginConfig{Settings: settings}
 	return config
@@ -267,7 +274,7 @@ func TestAnExcludedRecipientIsBlockedAtDepartureWithoutDelivery(t *testing.T) {
 	box := newSMTPBox(t)
 	draft := box.queue(nil)
 	backdate(t, box.config, draft.ID, time.Now().Add(-time.Minute))
-	if err := box.syncWith(box.excluding("partner.test")); err != nil {
+	if err := box.syncWith(box.excludingPartners()); err != nil {
 		t.Fatalf("sync = %v", err)
 	}
 	if connections := box.smtp.counts().connections; connections != 0 {

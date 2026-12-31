@@ -246,6 +246,7 @@ func imapKind() connector.Kind {
 			{Key: settingSMTPSecurity, Help: "mail.setting.smtp_security"},
 			{Key: settingSMTPPin, Help: "mail.setting.smtp_fingerprint"},
 			{Key: settingCalendar, Help: "mail.setting.calendar"},
+			{Key: settingDrive, Help: "mail.setting.drive"},
 			{Key: settingPassword, Help: "mail.setting.imap_password", Required: true, Secret: true},
 		},
 	}

@@ -93,6 +93,8 @@ func refusalError(err error) error {
 		return ErrBadAttachmentName
 	case mailbox.ReasonCopyUnparsable:
 		return ErrCopyRecipients
+	case mailbox.ReasonBadLink:
+		return err
 	}
 	return err
 }

@@ -380,6 +380,11 @@
     "other": "le nom de fichier simple de la pièce jointe"
   },
   {
+    "id": "mail.param.attach_as",
+    "description": "Aide du paramètre as de mail attach",
+    "other": "link : le fichier part en lien vers les destinataires au départ du brouillon, vide pour une pièce jointe"
+  },
+  {
     "id": "mail.param.file",
     "description": "Aide du paramètre file",
     "other": "le fichier de l'arbre de travail à joindre, 25 Mio au plus"
@@ -393,6 +398,11 @@
     "id": "mail.draft.attachment",
     "description": "Texte d'une pièce jointe d'un brouillon",
     "other": "pièce jointe {{.Name}}, {{.Size}} octets"
+  },
+  {
+    "id": "mail.draft.link",
+    "description": "Texte d'une pièce d'un brouillon envoyée en lien",
+    "other": "lien {{.Name}}, {{.Size}} octets"
   },
   {
     "id": "mail.check.none",
@@ -418,6 +428,11 @@
     "id": "mail.check.external_recipient",
     "description": "Avertissement de mail check : destinataires hors du domaine de l'expéditeur",
     "other": "destinataires hors du domaine de l'expéditeur : {{.Addresses}}"
+  },
+  {
+    "id": "mail.check.link_access",
+    "description": "Avertissement de mail check : un lien donne accès en lecture au fichier à ces destinataires",
+    "other": "un lien donne accès en lecture au fichier à ces destinataires : {{.Addresses}}"
   },
   {
     "id": "mail.check.private_repository",
@@ -1375,6 +1390,11 @@
     "other": "connecteur de calendrier dont l'opération slots lit les créneaux libres, vide pour aucun"
   },
   {
+    "id": "mail.setting.drive",
+    "description": "Aide de mail.setting.drive",
+    "other": "connecteur de drive qui dépose et partage les fichiers envoyés en lien, vide pour aucun"
+  },
+  {
     "id": "mail.error.calendar_undeclared",
     "description": "Erreur de mail.error.calendar_undeclared",
     "other": "aucun calendrier réglé : réglez le réglage calendar sur un connecteur de calendrier"
@@ -1420,6 +1440,16 @@
     "other": "le réglage calendar n'est pas un nom de connecteur"
   },
   {
+    "id": "mail.error.link_bcc",
+    "description": "Erreur de mail.error.link_bcc",
+    "other": "un brouillon avec un lien ne peut pas avoir de destinataire en copie cachée"
+  },
+  {
+    "id": "mail.error.bad_drive",
+    "description": "Erreur de mail.error.bad_drive",
+    "other": "le réglage drive n'est pas un nom de connecteur"
+  },
+  {
     "id": "mail.slots.none",
     "description": "Ligne de réponse de mail.slots.none",
     "other": "aucun créneau libre sur cette fenêtre, le brouillon est inchangé"
@@ -1443,6 +1473,61 @@
     "id": "mail.error.imap_moves",
     "description": "Erreur quand le journal des déplacements IMAP est illisible",
     "other": "le journal des déplacements IMAP est illisible : rien n'a été modifié"
+  },
+  {
+    "id": "mail.error.drive_undeclared",
+    "description": "Message de mail.error.drive_undeclared",
+    "other": "aucun drive n'est réglé : renseignez le réglage drive avec un connecteur de drive"
+  },
+  {
+    "id": "mail.error.drive_absent",
+    "description": "Message de mail.error.drive_absent",
+    "other": "le connecteur de drive réglé est absent"
+  },
+  {
+    "id": "mail.error.drive_not_offered",
+    "description": "Message de mail.error.drive_not_offered",
+    "other": "le connecteur de drive réglé n'offre aucun dossier à ses pairs"
+  },
+  {
+    "id": "mail.error.drive_not_permitted",
+    "description": "Message de mail.error.drive_not_permitted",
+    "other": "le connecteur de drive ne permet pas à cette boîte de déposer des fichiers : accordez-lui ce droit"
+  },
+  {
+    "id": "mail.error.drive_access",
+    "description": "Message de mail.error.drive_access",
+    "other": "le compte de drive refuse de recevoir des fichiers : reconnectez-le ou rétablissez ses droits"
+  },
+  {
+    "id": "mail.error.drive_unavailable",
+    "description": "Message de mail.error.drive_unavailable",
+    "other": "le drive ne peut pas être utilisé pour l'instant, réessayez plus tard"
+  },
+  {
+    "id": "mail.error.drive_no_sharing",
+    "description": "Message de mail.error.drive_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées, le fichier n'est donc pas envoyé en lien"
+  },
+  {
+    "id": "mail.notice.link_refused",
+    "description": "Message de mail.notice.link_refused",
+    "other": "le fichier {{.file}} n'a pas été envoyé en lien : le message est revenu au brouillon, et le fichier peut rester sur le drive sans accès donné"
+  },
+  {
+    "id": "mail.notice.link_unknown",
+    "description": "Message de mail.notice.link_unknown",
+    "other": "l'envoi du fichier {{.file}} en lien a une issue inconnue : le message est revenu au brouillon, le fichier peut être sur le drive et n'est pas renvoyé"
+  },
+  {
+    "id": "mail.notice.link_access",
+    "description": "Message mail.notice.link_access",
+    "other": "l'accès au fichier {{.file}} sur le drive reste donné à {{.addresses}} : reprenez-le sur le drive"
+  },
+  {
+    "id": "mail.notice.link_no_sharing",
+    "description": "Message mail.notice.link_no_sharing",
+    "other": "le drive ne peut pas partager avec des adresses nommées : rien n'a été déposé, le message est revenu au brouillon et rien n'a été envoyé"
   },
   {
     "id": "mail.error.imap_keyword",

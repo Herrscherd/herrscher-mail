@@ -58,6 +58,7 @@ type Outgoing struct {
 	Updated     time.Time     `json:"updated"`
 	Notice      *Notice       `json:"notice,omitempty"`
 	CopyPending bool          `json:"copy_pending,omitempty"`
+	Links       []LinkRecord  `json:"links,omitempty"`
 }
 
 // OutgoingEntry is a waiting message as the listing shows it.
@@ -78,7 +79,7 @@ type OutgoingListing struct {
 
 // Queue returns a message waiting to depart at departs, made from the draft as it stands at now.
 func Queue(identifier, messageID string, draft Draft, departs, now time.Time) Outgoing {
-	return Outgoing{ID: identifier, State: OutgoingQueued, Departs: departs, MessageID: messageID, Draft: draft, Updated: now.UTC()}
+	return Outgoing{ID: identifier, State: OutgoingQueued, Departs: departs, MessageID: messageID, Draft: draft, Updated: now.UTC(), Links: LinkRecordsOf(draft)}
 }
 
 // Next says what the outbox does with the message at now, without looking at exclusions or retries.
