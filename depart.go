@@ -90,10 +90,10 @@ func (o *outbox) depart(ctx context.Context, identifier string) error {
 	if keepErr != nil {
 		return errors.Join(settleErr, o.reportCopy(record, copyPending))
 	}
-	if settleErr != nil || !copyPending {
+	if !copyPending {
 		return settleErr
 	}
-	return o.confirmCopy(record.ID)
+	return errors.Join(settleErr, o.confirmCopy(record.ID))
 }
 
 func (o *outbox) reportCopy(record mailbox.Outgoing, copyPending bool) error {

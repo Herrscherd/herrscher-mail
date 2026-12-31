@@ -243,17 +243,13 @@ func (c *Client) Send(sender string, recipients []string, message []byte) error 
 	if len(message) > MaxMessageBytes {
 		return ErrTooLarge
 	}
-	if !envelopeAddress(sender) {
+	if !envelopeAddress(sender) || slices.ContainsFunc(recipients, func(recipient string) bool { return !envelopeAddress(recipient) }) {
 		return ErrAddress
 	}
 	if err := c.expect("MAIL FROM:<"+sender+">", smtpClassOK, "sender"); err != nil {
 		return err
 	}
 	for _, recipient := range recipients {
-		if !envelopeAddress(recipient) {
-			c.reset()
-			return ErrAddress
-		}
 		if err := c.expect("RCPT TO:<"+recipient+">", smtpClassOK, "recipient"); err != nil {
 			c.reset()
 			return err

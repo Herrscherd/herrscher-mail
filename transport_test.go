@@ -30,6 +30,7 @@ type recordingCourier struct {
 	keepErr    error
 	noBcc      bool
 	sentCopy   bool
+	duringSend func()
 	beforeKeep func()
 	dials      int
 	sends      []recordedSend
@@ -51,6 +52,9 @@ type recordingTransport struct {
 }
 
 func (t recordingTransport) send(_ context.Context, mail outgoingMail) error {
+	if t.courier.duringSend != nil {
+		t.courier.duringSend()
+	}
 	t.courier.sends = append(t.courier.sends, recordedSend{thread: mail.threadID, raw: mail.raw})
 	return t.courier.sendErr
 }
@@ -329,6 +333,34 @@ func TestACopyKeptAfterTheSentStateLeavesNoFlagAndNoNotice(t *testing.T) {
 	}
 	if notices := pendingNotices(t, conn, config); len(notices) != 0 {
 		t.Fatalf("notices = %+v, want none", notices)
+	}
+}
+
+func TestAKeptCopyIsConfirmedEvenWhenTheDraftCannotBeDiscarded(t *testing.T) {
+	instance, conn, config, fake := outboxFixture(t)
+	draft := dueDraft(t, instance, config, "")
+	stuck := filepath.Join(instanceRoot(config), draftFile(draft.ID))
+	courier := &recordingCourier{sentCopy: true, duringSend: func() {
+		if err := os.MkdirAll(filepath.Join(stuck, "child"), 0o700); err != nil {
+			t.Error(err)
+		}
+	}}
+	box := departingAccount(t, config, fake, courier)
+	if err := box.outbox().depart(t.Context(), draft.ID); err == nil {
+		t.Fatal("depart succeeded although the draft could not be discarded")
+	}
+	stored := recordOf(t, config, draft.ID)
+	if stored.State != mailbox.OutgoingSent || stored.CopyPending || len(courier.keeps) != 1 {
+		t.Fatalf("stored = %s, copy pending %v, keeps = %d, want sent with its copy kept and confirmed", stored.State, stored.CopyPending, len(courier.keeps))
+	}
+	if err := os.RemoveAll(stuck); err != nil {
+		t.Fatal(err)
+	}
+	if err := box.outbox().departDue(t.Context()); err != nil {
+		t.Fatalf("departDue = %v", err)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 0 || len(courier.sends) != 1 {
+		t.Fatalf("notices = %+v, sends = %d, want no notice and one send", notices, len(courier.sends))
 	}
 }
 
