@@ -2,6 +2,7 @@ package mail
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"io"
 	"slices"
@@ -16,11 +17,11 @@ type drafting struct {
 	box        *account
 	guard      *mailboxGuard
 	exclusions mailbox.Exclusions
-	returns    func(identifier string) error
+	returns    func(ctx context.Context, identifier string) error
 }
 
 func (a *account) drafting() *drafting {
-	return &drafting{box: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: func(identifier string) error { return a.outbox().completeReturn(identifier) }}
+	return &drafting{box: a, guard: a.guards.of(a.root), exclusions: a.exclusions, returns: func(ctx context.Context, identifier string) error { return a.outbox().completeReturn(ctx, identifier) }}
 }
 
 func (d *drafting) store() *library {
@@ -46,7 +47,7 @@ func setGiven(target *string, value given) {
 	}
 }
 
-func (d *drafting) writeDraft(edit draftEdit) (mailbox.Draft, error) {
+func (d *drafting) writeDraft(ctx context.Context, edit draftEdit) (mailbox.Draft, error) {
 	identifier, existing := edit.id.value, edit.id.ok && edit.id.value != ""
 	if !existing {
 		fresh, err := newDraftID()
@@ -58,7 +59,7 @@ func (d *drafting) writeDraft(edit draftEdit) (mailbox.Draft, error) {
 	if !mailbox.ValidMessageID(identifier) {
 		return mailbox.Draft{}, ErrNoDraft
 	}
-	if err := d.returns(identifier); err != nil {
+	if err := d.returns(ctx, identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
 	var result mailbox.Draft
@@ -225,7 +226,7 @@ func (d *drafting) visibleDrafts() ([]mailbox.Draft, []string, error) {
 	return kept, unreadable, nil
 }
 
-func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mailbox.Draft, error) {
+func (d *drafting) attachFile(ctx context.Context, identifier, rawName string, asLink bool, source io.Reader) (mailbox.Draft, error) {
 	name, err := mailbox.AttachmentName(rawName)
 	if err != nil {
 		return mailbox.Draft{}, refusalError(err)
@@ -234,7 +235,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 		return mailbox.Draft{}, ErrNoDraft
 	}
 	store := d.store()
-	if returnErr := d.returns(identifier); returnErr != nil {
+	if returnErr := d.returns(ctx, identifier); returnErr != nil {
 		return mailbox.Draft{}, returnErr
 	}
 	if _, visibleErr := d.editableDraft(store, identifier); visibleErr != nil {
@@ -247,7 +248,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 	var result mailbox.Draft
 	err = d.guard.mutate([]string{identifier}, func() error {
 		var placeErr error
-		result, placeErr = d.placeAttachment(store, identifier, name, staged)
+		result, placeErr = d.placeAttachment(store, identifier, name, asLink, staged)
 		return placeErr
 	})
 	if err != nil {
@@ -256,7 +257,7 @@ func (d *drafting) attachFile(identifier, rawName string, source io.Reader) (mai
 	return result, nil
 }
 
-func (d *drafting) placeAttachment(store *library, identifier, name string, staged disk.StagedAttachment) (mailbox.Draft, error) {
+func (d *drafting) placeAttachment(store *library, identifier, name string, asLink bool, staged disk.StagedAttachment) (mailbox.Draft, error) {
 	draft, err := d.editableDraft(store, identifier)
 	if err != nil {
 		return mailbox.Draft{}, err
@@ -273,7 +274,7 @@ func (d *drafting) placeAttachment(store *library, identifier, name string, stag
 	if err := store.PlaceStaged(identifier, staged, file); err != nil {
 		return mailbox.Draft{}, err
 	}
-	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: staged.Size})
+	draft.SetAttachment(mailbox.DraftAttachment{Name: name, File: file, Size: staged.Size, Link: asLink})
 	draft.Updated = time.Now().UTC()
 	if err := store.SaveDraft(draft); err != nil {
 		return mailbox.Draft{}, errors.Join(err, store.RemoveAttachment(identifier, file))
@@ -281,10 +282,10 @@ func (d *drafting) placeAttachment(store *library, identifier, name string, stag
 	return draft, nil
 }
 
-func (d *drafting) detachFile(identifier, name string) (mailbox.Draft, error) {
+func (d *drafting) detachFile(ctx context.Context, identifier, name string) (mailbox.Draft, error) {
 	var result mailbox.Draft
 	store := d.store()
-	if err := d.returns(identifier); err != nil {
+	if err := d.returns(ctx, identifier); err != nil {
 		return mailbox.Draft{}, err
 	}
 	err := d.guard.mutate([]string{identifier}, func() error {
@@ -306,11 +307,11 @@ func (d *drafting) detachFile(identifier, name string) (mailbox.Draft, error) {
 	return result, err
 }
 
-func (d *drafting) discardDraft(store *library, identifier string) error {
+func (d *drafting) discardDraft(ctx context.Context, store *library, identifier string) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoDraft)
 	}
-	if err := d.returns(identifier); err != nil {
+	if err := d.returns(ctx, identifier); err != nil {
 		return unsent(err)
 	}
 	return d.guard.mutate([]string{identifier}, func() error {

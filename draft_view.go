@@ -61,7 +61,11 @@ func draftText(view connector.TextView) (string, error) {
 	}
 	head = append(head, view.Text("mail.read.date", map[string]any{textValue: draft.Updated.UTC().Format(time.RFC3339)}))
 	for _, item := range draft.Attachments {
-		head = append(head, view.Text("mail.draft.attachment", map[string]any{textName: item.Name, "Size": item.Size}))
+		key := "mail.draft.attachment"
+		if item.Link {
+			key = "mail.draft.link"
+		}
+		head = append(head, view.Text(key, map[string]any{textName: item.Name, "Size": item.Size}))
 	}
 	return strings.Join(head, "\n") + "\n\n" + draft.Body, nil
 }

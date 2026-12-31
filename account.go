@@ -30,6 +30,7 @@ type account struct {
 	provider    provider
 	courier     courier
 	calendar    contracts.ConnectorName
+	drive       contracts.ConnectorName
 	peers       connector.PeerResolver
 }
 
@@ -54,6 +55,10 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		return nil, err
 	}
 	calendar, err := parseCalendar(config.Settings.Get(settingCalendar))
+	if err != nil {
+		return nil, err
+	}
+	drive, err := parseDrive(config.Settings.Get(settingDrive))
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +87,7 @@ func newAccount(config connector.Config, api string, client *http.Client, backof
 		provider:    chosen,
 		courier:     chosen.courier(),
 		calendar:    calendar,
+		drive:       drive,
 		peers:       config.Peers,
 	}, nil
 }

@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -336,7 +337,7 @@ func TestAClaimAfterACancelThatLeftTheRecordReturningDoesNotSend(t *testing.T) {
 	}
 	fault.fail(onFile("remove", outboxFile(draft.ID)))
 	var pending returnPendingError
-	if err = acct.outbox().cancelWith(draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
+	if err = acct.outbox().cancelWith(context.Background(), draft.ID, base.Add(-time.Second)); !errors.As(err, &pending) {
 		t.Fatalf("cancel = %v, want a pending return", err)
 	}
 	fault.clear()
@@ -542,7 +543,7 @@ func TestACancelWhoseStateReachedTheDiskNeverClaimsNothingChanged(t *testing.T) 
 	ob := box.outbox()
 	ob.store = newLibrary(instanceRoot(config), failingDirectorySync())
 	var pending returnPendingError
-	if err := ob.cancelWith(draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, connector.ErrUnsent) {
+	if err := ob.cancelWith(context.Background(), draft.ID, time.Now()); !errors.As(err, &pending) || errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("cancel = %v, want a pending return that is not unsent", err)
 	}
 	if state := recordOf(t, config, draft.ID).State; state != mailbox.OutgoingReturning {

@@ -586,6 +586,80 @@ before it is queued, and the error names its size and the limit. That limit is
 the `users.messages.send.mediaUpload.maxSize` of the discovery document
 (https://gmail.googleapis.com/$discovery/rest?version=v1).
 
+## Files sent as links
+
+A file can leave as a link to a drive instead of as an attachment. The `drive`
+setting names a drive connector, on `gmail` and `imap` kinds. The drive is
+declared as a peer next to the `calendar` setting, and it is read only through
+the `driveapi` interface, never its root module.
+
+- `mail attach --id <draft> --name <name> --file <path> --as link` copies the
+  file into the draft as usual, marked as a link. Nothing leaves the machine:
+  attaching only writes the draft. `mail detach`, `mail discard`, `mail
+  draft-read` and `mail check` treat the file as a link and show it as one.
+  Without `--as` the file is an attachment. Any other value is refused.
+- `mail check` warns that a link gives read access to the file to the recipients
+  of To and Cc, and names their addresses. `mail send` and `mail schedule` need
+  that warning accepted with `--accept link_access`.
+- A draft with a link and a recipient in Bcc is refused by `send` and `schedule`
+  with a typed error: the list of people holding access would reveal the Bcc. So is a
+  draft with a link when the `drive` setting is empty.
+- The size limit of a linked file is the size of an attachment, 25 MiB. The
+  copy is kept locally, so the same limit applies; a link does not count in the
+  size of the sent message.
+
+At departure, after the send was accepted and the ten seconds of cancellation
+passed, each linked file goes through three steps, recorded in the outbox before
+each drive call:
+
+1. the file is deposited at the root of the offered folder of the drive
+   (`driveapi.OfferedFolder()`), under its name with a short suffix before the
+   extension (`rapport.pdf` becomes `rapport-9a1f2c3b.pdf`), so a deposit never
+   overwrites a file and a new try never meets the file of an earlier one;
+2. read access is given to the real recipients of To and Cc, through the sharing
+   interface of the drive;
+3. one line `name : link` is added at the end of the sent body, and the message
+   is sent. The draft keeps its body; the link appears only in the sent message,
+   its copy in the Sent folder, and the outbox record.
+
+A link is accepted only when it is `https` on one line; anything else is refused
+before it enters a body. A drive that cannot share is recognised before any deposit
+by the absence of the sharing interface, and the draft comes back with a notice
+saying the drive cannot share, nothing deposited. `driveapi.ErrSharingUnsupported`
+at share time is refused the same way, with the file left on the drive.
+
+Every failure returns the message to the drafts and takes back the access given
+so far (`Unshare`), whatever the cause: a refused deposit or share, a refusal of
+the send, a cancelled or late message, an uncertain send settled to the draft by
+`mail resolve`, or a message that cannot be built. The take back happens outside
+the locks of the drafts and the outbox, and it runs in the return path: a stop
+between the return and the take back is finished by the next pass.
+
+- A deposit or a share whose outcome is unknown is never replayed. The message
+  returns to the drafts with a notice naming the file as it is on the drive; the
+  requested addresses are taken back, including any address that already had
+  access given by hand. The drive never deletes a file, so a deposited file may
+  remain on the drive with no access given.
+- A deposit error is an unknown outcome unless the drive says the file was not
+  sent (it wraps `connector.ErrUnsent`).
+- A message found in the sending state after a stop is uncertain only when every
+  link was shared; before that, no mail left, and the message returns to the
+  drafts with the unknown drive outcome notice.
+- A transient send failure after a share reuses the saved link: the next attempt
+  makes no new deposit and no new share.
+- If a take back fails, the return still completes, and a separate notice names
+  the files on the drive and the addresses that keep access, so the operator can
+  take it back on the drive.
+- A recipient in an excluded domain blocks the departure before any deposit.
+  When the domain is excluded after a share, the message is blocked and the access is
+  taken back at once; a take back that fails is notified, then tried at each pass.
+- With two links, a failure on the second takes back the access of the first.
+
+Google Drive is the only drive that gives read access to named addresses. The
+`driveapi` sharing interface is implemented by Google Drive only from drive
+v0.8.0; other drives give the deposit interface alone and are refused before any
+deposit.
+
 ## Send-as aliases
 
 Each sync pass reads the send-as addresses of the mailbox

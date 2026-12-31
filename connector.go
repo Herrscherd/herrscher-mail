@@ -41,6 +41,7 @@ const (
 	paramUntil        = "until"
 	paramAccept       = "accept"
 	paramAs           = "as"
+	attachAsLink      = "link"
 	operationLs       = "ls"
 	operationRead     = "read"
 	operationLabels   = "labels"
@@ -100,7 +101,7 @@ func connectorHooks(client *http.Client, api string, backoff time.Duration, guar
 		NotifyEvery:  SyncEvery,
 		Acknowledge:  acknowledgeOperator(guards),
 		Peer:         newMetadataSearch(api, client, backoff).peer,
-		DeclarePeers: declaredCalendar,
+		DeclarePeers: declaredPeers,
 	}
 }
 
@@ -140,6 +141,7 @@ func kinds() []connector.Kind {
 				{Key: settingExclude, Help: "mail.setting.exclude"},
 				{Key: settingFollowup, Help: "mail.setting.followup"},
 				{Key: settingCalendar, Help: "mail.setting.calendar"},
+				{Key: settingDrive, Help: "mail.setting.drive"},
 			},
 		},
 	}

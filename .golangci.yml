@@ -104,6 +104,12 @@ linters:
           deny:
             - pkg: github.com/Herrscherd/herrscher-calendar$
               desc: "the mail reads calendars through calendarapi only, never the root module"
+        drive-root:
+          files:
+            - "**/*.go"
+          deny:
+            - pkg: github.com/Herrscherd/herrscher-rclone-drive$
+              desc: "the mail reaches drives through driveapi only, never the root module"
         disk-adapter:
           files:
             - "**/internal/disk/**"
