@@ -151,10 +151,10 @@ Sync:
   is kept. A move made by another client, or one without COPYUID, appears as a
   removal plus an addition, which is a new identity: rules see the moved message as new,
   and a snooze or a label set locally on the old identity does not follow it.
-- A message read in the provisional window above keeps its rules state only on its
-  origin. Its provisional copy is new to the rules: a rule dated after its creation can
-  run on it, and the write reaches the server. When the journal replaces the copy, the
-  origin's `RulesSeen` decides, so the rule does not run again.
+- In the provisional window a rule can run on the provisional copy: that copy has no
+  `RulesSeen`, so a rule dated before the message runs on it, and its write reaches the
+  server. When the journal replaces the copy, the origin keeps its `RulesSeen`, so the
+  rule does not run a second time; only the first write remains on the server.
 - Exclusion is decided on the headers, fetched with `BODY.PEEK` after `EXAMINE`,
   before the body is downloaded. When the header is cut at 64 KiB, the address
   fields (From, Sender, Reply-To, To, Cc, Bcc) are fetched instead. If they are

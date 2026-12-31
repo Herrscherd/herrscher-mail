@@ -309,8 +309,9 @@ func (s *imapSync) writeLabels(folders []imap.Folder) error {
 
 func keywordLabels(lib *library) []mailbox.Label {
 	seen := make(map[string]bool)
-	for _, entry := range lib.List() {
-		for _, labelID := range entry.LabelIDs {
+	entries := lib.List()
+	for index := range entries {
+		for _, labelID := range entries[index].LabelIDs {
 			if _, isKeyword := keywordName(labelID); isKeyword {
 				seen[labelID] = true
 			}

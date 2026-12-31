@@ -132,7 +132,7 @@ func TestIMAPSnoozeArchivesAndReleasesBackToTheInboxUnread(t *testing.T) {
 	if slices.Contains(kept.LabelIDs, mailbox.InboxLabel) {
 		t.Fatal("the snoozed message is still in the inbox")
 	}
-	if dates, _ := lib.Snoozes(); !dates.Holds(message.ID) {
+	if dates := snoozesOf(t, lib); !dates.Holds(message.ID) {
 		t.Fatal("the snooze date was lost")
 	}
 
@@ -151,7 +151,7 @@ func TestIMAPSnoozeArchivesAndReleasesBackToTheInboxUnread(t *testing.T) {
 	if !slices.Contains(back.LabelIDs, mailbox.InboxLabel) || !slices.Contains(back.LabelIDs, mailbox.UnreadLabel) {
 		t.Fatalf("labels after the release = %v, want inbox and unread", back.LabelIDs)
 	}
-	if dates, _ := lib.Snoozes(); dates.Holds(message.ID) {
+	if dates := snoozesOf(t, lib); dates.Holds(message.ID) {
 		t.Fatal("the released message kept its snooze date")
 	}
 }
@@ -434,7 +434,7 @@ func TestIMAPReleaseNeverMovesAMessageThatBecameExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dates, _ := lib.Snoozes(); dates.Holds(message.ID) {
+	if dates := snoozesOf(t, lib); dates.Holds(message.ID) {
 		t.Fatal("the reminder of the excluded message is still held")
 	}
 }
@@ -458,4 +458,37 @@ func TestIMAPMessageBehindTheEvictionHorizonIsNotRuled(t *testing.T) {
 	if got := fake.flagsOf(inbox, fake.uidsIn(inbox)[0]); hasFlag(got, imap.FlagFlagged) {
 		t.Fatalf("a message behind the horizon was ruled: flags %v", got)
 	}
+}
+
+func TestIMAPPassWritesEveryEditThroughOneConnection(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	fake.setMoveSupport(true, true)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	fake.addFolder("Archive", imapFolderArchive)
+	fake.add(inbox, fakeRawDated("alice@example.test", "Colis"))
+	fake.add(inbox, fakeRawDated("bob@example.test", "Facture"))
+	config := imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf})
+	a := imapAccount(t, config, fakeIMAPPassword)
+	syncIMAP(t, a)
+	shopRule(t, a, config, "star")
+	if _, err := ruleSet(t.Context(), a, ruleCall(config, map[string]string{paramRuleName: "bill", paramQuery: "Facture", "actions": "archive"})); err != nil {
+		t.Fatalf("rule-set = %v, want nil", err)
+	}
+	before := fake.connected()
+	syncIMAP(t, a)
+	if got := fake.connected() - before; got != 2 {
+		t.Fatalf("a pass with two edits opened %d connections, want one to read and one to write", got)
+	}
+	if len(fake.uidsIn(inbox)) != 1 {
+		t.Fatal("the archive rule did not move its message")
+	}
+}
+
+func snoozesOf(t *testing.T, lib *library) mailbox.Snoozes {
+	t.Helper()
+	dates, err := lib.Snoozes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dates
 }

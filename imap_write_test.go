@@ -233,6 +233,7 @@ func TestIMAPSnoozeNeedsUIDPlusAndChangesNothingWithoutIt(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
 	fake.setMoveSupport(true, false)
 	config, a, message, inbox := imapWriteMailbox(t, fake)
+	fake.addFolder("Archive", imapFolderArchive)
 	before := fake.uidsIn(inbox)
 
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
