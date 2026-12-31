@@ -8,11 +8,11 @@ import (
 	"time"
 )
 
-// Bounds of a day summary: the number of summaries kept and the bytes of one text.
-const (
-	MaxDaySummaries    = 60
-	MaxDaySummaryBytes = 8 << 10
-)
+// MaxDaySummaries is the number of day summaries kept, the most recent first.
+const MaxDaySummaries = 60
+
+// MaxDaySummaryBytes is the largest text of a day summary, in bytes.
+const MaxDaySummaryBytes = 8 << 10
 
 var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 

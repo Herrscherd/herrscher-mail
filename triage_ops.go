@@ -93,9 +93,10 @@ func untriagedOp(_ context.Context, box *account, _ connector.OperationCall) (co
 		decided[decision.ID] = true
 	}
 	var waiting []mailbox.Message
-	for _, message := range box.visibleIn(lib) {
-		if layout.In(message, mailbox.FolderInbox) && !ownership.SentByBox(message) && !decided[message.ID] {
-			waiting = append(waiting, message)
+	visible := box.visibleIn(lib)
+	for index := range visible {
+		if layout.In(visible[index], mailbox.FolderInbox) && !ownership.SentByBox(visible[index]) && !decided[visible[index].ID] {
+			waiting = append(waiting, visible[index])
 		}
 	}
 	mailbox.NewestFirst(waiting)
@@ -126,8 +127,8 @@ func toReplyOp(_ context.Context, box *account, _ connector.OperationCall) (conn
 	visible := box.visibleIn(lib)
 	index := mailbox.VisibleIndex(visible)
 	threads := make(map[string][]mailbox.Message)
-	for _, message := range visible {
-		threads[message.Thread] = append(threads[message.Thread], message)
+	for index := range visible {
+		threads[visible[index].Thread] = append(threads[visible[index].Thread], visible[index])
 	}
 	ownership := mailbox.Ownership(own)
 	var waiting []mailbox.Triage

@@ -6,11 +6,12 @@ import (
 	"time"
 )
 
-// Answers a received message can be given, and the bound of the reason that explains one.
-const (
-	AnswerReply = "reply"
-	AnswerNone  = "none"
-)
+// AnswerReply is the answer of a message that needs a reply.
+const AnswerReply = "reply"
+
+// AnswerNone is the answer of a message that needs no reply.
+const AnswerNone = "none"
+
 
 // Triage is the agent's decision on a received message: whether it needs a reply, and why in one line.
 type Triage struct {
