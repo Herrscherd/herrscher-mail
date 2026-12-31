@@ -27,10 +27,7 @@ func threadOp(_ context.Context, box *account, call connector.OperationCall) (co
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	showLinks, err := linkViewer(lib)
-	if err != nil {
-		return connector.OperationOutput{}, err
-	}
+	showLinks := linkViewer(lib)
 	visible := box.visibleIn(lib)
 	members := mailbox.InThread(visible, message.Thread)
 	listing := threadListing{Thread: message.Thread, Messages: []fullMessage{}, Total: len(members)}

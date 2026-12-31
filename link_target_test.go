@@ -39,6 +39,11 @@ func TestTheTargetFormsAreNormalizedOrRefused(t *testing.T) {
 		{kind: linkProject, raw: "  Mon projet ", want: "Mon projet"},
 		{kind: linkProject, raw: "", refused: ErrBadProjectLink},
 		{kind: linkProject, raw: "a\nb", refused: ErrBadProjectLink},
+		{kind: linkProject, raw: "a\u200bb", refused: ErrBadProjectLink},
+		{kind: linkProject, raw: "\u202eabc", refused: ErrBadProjectLink},
+		{kind: linkIssue, raw: "https://git\u200bhub.com/owner/repo/issues/1", refused: ErrBadIssueLink},
+		{kind: linkSession, raw: "abc\u200d1", refused: ErrBadSessionLink},
+		{kind: linkDrive, raw: "main:Pro\u200bjets", refused: ErrBadDriveLink},
 		{kind: "ticket", raw: "x", refused: ErrBadLinkType},
 		{kind: linkSession, raw: strings.Repeat("a", mailbox.MaxLinkTargetBytes+1), refused: ErrLinkTooLarge},
 	}

@@ -45,7 +45,11 @@ func isLinkType(kind string) bool {
 }
 
 func isBlank(r rune) bool {
-	return unicode.IsSpace(r) || unicode.IsControl(r)
+	return unicode.IsSpace(r) || isHidden(r)
+}
+
+func isHidden(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
 }
 
 func sessionTarget(raw string) (string, error) {
@@ -116,7 +120,7 @@ func eventTarget(raw string) (string, error) {
 func driveTarget(raw string) (string, error) {
 	name, folder, found := strings.Cut(raw, ":")
 	connection, ok := connectionName(name)
-	if !found || !ok || strings.ContainsFunc(folder, unicode.IsControl) || strings.HasPrefix(folder, "/") || slices.Contains(strings.Split(folder, "/"), "..") {
+	if !found || !ok || strings.ContainsFunc(folder, isHidden) || strings.HasPrefix(folder, "/") || slices.Contains(strings.Split(folder, "/"), "..") {
 		return "", ErrBadDriveLink
 	}
 	clean := path.Clean(folder)
@@ -136,7 +140,7 @@ func connectionName(raw string) (string, bool) {
 
 func projectTarget(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
+	if name == "" || strings.ContainsFunc(name, isHidden) {
 		return "", ErrBadProjectLink
 	}
 	return name, nil

@@ -436,7 +436,37 @@ func TestTheLinksTextGivesEachLinkAndTheCut(t *testing.T) {
 	}
 }
 
-func TestAPassThatEvictsAMessageKeepsItsLinks(t *testing.T) {
+func TestNothingIsEvictedAndMailIsStillReadWhileTheLinksCannotBeRead(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	for index, id := range []string{"e1", "e2", "e3"} {
+		fake.add(replyMail(id, linkThread, friendAddress, base.Add(time.Duration(index+1)*time.Minute)))
+	}
+	a := evictionAccount(t, fake, followClock(&now), 3)
+	syncAt(t, a, &now, base.Add(4*time.Minute))
+	if err := os.Mkdir(filepath.Join(a.root, linksName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a.capacity = 2
+	now = base.Add(10 * time.Minute)
+	if err := a.sync(t.Context()); !errors.Is(err, ErrLinksUnreadable) {
+		t.Fatalf("sync = %v, want ErrLinksUnreadable", err)
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.Count() != 3 {
+		t.Fatalf("stored = %d, want nothing evicted", lib.Count())
+	}
+	output, err := read(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "e1"}))
+	if err != nil || !decoded[fullMessage](t, output.Data).LinksUnreadable {
+		t.Fatalf("read = %+v, %v, want the message with its links said unreadable", output.Data, err)
+	}
+}
+
+func TestAPassNeverEvictsALinkedMessage(t *testing.T) {
 	base := syncWhen()
 	now := base
 	fake := newFakeGmail()
@@ -456,11 +486,15 @@ func TestAPassThatEvictsAMessageKeepsItsLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := lib.Links()
-	if err != nil {
+	if !lib.Has("e1") || lib.Has("e2") {
+		t.Fatalf("e1 stored %v, e2 stored %v, want the linked message kept and the next oldest evicted", lib.Has("e1"), lib.Has("e2"))
+	}
+	call = editCall(t, connector.Config{}, mailbox.FolderAll, map[string]string{paramID: "e3", paramType: linkSession, paramTarget: linkSession1})
+	if _, err = linkOp(t.Context(), a, call); err != nil {
 		t.Fatal(err)
 	}
-	if lib.Has("e1") || len(set.Of("e1")) != 1 {
-		t.Fatalf("evicted e1 stored %v with %d links, want it gone and its link kept", lib.Has("e1"), len(set.Of("e1")))
+	set, err := lib.Links()
+	if err != nil || len(set.Of("e1")) != 1 {
+		t.Fatalf("links of e1 = %d, %v, want its link kept by a later write", len(set.Of("e1")), err)
 	}
 }

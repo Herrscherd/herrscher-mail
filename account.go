@@ -223,6 +223,16 @@ func (a *account) evict(lib *library) error {
 	}
 	protected := snoozes.Protected()
 	maps.Copy(protected, followed)
+	links, err := lib.Links()
+	if errors.Is(err, ErrLinksUnreadable) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		protected.Protect(link.Message)
+	}
 	return lib.evict(a.capacity, protected)
 }
 

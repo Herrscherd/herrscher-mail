@@ -1040,7 +1040,9 @@ a target and writes it in its normalized form, and never checks that the target 
 
 The target forms, each refused with an error that names the form expected:
 
-- `session`: an identifier without spaces or control characters.
+A target never holds a control character nor an invisible format character.
+
+- `session`: an identifier without spaces.
 - `issue`: `owner/repo#number`, or an https address of an issue or a pull request. An address
   on github.com is written `owner/repo#number`; any other address is kept as it was given.
 - `event`: `connection:identifier`, where the connection is a connection name, as for the
@@ -1062,8 +1064,9 @@ excluded message as an absent one, and `read` and `thread` do not show it. When 
 covers a message with links, the next pass that reads the server erases those links from the
 disk, at the pace of the summaries. A link keeps the domains of its message, so it is erased
 even when the message left the store before the exclusion was set. A pass erases no link for
-another reason. A write drops the links whose message has left the store. Two links set at the
-same time are both kept.
+another reason. A linked message is never evicted, and nothing is evicted while
+`links.json` cannot be read. A write drops the links whose message has left the store. Two
+links set at the same time are both kept.
 
 A `links.json` that cannot be read is reported by each pass and refuses each operation on
 links. `read` and `thread` still show the messages and say that their links cannot be read.

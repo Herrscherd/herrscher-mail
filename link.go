@@ -8,7 +8,6 @@ import (
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
-	"github.com/Herrscherd/herrscher-mail/internal/disk"
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
@@ -166,13 +165,10 @@ func (l *library) Links() (mailbox.LinkSet, error) {
 	return set, nil
 }
 
-func linkViewer(lib *library) (func(*fullMessage), error) {
+func linkViewer(lib *library) func(*fullMessage) {
 	set, err := lib.Links()
-	if err != nil && !errors.Is(err, disk.ErrCorrupt) {
-		return nil, err
-	}
 	return func(view *fullMessage) {
 		view.Links = linkViewsOf(set, view.ID)
 		view.LinksUnreadable = err != nil
-	}, nil
+	}
 }
