@@ -1352,27 +1352,27 @@
   {
     "id": "mail.error.bad_session_link",
     "description": "Erreur pour un identifiant de session avec un espace ou un caractère de contrôle",
-    "other": "une session est un identifiant sans espace ni caractère de contrôle"
+    "other": "une session est un identifiant sans espace ni caractère invisible"
   },
   {
     "id": "mail.error.bad_issue_link",
     "description": "Erreur pour une cible qui n'est ni une référence ni une adresse d'issue",
-    "other": "une issue est propriétaire/dépôt#numéro, ou une adresse https d'issue ou de demande de fusion"
+    "other": "une issue est propriétaire/dépôt#numéro, ou une adresse https d'issue ou de demande de fusion, sans caractère invisible"
   },
   {
     "id": "mail.error.bad_event_link",
     "description": "Erreur pour un événement qui n'est pas une connexion, deux-points et un identifiant",
-    "other": "un événement est un nom de connexion, deux-points, puis l'identifiant de l'événement, par exemple travail:evt123"
+    "other": "un événement est un nom de connexion, deux-points, puis l'identifiant de l'événement, par exemple travail:evt123, sans caractère invisible"
   },
   {
     "id": "mail.error.bad_drive_link",
     "description": "Erreur pour un dossier de drive qui n'est pas une connexion, deux-points et un chemin relatif",
-    "other": "un dossier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026"
+    "other": "un dossier de drive est un nom de connexion, deux-points, puis un chemin relatif sans .., par exemple principal:Projets/2026, sans caractère invisible"
   },
   {
     "id": "mail.error.bad_project_link",
     "description": "Erreur pour un nom de projet avec un caractère de contrôle",
-    "other": "un projet est un nom sans caractère de contrôle"
+    "other": "un projet est un nom sans caractère invisible"
   },
   {
     "id": "mail.error.link_too_large",

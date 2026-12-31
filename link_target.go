@@ -14,6 +14,8 @@ import (
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
 
+const emojiJoiner = '\u200d'
+
 var (
 	shortIssue = regexp.MustCompile(`^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#(\d+)$`)
 	repoName   = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -140,7 +142,7 @@ func connectionName(raw string) (string, bool) {
 
 func projectTarget(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if name == "" || strings.ContainsFunc(name, isHidden) {
+	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return isHidden(r) && r != emojiJoiner }) {
 		return "", ErrBadProjectLink
 	}
 	return name, nil

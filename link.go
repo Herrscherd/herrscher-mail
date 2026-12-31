@@ -46,8 +46,8 @@ const (
 // ErrBadLinkType refuses a link type that is not one of the five.
 var ErrBadLinkType = &messageError{text: "a link type is session, issue, event, drive or project", key: keyBadLinkType}
 
-// ErrBadSessionLink refuses a session identifier with a space or a control character.
-var ErrBadSessionLink = &messageError{text: "a session is an identifier without spaces or control characters", key: keyBadSessionLink}
+// ErrBadSessionLink refuses a session identifier with a space or an invisible character.
+var ErrBadSessionLink = &messageError{text: "a session is an identifier without spaces or invisible characters", key: keyBadSessionLink}
 
 // ErrBadIssueLink refuses a target that is neither owner/repo#number nor an https address of an issue or a pull request.
 var ErrBadIssueLink = &messageError{text: "an issue is owner/repo#number, or an https address of an issue or a pull request", key: keyBadIssueLink}
@@ -58,8 +58,8 @@ var ErrBadEventLink = &messageError{text: "an event is a connection name, a colo
 // ErrBadDriveLink refuses a drive folder that is not a connection name, a colon and a relative folder path without "..".
 var ErrBadDriveLink = &messageError{text: "a drive folder is a connection name, a colon, then a relative path without .., such as main:Projects/2026", key: keyBadDriveLink}
 
-// ErrBadProjectLink refuses a project name with a control character.
-var ErrBadProjectLink = &messageError{text: "a project is a name without control characters", key: keyBadProjectLink}
+// ErrBadProjectLink refuses a project name with an invisible character.
+var ErrBadProjectLink = &messageError{text: "a project is a name without invisible characters", key: keyBadProjectLink}
 
 // ErrLinkTooLarge refuses a target over the bound of bytes.
 var ErrLinkTooLarge = &messageError{

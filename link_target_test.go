@@ -40,6 +40,7 @@ func TestTheTargetFormsAreNormalizedOrRefused(t *testing.T) {
 		{kind: linkProject, raw: "", refused: ErrBadProjectLink},
 		{kind: linkProject, raw: "a\nb", refused: ErrBadProjectLink},
 		{kind: linkProject, raw: "a\u200bb", refused: ErrBadProjectLink},
+		{kind: linkProject, raw: "\U0001F469\u200d\U0001F4BB outils", want: "\U0001F469\u200d\U0001F4BB outils"},
 		{kind: linkProject, raw: "\u202eabc", refused: ErrBadProjectLink},
 		{kind: linkIssue, raw: "https://git\u200bhub.com/owner/repo/issues/1", refused: ErrBadIssueLink},
 		{kind: linkSession, raw: "abc\u200d1", refused: ErrBadSessionLink},

@@ -1352,27 +1352,27 @@
   {
     "id": "mail.error.bad_session_link",
     "description": "Error for a session identifier with a space or a control character",
-    "other": "a session is an identifier without spaces or control characters"
+    "other": "a session is an identifier without spaces or invisible characters"
   },
   {
     "id": "mail.error.bad_issue_link",
     "description": "Error for a target that is not an issue reference or address",
-    "other": "an issue is owner/repo#number, or an https address of an issue or a pull request"
+    "other": "an issue is owner/repo#number, or an https address of an issue or a pull request, without invisible characters"
   },
   {
     "id": "mail.error.bad_event_link",
     "description": "Error for an event that is not a connection, a colon and an identifier",
-    "other": "an event is a connection name, a colon, then the event identifier, such as work:evt123"
+    "other": "an event is a connection name, a colon, then the event identifier, such as work:evt123, without invisible characters"
   },
   {
     "id": "mail.error.bad_drive_link",
     "description": "Error for a drive folder that is not a connection, a colon and a relative path",
-    "other": "a drive folder is a connection name, a colon, then a relative path without .., such as main:Projects/2026"
+    "other": "a drive folder is a connection name, a colon, then a relative path without .., such as main:Projects/2026, without invisible characters"
   },
   {
     "id": "mail.error.bad_project_link",
     "description": "Error for a project name with a control character",
-    "other": "a project is a name without control characters"
+    "other": "a project is a name without invisible characters"
   },
   {
     "id": "mail.error.link_too_large",

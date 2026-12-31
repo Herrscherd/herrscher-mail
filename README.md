@@ -1040,8 +1040,6 @@ a target and writes it in its normalized form, and never checks that the target 
 
 The target forms, each refused with an error that names the form expected:
 
-A target never holds a control character nor an invisible format character.
-
 - `session`: an identifier without spaces.
 - `issue`: `owner/repo#number`, or an https address of an issue or a pull request. An address
   on github.com is written `owner/repo#number`; any other address is kept as it was given.
@@ -1049,7 +1047,9 @@ A target never holds a control character nor an invisible format character.
   `calendar` setting.
 - `drive`: `connection:path`, where the path is relative, holds no `..` segment, and is
   cleaned of its redundant slashes.
-- `project`: a name without control characters, trimmed of its blanks.
+- `project`: a name, trimmed of its blanks. It may hold the joiner of composed emoji.
+
+No target holds a control character or an invisible format character.
 
 A message holds at most 20 links, a target at most 512 bytes, and the box at most 2000 links.
 Past a bound the operation is refused with an error, and no link is dropped.
