@@ -79,11 +79,13 @@ type fakeIMAP struct {
 	move          bool
 	uidPlus       bool
 	copyUIDGone   bool
+	copyUIDGoneOf uint32
 	copyUIDLie    uint32
 	searchHook    func()
 	examineHook   func(name string)
 	refuseWrites  bool
 	refuseVerb    string
+	refuseLogin   bool
 	dropAfterSend bool
 }
 
@@ -235,6 +237,12 @@ func (f *fakeIMAP) setCopyUIDOmitted(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.copyUIDGone = on
+}
+
+func (f *fakeIMAP) setCopyUIDOmittedFor(uid uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.copyUIDGoneOf = uid
 }
 
 func (f *fakeIMAP) setCopyUIDLie(uid uint32) {
@@ -522,6 +530,13 @@ func (s *fakeIMAPSession) login(tag, rest string) {
 		return
 	}
 	user, password := unquoteIMAP(parts[0]), unquoteIMAP(parts[1])
+	s.fake.mu.Lock()
+	refused := s.fake.refuseLogin
+	s.fake.mu.Unlock()
+	if refused {
+		s.write(tag + " NO [AUTHENTICATIONFAILED] refused\r\n")
+		return
+	}
 	if user != fakeIMAPUser || password != fakeIMAPPassword {
 		if s.fake.echoPassword {
 			s.write(tag + " NO [AUTHENTICATIONFAILED] wrong password " + password + "\r\n")

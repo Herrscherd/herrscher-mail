@@ -17,7 +17,7 @@ type provider interface {
 	ownAddress(lib *library) (string, error)
 	selfAddresses(lib *library) ([]string, error)
 	sendable() bool
-	rulesable() bool
+	checkRule(change mailbox.Change) error
 	writer(ctx context.Context, lib *library, change mailbox.Change) (labelWriter, func(), error)
 	liveCopies(lib *library) (func(mailbox.Message) bool, error)
 	knownAliases(lib *library) ([]Alias, error)
@@ -95,8 +95,8 @@ func (gmailProvider) sendable() bool {
 	return true
 }
 
-func (gmailProvider) rulesable() bool {
-	return true
+func (gmailProvider) checkRule(mailbox.Change) error {
+	return nil
 }
 
 func (p gmailProvider) writer(ctx context.Context, _ *library, _ mailbox.Change) (labelWriter, func(), error) {
@@ -129,6 +129,7 @@ type imapProvider struct {
 	root       string
 	exclusions mailbox.Exclusions
 	guards     *guardTable
+	clock      func() time.Time
 	examinable int
 }
 
@@ -140,12 +141,13 @@ func (p *imapProvider) selfAddresses(*library) ([]string, error) {
 	return append([]string{p.settings.address}, p.settings.aliases...), nil
 }
 
-func (p *imapProvider) sendable() bool {
-	return p.settings.smtp.configured
+func (p *imapProvider) checkRule(change mailbox.Change) error {
+	_, err := planIMAP(change)
+	return err
 }
 
-func (p *imapProvider) rulesable() bool {
-	return false
+func (p *imapProvider) sendable() bool {
+	return p.settings.smtp.configured
 }
 
 func (p *imapProvider) courier() courier {
@@ -186,18 +188,11 @@ func providerFor(config connector.Config, deps providerDeps) (provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &imapProvider{settings: settings, secrets: deps.secrets, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, examinable: deps.examinable}, nil
+	return &imapProvider{settings: settings, secrets: deps.secrets, root: deps.root, exclusions: deps.exclusions, guards: deps.guards, clock: deps.clock, examinable: deps.examinable}, nil
 }
 
 func (a *account) refuseSends() error {
 	if a.provider.sendable() {
-		return nil
-	}
-	return unsent(ErrIMAPReadOnly)
-}
-
-func (a *account) refuseRules() error {
-	if a.provider.rulesable() {
 		return nil
 	}
 	return unsent(ErrIMAPReadOnly)

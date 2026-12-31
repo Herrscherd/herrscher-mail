@@ -229,10 +229,12 @@ func TestIMAPCutAfterTheCommandIsSentIsAnUnknownOutcome(t *testing.T) {
 	}
 }
 
-func TestIMAPSnoozeIsRefusedBeforeAnyConnection(t *testing.T) {
+func TestIMAPSnoozeNeedsUIDPlusAndChangesNothingWithoutIt(t *testing.T) {
 	fake := newFakeIMAP(t, true, false)
-	config, a, message, _ := imapWriteMailbox(t, fake)
-	before := fake.connected()
+	fake.setMoveSupport(true, false)
+	config, a, message, inbox := imapWriteMailbox(t, fake)
+	fake.addFolder("Archive", imapFolderArchive)
+	before := fake.uidsIn(inbox)
 
 	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	call := editCall(t, config, mailbox.FolderInbox, map[string]string{paramIDs: message.ID, paramUntil: until})
@@ -240,8 +242,19 @@ func TestIMAPSnoozeIsRefusedBeforeAnyConnection(t *testing.T) {
 	if !errors.Is(err, ErrIMAPNoSnooze) || !errors.Is(err, connector.ErrUnsent) {
 		t.Fatalf("snooze = %v, want ErrIMAPNoSnooze", err)
 	}
-	if fake.connected() != before {
-		t.Fatal("a refused snooze opened a connection")
+	if !slices.Equal(fake.uidsIn(inbox), before) {
+		t.Fatal("a refused snooze moved the message")
+	}
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dates, err := lib.Snoozes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dates.Holds(message.ID) {
+		t.Fatal("a refused snooze kept a return date")
 	}
 }
 

@@ -336,17 +336,6 @@ func TestIMAPOwnAddressIsTheConfiguredOneWithoutAStateFile(t *testing.T) {
 	}
 }
 
-func TestIMAPRulesAreRefusedWithoutAnyLocalWrite(t *testing.T) {
-	fake := newFakeIMAP(t, true, false)
-	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
-	if _, err := ruleSet(t.Context(), a, connector.OperationCall{}); !errors.Is(err, ErrIMAPReadOnly) {
-		t.Fatalf("ruleSet = %v, want ErrIMAPReadOnly", err)
-	}
-	if _, err := os.Stat(filepath.Join(a.root, "rules.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("rules file stat = %v, want none", err)
-	}
-}
-
 func TestIMAPPeerAddressSearchIsRefused(t *testing.T) {
 	config := connector.Config{Kind: kindIMAP}
 	if _, err := (metadataSearch{}).peer(t.Context(), config, imapSecrets{}); !errors.Is(err, ErrIMAPSearch) {

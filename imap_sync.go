@@ -45,15 +45,18 @@ type imapSync struct {
 	conn      *imapLink
 	guard     *mailboxGuard
 	state     imapState
+	hidden    map[string]bool
 	observed  uint64
 	messages  int
 	bytes     int
 	remaining int
 	partial   bool
+	rules     *rulesPass
+	snoozes   *snoozePass
 }
 
 func newIMAPSync(lib *library, excluded mailbox.Exclusions, exclude string, conn *imapLink, guard *mailboxGuard, examinable int) *imapSync {
-	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable}
+	return &imapSync{lib: lib, excluded: excluded, exclude: exclude, conn: conn, guard: guard, remaining: examinable, hidden: make(map[string]bool)}
 }
 
 func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, error) {
@@ -62,7 +65,14 @@ func (p *imapProvider) pass(ctx context.Context, lib *library, _ func()) (bool, 
 		return false, err
 	}
 	defer conn.close()
-	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, p.guards.of(p.root), p.examinable)
+	guard := p.guards.of(p.root)
+	writes := &deferredWriter{open: func(ctx context.Context, change mailbox.Change) (labelWriter, func(), error) {
+		return p.writer(ctx, lib, change)
+	}}
+	defer writes.close()
+	pass := newIMAPSync(lib, p.exclusions, p.settings.exclude, conn, guard, p.examinable)
+	pass.rules = &rulesPass{library: lib, exclusions: p.exclusions, guard: guard, writer: writes, settled: pass.settledIdentities}
+	pass.snoozes = &snoozePass{library: lib, guard: guard, clock: p.clock, writer: writes}
 	if err := pass.run(ctx); err != nil {
 		return false, err
 	}
@@ -84,17 +94,47 @@ func (s *imapSync) run(ctx context.Context) error {
 	}
 	folders, unsafe := partitionFolders(listed)
 	sortFolders(folders)
-	if err := s.writeLabels(folders); err != nil {
-		return err
-	}
 	failure := s.readFolders(ctx, folders)
 	if unsafe {
 		failure = errors.Join(failure, ErrIMAPFolderName)
 	}
-	if failure != nil || s.partial {
-		return failure
+	if failure == nil && !s.partial {
+		failure = s.dropAbsent(listed)
 	}
-	return s.dropAbsent(listed)
+	labelsErr := s.writeLabels(folders)
+	if stopsPass(ctx, failure) {
+		return errors.Join(failure, labelsErr)
+	}
+	return errors.Join(failure, labelsErr, s.applyRules(ctx))
+}
+
+func (s *imapSync) applyRules(ctx context.Context) error {
+	rulesErr := s.rules.apply(ctx)
+	if stopsRules(ctx, rulesErr) {
+		return rulesErr
+	}
+	return errors.Join(rulesErr, s.snoozes.release(ctx))
+}
+
+func (s *imapSync) settledIdentities() (map[string]bool, error) {
+	settled := make(map[string]bool)
+	err := s.guard.hold(func() error {
+		places, err := s.lib.imapPlaces()
+		if err != nil {
+			return err
+		}
+		moves, err := s.lib.imapMoves()
+		for identity := range places {
+			settled[identity] = true
+		}
+		for _, move := range moves {
+			if provisional := imapIdentity(move.Folder, move.Validity, move.UID); provisional != move.Identity {
+				delete(settled, provisional)
+			}
+		}
+		return err
+	})
+	return settled, err
 }
 
 func (s *imapSync) applyMoves() error {
@@ -293,7 +333,25 @@ func (s *imapSync) writeLabels(folders []imap.Folder) error {
 			labels = append(labels, mailbox.Label{ID: folderLabelID(folder), Name: folder.DecodedName(), Type: mailbox.UserLabelType})
 		}
 	}
-	return s.lib.WriteJSON(disk.LabelsFile, labels)
+	return s.lib.WriteJSON(disk.LabelsFile, append(labels, keywordLabels(s.lib)...))
+}
+
+func keywordLabels(lib *library) []mailbox.Label {
+	seen := make(map[string]bool)
+	entries := lib.List()
+	for index := range entries {
+		for _, labelID := range entries[index].LabelIDs {
+			if _, isKeyword := keywordName(labelID); isKeyword {
+				seen[labelID] = true
+			}
+		}
+	}
+	var labels []mailbox.Label
+	for _, labelID := range slices.Sorted(maps.Keys(seen)) {
+		name, _ := keywordName(labelID)
+		labels = append(labels, mailbox.Label{ID: labelID, Name: name, Type: mailbox.UserLabelType})
+	}
+	return labels
 }
 
 func (s *imapSync) folder(info imap.Folder) error {
@@ -391,7 +449,7 @@ func (s *imapSync) held(state *imapFolder, uid uint32) bool {
 	if !known {
 		return false
 	}
-	return identity == "" || s.lib.Has(identity)
+	return identity == "" || s.hidden[identity] || s.lib.Has(identity)
 }
 
 func (s *imapSync) allHeld(state *imapFolder, uids []uint32) bool {
@@ -451,7 +509,7 @@ func headersByUID(records []imap.Fetch) map[uint32]imap.Fetch {
 }
 
 func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, record imap.Fetch) error {
-	identity := imapIdentity(info.Name, state.Validity, uid)
+	identity := state.identityOf(info.Name, uid)
 	labels := labelsFor(info, record.Flags())
 	internal := internalDate(record.InternalDate())
 	if !s.excluded.Empty() {
@@ -460,8 +518,7 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 			return err
 		}
 		if excluded {
-			state.Known[uid] = ""
-			return nil
+			return s.hide(state, uid, identity)
 		}
 	}
 	body, found, err := s.conn.fetchBody(uid)
@@ -470,7 +527,10 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 	}
 	truncated := body.Truncated || record.Size() > int64(len(body.Text))
 	header, _ := record.Header()
-	message := buildIMAPMessage(identity, []byte(body.Text), truncated || header.Truncated, labels, internal)
+	message, err := carryRules(buildIMAPMessage(identity, []byte(body.Text), truncated || header.Truncated, labels, internal), s.lib)
+	if err != nil {
+		return err
+	}
 	s.messages++
 	s.bytes += len(body.Text) + len(header.Text)
 	applied, err := s.guard.commit(identity, s.observed, func() error { return s.lib.Put(message) })
@@ -478,6 +538,26 @@ func (s *imapSync) fetchOne(info imap.Folder, state *imapFolder, uid uint32, rec
 		return err
 	}
 	state.Known[uid] = identity
+	return nil
+}
+
+func (f *imapFolder) identityOf(name string, uid uint32) string {
+	if identity := f.Known[uid]; identity != "" {
+		return identity
+	}
+	return imapIdentity(name, f.Validity, uid)
+}
+
+func (s *imapSync) hide(state *imapFolder, uid uint32, identity string) error {
+	waiting, err := s.snoozes.waits(identity)
+	if err != nil {
+		return err
+	}
+	state.Known[uid] = ""
+	if waiting {
+		state.Known[uid] = identity
+		s.hidden[identity] = true
+	}
 	return nil
 }
 
@@ -588,7 +668,12 @@ func incrementalSince(state *imapFolder, selection imap.Selection) uint64 {
 }
 
 func (s *imapSync) remove(identity string) (bool, error) {
-	return s.guard.commit(identity, s.observed, func() error { return s.lib.Remove(identity) })
+	return s.guard.commit(identity, s.observed, func() error {
+		if err := s.guard.raiseLostReminder(s.lib, identity); err != nil {
+			return err
+		}
+		return s.lib.Remove(identity)
+	})
 }
 
 func identitiesOf(known map[uint32]string) []string {
