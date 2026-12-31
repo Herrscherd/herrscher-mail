@@ -1507,12 +1507,7 @@
   {
     "id": "mail.notice.link_refused",
     "description": "Message of mail.notice.link_refused",
-    "other": "the file {{.file}} was not sent as a link: the message is back in the draft, and a copy of the file may remain on the drive with no access given"
-  },
-  {
-    "id": "mail.notice.link_refused_held",
-    "description": "Message of mail.notice.link_refused_held",
-    "other": "the file {{.file}} was not sent as a link: the message is back in the draft; access is still held by {{.addresses}}, take it back on the drive"
+    "other": "the file {{.file}} was not sent as a link: the message is back in the draft, and the file may remain on the drive with no access given"
   },
   {
     "id": "mail.notice.link_unknown",
@@ -1520,8 +1515,8 @@
     "other": "the sending of the file {{.file}} as a link has an unknown outcome: the message is back in the draft, the file may be on the drive and is not sent again"
   },
   {
-    "id": "mail.notice.link_unknown_held",
-    "description": "Message of mail.notice.link_unknown_held",
-    "other": "the sending of the file {{.file}} as a link has an unknown outcome: the message is back in the draft; access may be held by {{.addresses}}, take it back on the drive"
+    "id": "mail.notice.link_access",
+    "description": "Message mail.notice.link_access",
+    "other": "access to the file {{.file}} on the drive is still given to {{.addresses}}: take it back on the drive"
   }
 ]

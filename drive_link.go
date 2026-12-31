@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Herrscherd/herrscher-contracts/connector"
 
@@ -14,13 +15,13 @@ import (
 )
 
 const (
-	keyNoticeLinkRefused     = "mail.notice.link_refused"
-	keyNoticeLinkRefusedHeld = "mail.notice.link_refused_held"
-	keyNoticeLinkUnknown     = "mail.notice.link_unknown"
-	keyNoticeLinkUnknownHeld = "mail.notice.link_unknown_held"
-	paramLinkFile            = "file"
-	paramLinkAddresses       = "addresses"
-	depositSuffixLength      = 8
+	keyNoticeLinkRefused = "mail.notice.link_refused"
+	keyNoticeLinkUnknown = "mail.notice.link_unknown"
+	keyNoticeLinkAccess  = "mail.notice.link_access"
+	paramLinkFile        = "file"
+	paramLinkAddresses   = "addresses"
+	depositSuffixLength  = 8
+	driveTimeout         = time.Minute
 )
 
 type drivePeers struct {
@@ -86,9 +87,15 @@ func requestedAddresses(draft mailbox.Draft) []string {
 }
 
 func (o *outbox) driveLinks(ctx context.Context, record mailbox.Outgoing) (mailbox.Outgoing, error) {
+	if action, _ := record.NextLink(); action == mailbox.LinkReady {
+		return record, nil
+	}
 	peers, err := o.box.drivePeers(ctx)
 	if err != nil {
-		return record, &linkFailure{name: record.Links[0].Name, cause: errors.Join(errSendRefused, err)}
+		if ctx.Err() != nil {
+			return record, errors.Join(connector.ErrUnsent, err)
+		}
+		return record, &linkFailure{name: record.OpenLinkName(), cause: errors.Join(errSendRefused, err)}
 	}
 	requested := requestedAddresses(record.Draft)
 	for {
@@ -111,14 +118,16 @@ func (o *outbox) driveLinks(ctx context.Context, record mailbox.Outgoing) (mailb
 
 func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, record mailbox.Outgoing, index int) (mailbox.Outgoing, error) {
 	link := record.Links[index]
+	named := link.Name
 	failure := func(cause error, unknown bool) error {
-		return &linkFailure{name: link.Name, unknown: unknown, cause: cause}
+		return &linkFailure{name: named, unknown: unknown, cause: cause}
 	}
 	suffix, err := newDraftID()
 	if err != nil {
 		return record, failure(errors.Join(errSendRefused, err), false)
 	}
 	deposit := mailbox.DepositName(link.Name, suffix[:depositSuffixLength])
+	named = deposit
 	name, err := driveapi.ParseFileName(deposit)
 	if err != nil {
 		return record, failure(errors.Join(errSendRefused, err), false)
@@ -150,7 +159,7 @@ func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, 
 		return record, errors.Join(connector.ErrUnsent, err)
 	}
 	if err != nil {
-		unknown := called && (errors.Is(err, driveapi.ErrOutcomeUnknown) || ctx.Err() != nil)
+		unknown := called && (!errors.Is(err, connector.ErrUnsent) || ctx.Err() != nil)
 		return record, failure(errors.Join(errSendRefused, err), unknown)
 	}
 	record, err = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
@@ -165,7 +174,7 @@ func (o *outbox) depositLink(ctx context.Context, depositor driveapi.Depositor, 
 func (o *outbox) shareLink(ctx context.Context, sharer driveapi.Sharer, record mailbox.Outgoing, index int, requested []string) (mailbox.Outgoing, error) {
 	link := record.Links[index]
 	failure := func(cause error, unknown bool) error {
-		return &linkFailure{name: link.Name, unknown: unknown, cause: cause}
+		return &linkFailure{name: firstNonEmpty(link.Deposit, link.Name), unknown: unknown, cause: cause}
 	}
 	file, err := driveapi.NewStoredFile(link.Ref)
 	if err != nil {
@@ -194,7 +203,7 @@ func (o *outbox) shareLink(ctx context.Context, sharer driveapi.Sharer, record m
 		return record, errors.Join(connector.ErrUnsent, err)
 	}
 	if err != nil {
-		if called && (errors.Is(err, driveapi.ErrOutcomeUnknown) || ctx.Err() != nil) {
+		if called && (!refusedShare(err) || ctx.Err() != nil) {
 			return record, failure(errors.Join(errSendRefused, err), true)
 		}
 		record, _ = o.saveLink(record, func(current mailbox.Outgoing) mailbox.Outgoing {
@@ -216,6 +225,19 @@ func (o *outbox) shareLink(ctx context.Context, sharer driveapi.Sharer, record m
 		return record, failure(errors.Join(errSendRefused, err), true)
 	}
 	return record, nil
+}
+
+func refusedShare(err error) bool {
+	return errors.Is(err, connector.ErrUnsent) || errors.Is(err, driveapi.ErrSharingUnsupported) || errors.Is(err, driveapi.ErrAddressRefused)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func grantedAddresses(shared driveapi.Shared) []string {
@@ -324,12 +346,50 @@ func linkNotice(record mailbox.Outgoing, failure *linkFailure) mailbox.Notice {
 	if failure.unknown {
 		kind, key = "unknown", keyNoticeLinkUnknown
 	}
-	params := map[string]any{paramLinkFile: failure.name, paramNoticeID: record.ID}
-	if held := record.HeldAddresses(); len(held) > 0 {
-		key += "_held"
-		params[paramLinkAddresses] = strings.Join(held, ", ")
+	return mailbox.Notice{
+		ID:     "link-" + kind + ":" + record.ID + ":" + record.MessageID,
+		Key:    key,
+		Params: map[string]any{paramLinkFile: failure.name, paramNoticeID: record.ID},
 	}
-	return mailbox.Notice{ID: "link-" + kind + ":" + record.ID + ":" + record.MessageID, Key: key, Params: params}
+}
+
+func (o *outbox) releaseAccess(record mailbox.Outgoing) (mailbox.Outgoing, error) {
+	if len(record.Revocations()) == 0 {
+		return record, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), driveTimeout)
+	defer cancel()
+	released, unwindErr := o.unwind(ctx, record)
+	if len(released.Revocations()) == 0 {
+		return released, unwindErr
+	}
+	return released, errors.Join(unwindErr, o.guard.raise(o.store, linkAccessNotice(released)))
+}
+
+func linkAccessNotice(record mailbox.Outgoing) mailbox.Notice {
+	var files, addresses []string
+	for _, grant := range record.Revocations() {
+		files = append(files, grant.Ref)
+		addresses = appendMissing(addresses, grant.Addresses)
+	}
+	return mailbox.Notice{
+		ID:  "link-access:" + record.ID + ":" + record.MessageID,
+		Key: keyNoticeLinkAccess,
+		Params: map[string]any{
+			paramLinkFile:      strings.Join(files, ", "),
+			paramLinkAddresses: strings.Join(addresses, ", "),
+			paramNoticeID:      record.ID,
+		},
+	}
+}
+
+func appendMissing(list, items []string) []string {
+	for _, item := range items {
+		if !slices.Contains(list, item) {
+			list = append(list, item)
+		}
+	}
+	return list
 }
 
 func fileAttachments(attachments []mailbox.DraftAttachment) []mailbox.DraftAttachment {

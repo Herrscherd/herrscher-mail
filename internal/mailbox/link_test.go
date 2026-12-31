@@ -133,3 +133,21 @@ func TestALinkEntersABodyOnlyAsOneHTTPSLine(t *testing.T) {
 		t.Fatalf("ParseLink refusal = %v, want ReasonBadLink", err)
 	}
 }
+
+func TestAStaleSendIsUncertainOnlyAfterEveryShareFinished(t *testing.T) {
+	waiting := linkedOutgoing("a.pdf")
+	if waiting.StaleOutcome() != StaleReturned {
+		t.Fatal("a stale message whose deposit never started is uncertain, want returned")
+	}
+	deposited := waiting.StartDeposit(0, "a-1f.pdf").FinishDeposit(0, "ref-a")
+	if deposited.StaleOutcome() != StaleReturned || deposited.OpenLinkName() != "a-1f.pdf" {
+		t.Fatalf("a stale message before its share = %v, %q, want returned with the drive name", deposited.StaleOutcome(), deposited.OpenLinkName())
+	}
+	shared := deposited.StartShare(0, []string{"bob@partner.test"}).FinishShare(0, "https://drive.google.com/a", []string{"bob@partner.test"})
+	if shared.StaleOutcome() != StaleUncertain || shared.OpenLinkName() != "" {
+		t.Fatalf("a stale message after its last share = %v, want uncertain", shared.StaleOutcome())
+	}
+	if linkedOutgoing().StaleOutcome() != StaleUncertain {
+		t.Fatal("a stale message without links is uncertain")
+	}
+}

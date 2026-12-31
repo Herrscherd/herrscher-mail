@@ -160,7 +160,7 @@ func (o *outbox) cancelOutgoing(identifier string, now time.Time) error {
 	if !mailbox.ValidMessageID(identifier) {
 		return unsent(ErrNoOutgoing)
 	}
-	return o.cancelWith(identifier, now)
+	return errors.Join(o.cancelWith(identifier, now), o.completeReturn(identifier))
 }
 
 func (o *outbox) cancelWith(identifier string, now time.Time) error {
@@ -171,13 +171,12 @@ func (o *outbox) cancelWith(identifier string, now time.Time) error {
 		}
 		switch {
 		case record.State == mailbox.OutgoingReturning:
-			return o.finishPending(record)
+			return nil
 		case record.Cancellable(now):
-			returning, err := o.beginReturn(record, nil)
-			if err != nil {
+			if _, err := o.beginReturn(record, nil); err != nil {
 				return unsent(err)
 			}
-			return o.finishPending(returning)
+			return nil
 		default:
 			return unsent(ErrCancelTooLate)
 		}
@@ -194,7 +193,7 @@ func (o *outbox) resolveOutgoing(identifier, choice string) error {
 	if choice != resolvedSent && choice != resolvedDraft {
 		return ErrBadChoice
 	}
-	return o.resolveWith(identifier, choice)
+	return errors.Join(o.resolveWith(identifier, choice), o.completeReturn(identifier))
 }
 
 func (o *outbox) resolveWith(identifier, choice string) error {

@@ -180,7 +180,7 @@ func TestALinkedFileIsDepositedSharedAndItsLinkEntersTheSentBody(t *testing.T) {
 
 func TestARefusedDepositSendsNothingAndKeepsTheDraft(t *testing.T) {
 	drive := newFakeDrive()
-	drive.depositErr = errors.New("refused by the drive")
+	drive.depositErr = errors.Join(connector.ErrUnsent, errors.New("refused by the drive"))
 	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)
 	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
 	sendAndDepart(t, instance, conn, config, fake, draft)
@@ -192,6 +192,20 @@ func TestARefusedDepositSendsNothingAndKeepsTheDraft(t *testing.T) {
 	}
 	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeLinkRefused {
 		t.Fatalf("notices = %+v, want one link refusal", notices)
+	}
+}
+
+func TestADepositErrorWithoutNotSentIsAnUnknownOutcome(t *testing.T) {
+	drive := newFakeDrive()
+	drive.depositErr = errors.New("the drive answered badly")
+	instance, conn, config, fake := driveOutbox(t, fakePeers{value: drive}, testDrive)
+	draft := linkedMessage(t, instance, config, "alice@partner.test", "rapport.pdf")
+	sendAndDepart(t, instance, conn, config, fake, draft)
+	if got := fake.sendAttempts(); got != 0 {
+		t.Fatalf("sends = %d, want none", got)
+	}
+	if notices := pendingNotices(t, conn, config); len(notices) != 1 || notices[0].Key != keyNoticeLinkUnknown {
+		t.Fatalf("notices = %+v, want one unknown-outcome notice", notices)
 	}
 }
 

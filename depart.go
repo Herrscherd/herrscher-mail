@@ -40,7 +40,7 @@ func (o *outbox) departOne(ctx context.Context, identifier string) error {
 	now := time.Now()
 	switch record.Next(now) {
 	case mailbox.StepDepart:
-		return o.depart(ctx, identifier)
+		return errors.Join(o.depart(ctx, identifier), o.completeReturn(identifier))
 	case mailbox.StepSettleStale:
 		return o.settleStale(identifier)
 	case mailbox.StepFinishReturn:
@@ -252,6 +252,10 @@ func (o *outbox) settleStale(identifier string) error {
 		if current.Next(now) != mailbox.StepSettleStale {
 			return nil
 		}
+		if current.StaleOutcome() == mailbox.StaleReturned {
+			notice := linkNotice(current, &linkFailure{name: current.OpenLinkName(), unknown: true})
+			return o.returnRecord(current, &notice)
+		}
 		current = current.MarkUncertain(now)
 		if err := o.store.SaveOutgoing(current); err != nil {
 			return err
@@ -303,11 +307,8 @@ func (o *outbox) reportWaitingCopy(current mailbox.Outgoing) (mailbox.Outgoing, 
 }
 
 func (o *outbox) returnRecord(record mailbox.Outgoing, notice *mailbox.Notice) error {
-	returning, err := o.beginReturn(record, notice)
-	if err != nil {
-		return err
-	}
-	return o.finishPending(returning)
+	_, err := o.beginReturn(record, notice)
+	return err
 }
 
 func (o *outbox) beginReturn(record mailbox.Outgoing, notice *mailbox.Notice) (mailbox.Outgoing, error) {
@@ -330,19 +331,44 @@ func (o *outbox) finishPending(record mailbox.Outgoing) error {
 }
 
 func (o *outbox) completeReturn(identifier string) error {
-	return o.guard.mutate([]string{identifier}, func() error {
-		record, err := o.store.Outgoing(identifier)
+	record, returning, err := o.returningRecord(identifier)
+	if err != nil || !returning {
+		return err
+	}
+	_, releaseErr := o.releaseAccess(record)
+	finishErr := o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
 		if errors.Is(err, ErrNoOutgoing) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if record.State != mailbox.OutgoingReturning {
+		if current.State != mailbox.OutgoingReturning {
 			return nil
 		}
-		return o.finishPending(record)
+		return o.finishPending(current)
 	})
+	return errors.Join(releaseErr, finishErr)
+}
+
+func (o *outbox) returningRecord(identifier string) (mailbox.Outgoing, bool, error) {
+	var record mailbox.Outgoing
+	found := false
+	err := o.guard.mutate([]string{identifier}, func() error {
+		current, err := o.store.Outgoing(identifier)
+		if errors.Is(err, ErrNoOutgoing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if current.State == mailbox.OutgoingReturning {
+			record, found = current, true
+		}
+		return nil
+	})
+	return record, found, err
 }
 
 func (o *outbox) finishReturn(record mailbox.Outgoing) error {

@@ -87,6 +87,37 @@ func (o Outgoing) NextLink() (LinkAction, int) {
 	return LinkReady, -1
 }
 
+// StaleOutcome says what a waiting message found in the sending state means: an outcome that is uncertain when every drive step
+// finished before the last send, and a return to the draft otherwise, since no mail left.
+type StaleOutcome int
+
+// The outcomes of a stale sending message.
+const (
+	StaleUncertain StaleOutcome = iota
+	StaleReturned
+)
+
+// StaleOutcome decides what a message found in the sending state means.
+func (o Outgoing) StaleOutcome() StaleOutcome {
+	if action, _ := o.NextLink(); action == LinkReady {
+		return StaleUncertain
+	}
+	return StaleReturned
+}
+
+// OpenLinkName returns the name the file of the first link not shared takes on the drive, or its local name before a deposit.
+func (o Outgoing) OpenLinkName() string {
+	for _, link := range o.Links {
+		if link.Stage != LinkShared {
+			if link.Deposit != "" {
+				return link.Deposit
+			}
+			return link.Name
+		}
+	}
+	return ""
+}
+
 // StartDeposit returns the message with the link at index marked as being deposited under the name deposit.
 func (o Outgoing) StartDeposit(index int, deposit string) Outgoing {
 	return o.withLink(index, func(link LinkRecord) LinkRecord {
