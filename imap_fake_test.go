@@ -692,7 +692,7 @@ func (s *fakeIMAPSession) writeRecord(out *strings.Builder, seq int, message *fa
 }
 
 var (
-	partRequests = regexp.MustCompile(`BODY\.PEEK\[([0-9.]+)(\.MIME)?\]<0\.([0-9]+)>`)
+	partRequests = regexp.MustCompile(`BODY(?:\.PEEK)?\[([0-9.]+)(\.MIME)?\]<0\.([0-9]+)>`)
 	peekBody     = regexp.MustCompile(`BODY\.PEEK\[\]<0\.([0-9]+)>`)
 )
 

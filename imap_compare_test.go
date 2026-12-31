@@ -160,3 +160,23 @@ func TestCompareErrorsNameNeitherTheFileNorTheToken(t *testing.T) {
 		}
 	}
 }
+
+func TestIMAPCompareRefusesAQuotedPrintablePartWhoseCutRawWouldDecodeSmaller(t *testing.T) {
+	fake := newFakeIMAP(t, true, false)
+	inbox := fake.addFolder("INBOX", `\HasNoChildren`)
+	raw := "From: Ana <ana@shop.example>\r\nSubject: Encode\r\nMessage-ID: <encode@example.test>\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=BND\r\n\r\n" +
+		"--BND\r\nContent-Type: text/plain\r\n\r\ncorps\r\n" +
+		"--BND\r\nContent-Type: application/octet-stream; name=\"bin.dat\"\r\n" +
+		"Content-Disposition: attachment; filename=\"bin.dat\"\r\n" +
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\n" +
+		strings.Repeat("=41", 20<<20) + "\r\n--BND--\r\n"
+	fake.add(inbox, raw)
+	a := imapAccount(t, imapConfig(t, fake, securityTLS, map[string]string{settingFingerprint: fake.leaf}), fakeIMAPPassword)
+	lib := syncIMAP(t, a)
+	current := imapIdentityOf(t, lib, "Encode")
+	_, err := a.provider.attachmentContent(context.Background(), lib, current, mailbox.Attachment{Part: "2", Name: "bin.dat", Size: 10})
+	if !isAttachmentTooLarge(err) {
+		t.Fatalf("attachmentContent of a cut quoted-printable part = %v, want a too large refusal, not a shortened content", err)
+	}
+}
