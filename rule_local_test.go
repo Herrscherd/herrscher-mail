@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,9 +46,14 @@ func pdfFile(name string, data []byte) testFile {
 
 func localMailbox(t *testing.T, peers connector.PeerResolver, drive string) (*fakeGmail, *connector.Instance, *connector.Connector, connector.Config) {
 	t.Helper()
+	return localMailboxOn(t, peers, drive, disk.OSFiles())
+}
+
+func localMailboxOn(t *testing.T, peers connector.PeerResolver, drive string, files disk.Files) (*fakeGmail, *connector.Instance, *connector.Connector, connector.Config) {
+	t.Helper()
 	fake := newFakeGmail()
 	fake.labels = []mailbox.Label{{ID: "Label_1", Name: "Projets", Type: "user"}}
-	conn, config := mailboxConfigWith(t, fake, "bank.example", disk.OSFiles(), time.Now)
+	conn, config := mailboxConfigWith(t, fake, "bank.example", files, time.Now)
 	config.Settings.Settings[settingDrive] = drive
 	config.Peers = peers
 	if err := syncOnce(conn, config, fake); err != nil {
@@ -586,6 +592,41 @@ func TestALocalActionIsNotReplayedWhenTheServerRefusesTheLabels(t *testing.T) {
 	}
 	if got := drive.depositCount(); got != 1 {
 		t.Errorf("deposits = %d, want no second deposit once its record is gone", got)
+	}
+}
+
+func TestALocalActionWaitsForItsMarkToBeWritten(t *testing.T) {
+	drive := newFakeDrive()
+	fault := &faults{}
+	fake, instance, conn, config := localMailboxOn(t, fakePeers{value: drive}, "drive", fault.files())
+	fake.addWithFiles("p1", "Shop <a@shop.example>", ruleFuture(), pdfFile("facture.pdf", pdfBytes()))
+	if err := setRule(instance, config, "shop", "group:achats,file-pdf,label:Projets", map[string]string{paramQuery: "Devis"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.modifyRefused = true
+	failed := false
+	fault.fail(func(op, path string) bool {
+		if failed || !onFile("write", "p1.json")(op, path) {
+			return false
+		}
+		_, err := os.Stat(path)
+		failed = err == nil
+		return failed
+	})
+	if err := syncErr(conn, config, fake); !errors.Is(err, errInjected) {
+		t.Fatalf("sync = %v, want the failed mark reported", err)
+	}
+	if members, got := storedMembers(t, config), drive.depositCount(); len(members) != 0 || got != 0 {
+		t.Fatalf("members = %+v, deposits = %d, want no action without its mark", members, got)
+	}
+	if !slices.ContainsFunc(heldNotices(t, config), func(notice mailbox.Notice) bool { return notice.ID == ruleActionNoticeFor("shop").ID }) {
+		t.Error("no notice names the rule")
+	}
+	fault.clear()
+	fake.modifyRefused = false
+	ruleSync(t, conn, config, fake)
+	if members, got := storedMembers(t, config), drive.depositCount(); len(members) != 1 || got != 1 {
+		t.Errorf("members = %+v, deposits = %d, want the actions applied once by the next pass", members, got)
 	}
 }
 

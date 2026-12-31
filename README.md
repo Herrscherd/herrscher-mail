@@ -878,7 +878,8 @@ is `application/pdf` and its content begins with `%PDF-`. `rule-set` refuses `fi
 while no drive is set. No rule shares a file or sends a message.
 
 Each local action applies once to each message, even when the mail server refuses the labels of
-the same rule and they are tried again. A group, a link
+the same rule and they are tried again. The message is marked before its local actions run, so a
+stop between the two leaves them undone. An action that fails is not tried again. A group, a link
 and a PDF record are each kept once, so running the action again changes nothing, and
 removing a rule undoes none of them.
 
@@ -903,12 +904,14 @@ other actions of its rule, and the operator is told once per rule.
   and a rule that names the group creates it again at its next match.
 
 The box holds at most 50 groups, 5000 grouped messages and 500 PDF records. A new group past
-the bound is refused; a message past it takes the place of the one filed first, and a PDF the
-place of the oldest settled record whose notice the operator has read. A message whose PDF is not settled is never evicted. A message of
-an excluded domain is in none of these: its memberships, PDF records, notices and links
-are erased by the next pass that reads the server, even when the message has already left
-the store. A group listing keeps what it showed when the message was filed, so eviction
-does not change it.
+the bound is refused; a message past it takes the place of the one filed first, and a PDF
+the place of the oldest settled record whose notice, if any, the operator has acknowledged.
+When every record still waits or has a notice to acknowledge, the PDF is refused and the
+operator is told. A message whose PDF is not settled is never evicted. A message of an
+excluded domain is in none of these: its memberships, PDF records, notices and links are
+erased by the next pass that reads the server, even when the message has already left the
+store. A group listing keeps what it showed when the message was filed, so eviction does not
+change it.
 
 ## Follow-ups
 

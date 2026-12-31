@@ -32,23 +32,38 @@ func (s *rulesPass) applyVerdictLocal(verdict mailbox.Verdict) ([]string, error)
 		if err != nil {
 			return err
 		}
-		var applied []string
-		for _, work := range verdict.Local {
-			if slices.Contains(message.RulesLocal, work.Rule) {
-				continue
-			}
-			applied = append(applied, work.Rule)
+		fresh := freshWork(message, verdict.Local)
+		if len(fresh) == 0 {
+			return nil
+		}
+		rules := rulesOf(fresh)
+		message.RulesLocal = mailbox.UnionIDs(message.RulesLocal, rules)
+		if err := errors.Join(s.library.Put(message), s.library.dropIndex()); err != nil {
+			refused = rules
+			return err
+		}
+		for _, work := range fresh {
 			if workErr := applyLocalWork(s.library, verdict.Message, work.Action); workErr != nil {
 				refused = append(refused, work.Rule)
 			}
 		}
-		if len(applied) == 0 {
-			return nil
-		}
-		message.RulesLocal = mailbox.UnionIDs(message.RulesLocal, applied)
-		return errors.Join(s.library.Put(message), s.library.dropIndex())
+		return nil
 	})
 	return slices.Compact(refused), err
+}
+
+func freshWork(message mailbox.Message, works []mailbox.LocalWork) []mailbox.LocalWork {
+	return slices.DeleteFunc(slices.Clone(works), func(work mailbox.LocalWork) bool {
+		return slices.Contains(message.RulesLocal, work.Rule)
+	})
+}
+
+func rulesOf(works []mailbox.LocalWork) []string {
+	rules := make([]string, 0, len(works))
+	for _, work := range works {
+		rules = append(rules, work.Rule)
+	}
+	return rules
 }
 
 func applyLocalWork(lib *library, message mailbox.Message, action mailbox.LocalAction) error {
