@@ -1037,20 +1037,22 @@ to the mail server.
   oldest first, with their reason and their age in hours. A message the box wrote in the thread
   after it, from one of its addresses or an alias, leaves the list; the decision stays, so the
   message comes back if that reply leaves the box. A reply from someone else does not count.
-- `mail day-write` writes the summary of a day: `day` as AAAA-MM-JJ, a `text` of at most 8 KiB,
+- `mail day-write` writes the summary of a day: `day` as YYYY-MM-DD, a `text` of at most 8 KiB,
   and the `ids` of the messages it summarises, which the folder it names must hold. A new summary
   replaces the one of the same day. The box keeps 60 days at most: a new day drops the oldest.
 - `mail days` lists the summaries, the most recent day first, with their text.
 
-Writing a decision or a summary drops those whose messages have all left the store.
+A message that still waits for a reply is never evicted. Writing a decision drops those whose
+message has left the store. A summary of a day stays when its messages are deleted or evicted.
 
 - An excluded message is in none of these operations. A day summary that covers a message which
   becomes excluded is hidden at once, and the next pass that reads the server erases it, as a
   thread summary is.
 - A failed sync and an eviction delete no decision of a message that is still visible.
 - A move made by the plugin with COPYUID keeps the decision of the moved message.
-- A `triage.json` or `days.json` that cannot be read is reported by each operation on it and
-  kept as it is; it does not stop the pass.
+- A `triage.json` or `days.json` that cannot be read is reported by each pass that reads the
+  server and by each operation on it, and is kept as it is; it does not stop the pass. Nothing
+  is evicted while `triage.json` is unreadable.
 - Two writes at the same time keep both decisions.
 
 An instruction for a scheduled task that triages and then writes the summary of the day:
@@ -1059,6 +1061,7 @@ An instruction for a scheduled task that triages and then writes the summary of 
 > with `mail triage`: `reply` when it asks me something or needs a decision from me, `none`
 > otherwise, with a short reason. Then write today's summary with `mail day-write`, covering
 > the messages you read, in a few lines.
+
 ## Links
 
 The box can link a message to a session, an issue, an event, a drive folder or a project. A

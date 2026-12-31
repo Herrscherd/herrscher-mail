@@ -2,7 +2,6 @@ package mail
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/Herrscherd/herrscher-mail/internal/mailbox"
 )
@@ -25,10 +24,7 @@ func storeDay(lib *library, summary mailbox.DaySummary) error {
 	if err != nil {
 		return err
 	}
-	kept := set.Put(summary).Keep(func(other mailbox.DaySummary) bool {
-		return slices.ContainsFunc(other.Covered, lib.Has)
-	}).Newest(mailbox.MaxDaySummaries)
-	return lib.SaveDays(kept)
+	return lib.SaveDays(set.Put(summary).Newest(mailbox.MaxDaySummaries))
 }
 
 func (a *account) eraseExcludedDays(lib *library) error {

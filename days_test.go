@@ -198,3 +198,25 @@ func TestAnUnreadableDaysFileIsKeptAndReportedWhileThePassGoesOn(t *testing.T) {
 		t.Fatalf("file after refused operations = %q, %v, want it kept as it was", kept, err)
 	}
 }
+
+func TestADaySummaryStaysWhenItsMessagesLeaveTheStore(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	conn, config, instance := digestMailbox(t, fake, "bank.example", followClock(&now))
+	fake.add(replyMail("u1", "thread-u1", friendAddress, base.Add(time.Minute)))
+	fake.add(replyMail("u2", "thread-u2", friendAddress, base.Add(2*time.Minute)))
+	syncOK(t, conn, config, fake)
+	if err := writeDay(t, instance, config, "2026-12-30", "u1", "hier"); err != nil {
+		t.Fatal(err)
+	}
+	fake.remove("u1")
+	syncOK(t, conn, config, fake)
+	if err := writeDay(t, instance, config, "2026-12-31", "u2", "aujourd'hui"); err != nil {
+		t.Fatal(err)
+	}
+	entries := daysOf(t, instance, config)
+	if len(entries) != 2 || entries[1].Text != "hier" {
+		t.Fatalf("days = %+v, want the summary of the deleted message kept", entries)
+	}
+}

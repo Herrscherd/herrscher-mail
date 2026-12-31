@@ -1677,7 +1677,7 @@
   {
     "id": "mail.param.day",
     "description": "Help of the parameter day",
-    "other": "the day, written AAAA-MM-JJ"
+    "other": "the day, written YYYY-MM-DD"
   },
   {
     "id": "mail.param.day_text",
@@ -1697,7 +1697,7 @@
   {
     "id": "mail.error.bad_day",
     "description": "Error for a day that is not a real date",
-    "other": "a day is a real date written AAAA-MM-JJ"
+    "other": "a day is a real date written YYYY-MM-DD"
   },
   {
     "id": "mail.error.bad_day_summary",

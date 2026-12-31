@@ -30,10 +30,10 @@ func TestAnAnswerCountsOnlyWhenTheBoxWroteAfterTheMessage(t *testing.T) {
 	mine := Message{ID: "y", Thread: "t", From: "me@example.test", Date: received.Date.Add(2 * time.Minute)}
 	earlier := Message{ID: "z", Thread: "t", From: "me@example.test", Date: received.Date.Add(-time.Minute)}
 	other := Message{ID: "w", Thread: "u", From: "me@example.test", Date: received.Date.Add(3 * time.Minute)}
-	if own.AnsweredBy([]Message{thirdParty, earlier, other}, received) {
+	if own.answered([]Message{thirdParty, earlier, other}, received) {
 		t.Fatal("a third party's message, an earlier one or another thread counted as an answer")
 	}
-	if !own.AnsweredBy([]Message{thirdParty, mine}, received) {
+	if !own.answered([]Message{thirdParty, mine}, received) {
 		t.Fatal("a message the box wrote after the received one did not count as an answer")
 	}
 }

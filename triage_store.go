@@ -19,6 +19,18 @@ func (l *library) Triage() (mailbox.TriageSet, error) {
 	return set, nil
 }
 
+func (a *account) owedReplies(lib *library) ([]mailbox.OwedReply, error) {
+	set, err := lib.Triage()
+	if err != nil {
+		return nil, err
+	}
+	own, err := a.selfAddresses()
+	if err != nil {
+		return nil, err
+	}
+	return set.Owed(a.visibleIn(lib), mailbox.Ownership(own)), nil
+}
+
 func storeDecision(lib *library, decision mailbox.Triage) error {
 	set, err := lib.Triage()
 	if err != nil {

@@ -98,11 +98,12 @@ func TestATriageDecisionReplacesThePreviousOneAndRefusesBadOnes(t *testing.T) {
 		id, answer, reason string
 		want               error
 	}{
-		"unknown answer":       {id: "u1", answer: "maybe", want: ErrBadTriage},
-		"reason on two lines":  {id: "u1", answer: mailbox.AnswerReply, reason: "a\nb", want: ErrBadTriage},
-		"reason too long":      {id: "u1", answer: mailbox.AnswerReply, reason: strings.Repeat("x", mailbox.MaxPointBytes+1), want: ErrBadTriage},
-		"absent message":       {id: "absent", answer: mailbox.AnswerReply, want: ErrNoMessage},
-		"malformed identifier": {id: "../u1", answer: mailbox.AnswerReply, want: ErrNoMessage},
+		"unknown answer":        {id: "u1", answer: "maybe", want: ErrBadTriage},
+		"reason on two lines":   {id: "u1", answer: mailbox.AnswerReply, reason: "a\nb", want: ErrBadTriage},
+		"reason with a control": {id: "u1", answer: mailbox.AnswerReply, reason: "a\x1b[2Jb", want: ErrBadTriage},
+		"reason too long":       {id: "u1", answer: mailbox.AnswerReply, reason: strings.Repeat("x", mailbox.MaxPointBytes+1), want: ErrBadTriage},
+		"absent message":        {id: "absent", answer: mailbox.AnswerReply, want: ErrNoMessage},
+		"malformed identifier":  {id: "../u1", answer: mailbox.AnswerReply, want: ErrNoMessage},
 	}
 	for name, refusal := range refusals {
 		if err := decide(t, instance, config, refusal.id, refusal.answer, refusal.reason); !errors.Is(err, refusal.want) {
@@ -277,7 +278,12 @@ func TestAnUnreadableDecisionsFileIsKeptAndReportedWhileThePassGoesOn(t *testing
 		t.Fatalf("to-reply error = %v, want ErrTriageUnreadable", err)
 	}
 	fake.add(replyMail("u2", "thread-u2", friendAddress, base.Add(2*time.Minute)))
-	syncOK(t, conn, config, fake)
+	if err := syncWith(conn, config, fake); !errors.Is(err, ErrTriageUnreadable) {
+		t.Fatalf("sync error = %v, want ErrTriageUnreadable reported", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(triageFileOf(config)), "messages", "u2.json")); err != nil {
+		t.Fatalf("message u2 = %v, want the pass to store it", err)
+	}
 	kept, err := os.ReadFile(triageFileOf(config))
 	if err != nil || string(kept) != "{pas du json" {
 		t.Fatalf("file after refused operations = %q, %v, want it kept as it was", kept, err)
@@ -369,7 +375,7 @@ func TestAnEvictionKeepsTheDecisionOfAMessageThatStaysVisible(t *testing.T) {
 	if err := a.sync(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := triageOp(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderInbox, map[string]string{paramID: "new", paramAs: mailbox.AnswerReply})); err != nil {
+	if _, err := triageOp(t.Context(), a, editCall(t, connector.Config{}, mailbox.FolderInbox, map[string]string{paramID: "new", paramAs: mailbox.AnswerNone})); err != nil {
 		t.Fatal(err)
 	}
 	fake.add(replyMail("newer", "thread-newer", friendAddress, base.Add(2*time.Hour)))
@@ -392,5 +398,38 @@ func TestAnEvictionKeepsTheDecisionOfAMessageThatStaysVisible(t *testing.T) {
 	}
 	if _, found := set.Find("new"); !found {
 		t.Fatal("the decision on the evicted message was dropped by the eviction pass, want it kept until a later write")
+	}
+}
+
+func TestAPassNeverEvictsAMessageThatWaitsForAReply(t *testing.T) {
+	base := syncWhen()
+	now := base
+	fake := newFakeGmail()
+	for index, id := range []string{"e1", "e2", "e3"} {
+		fake.add(replyMail(id, "thread-"+id, friendAddress, base.Add(time.Duration(index+1)*time.Minute)))
+	}
+	a := evictionAccount(t, fake, followClock(&now), 3)
+	syncAt(t, a, &now, base.Add(4*time.Minute))
+	call := editCall(t, connector.Config{}, mailbox.FolderInbox, map[string]string{paramID: "e1", paramAs: mailbox.AnswerReply})
+	if _, err := triageOp(t.Context(), a, call); err != nil {
+		t.Fatal(err)
+	}
+	a.capacity = 2
+	syncAt(t, a, &now, base.Add(5*time.Minute))
+	lib, err := a.openLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !lib.Has("e1") || lib.Has("e2") {
+		t.Fatalf("e1 stored %v, e2 stored %v, want the message to answer kept and the next oldest evicted", lib.Has("e1"), lib.Has("e2"))
+	}
+
+	fake.add(sentMail("s4", friendAddress, "thread-e1", base.Add(6*time.Minute)))
+	syncAt(t, a, &now, base.Add(7*time.Minute))
+	if lib, err = a.openLibrary(); err != nil {
+		t.Fatal(err)
+	}
+	if lib.Has("e1") {
+		t.Fatal("e1 is still stored, want it evicted once the box answered it")
 	}
 }

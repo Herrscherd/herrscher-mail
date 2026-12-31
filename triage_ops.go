@@ -1,11 +1,9 @@
 package mail
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,40 +115,16 @@ func toReplyOp(_ context.Context, box *account, _ connector.OperationCall) (conn
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	set, err := lib.Triage()
+	owed, err := box.owedReplies(lib)
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	own, err := box.selfAddresses()
-	if err != nil {
-		return connector.OperationOutput{}, err
-	}
-	visible := box.visibleIn(lib)
-	index := mailbox.VisibleIndex(visible)
-	threads := make(map[string][]mailbox.Message)
-	for index := range visible {
-		threads[visible[index].Thread] = append(threads[visible[index].Thread], visible[index])
-	}
-	ownership := mailbox.Ownership(own)
-	var waiting []mailbox.Triage
-	for _, decision := range set {
-		message, found := index[decision.ID]
-		if decision.Answer == mailbox.AnswerReply && found && !ownership.AnsweredBy(threads[message.Thread], message) {
-			waiting = append(waiting, decision)
-		}
-	}
-	slices.SortFunc(waiting, func(a, b mailbox.Triage) int {
-		return cmp.Or(index[a.ID].Date.Compare(index[b.ID].Date), strings.Compare(a.ID, b.ID))
-	})
 	now := box.clock()
-	listing := toReplyListing{Entries: []replyEntry{}, Total: len(waiting)}
-	for _, decision := range waiting {
-		if len(listing.Entries) == ListMessages {
-			listing.Truncated = true
-			break
-		}
-		message := index[decision.ID]
-		listing.Entries = append(listing.Entries, replyEntry{triageEntry: triageEntryOf(message), Age: ageLabel(now.Sub(message.Date)), Reason: decision.Reason})
+	shown := owed[:min(len(owed), ListMessages)]
+	listing := toReplyListing{Entries: []replyEntry{}, Total: len(owed), Truncated: len(shown) < len(owed)}
+	for index := range shown {
+		message := shown[index].Message
+		listing.Entries = append(listing.Entries, replyEntry{triageEntry: triageEntryOf(message), Age: ageLabel(now.Sub(message.Date)), Reason: shown[index].Reason})
 	}
 	return connector.OperationOutput{Data: listing}, nil
 }

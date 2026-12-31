@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -20,20 +21,25 @@ type Triage struct {
 	Written time.Time `json:"written"`
 }
 
+// OwedReply is a message decided reply that the box has not answered, with the reason of the decision.
+type OwedReply struct {
+	Message Message
+	Reason  string
+}
+
 // TriageSet holds at most one decision per message.
 type TriageSet []Triage
 
 // NewTriage builds a decision, and reports false when the answer is neither reply nor none, or when the reason is not one line of at most MaxPointBytes.
 func NewTriage(identifier, answer, reason string, written time.Time) (Triage, bool) {
 	reason = strings.TrimSpace(reason)
-	if answer != AnswerReply && answer != AnswerNone || len(reason) > MaxPointBytes || strings.ContainsAny(reason, "\r\n") {
+	if answer != AnswerReply && answer != AnswerNone || len(reason) > MaxPointBytes || hasControl(reason) {
 		return Triage{}, false
 	}
 	return Triage{ID: identifier, Answer: answer, Reason: reason, Written: written}, true
 }
 
-// AnsweredBy reports whether the box wrote in the thread after a received message: a reply of someone else does not count.
-func (o Ownership) AnsweredBy(thread []Message, received Message) bool {
+func (o Ownership) answered(thread []Message, received Message) bool {
 	return slices.ContainsFunc(thread, func(reply Message) bool {
 		return followsIn(reply, received) && o.SentByBox(reply)
 	})
@@ -57,4 +63,24 @@ func (s TriageSet) Find(id string) (Triage, bool) {
 // Keep returns the decisions that keep selects, in their order.
 func (s TriageSet) Keep(keep func(Triage) bool) TriageSet {
 	return slices.DeleteFunc(slices.Clone(s), func(decision Triage) bool { return !keep(decision) })
+}
+
+// Owed returns the messages decided reply that the box has not answered in their thread, the oldest first.
+func (s TriageSet) Owed(messages []Message, own Ownership) []OwedReply {
+	threads := make(map[string][]Message)
+	for index := range messages {
+		threads[messages[index].Thread] = append(threads[messages[index].Thread], messages[index])
+	}
+	visible := VisibleIndex(messages)
+	var owed []OwedReply
+	for _, decision := range s {
+		message, found := visible[decision.ID]
+		if found && decision.Answer == AnswerReply && !own.answered(threads[message.Thread], message) {
+			owed = append(owed, OwedReply{Message: message, Reason: decision.Reason})
+		}
+	}
+	slices.SortFunc(owed, func(a, b OwedReply) int {
+		return cmp.Or(a.Message.Date.Compare(b.Message.Date), strings.Compare(a.Message.ID, b.Message.ID))
+	})
+	return owed
 }

@@ -235,6 +235,13 @@ func (a *account) evict(lib *library) error {
 	for _, link := range links {
 		protected.Protect(link.Message)
 	}
+	owed, err := a.owedReplies(lib)
+	if err != nil {
+		return err
+	}
+	for index := range owed {
+		protected.Protect(owed[index].Message.ID)
+	}
 	return lib.evict(a.capacity, protected)
 }
 

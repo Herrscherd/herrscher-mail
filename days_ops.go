@@ -25,8 +25,8 @@ const (
 	dayTextBytesPerKiB = 1 << 10
 )
 
-// ErrBadDay refuses a day that is not a real date written AAAA-MM-JJ.
-var ErrBadDay = &messageError{text: "a day is a real date written AAAA-MM-JJ", key: keyBadDay}
+// ErrBadDay refuses a day that is not a real date written YYYY-MM-DD.
+var ErrBadDay = &messageError{text: "a day is a real date written YYYY-MM-DD", key: keyBadDay}
 
 // ErrBadDaySummary refuses a day summary whose text is empty or larger than 8 KiB.
 var ErrBadDaySummary = &messageError{
@@ -114,8 +114,7 @@ func daysOp(_ context.Context, box *account, _ connector.OperationCall) (connect
 	if err != nil {
 		return connector.OperationOutput{}, err
 	}
-	index := mailbox.VisibleIndex(box.visibleIn(lib))
-	held := set.Keep(func(summary mailbox.DaySummary) bool { return summary.Holds(index) }).Newest(mailbox.MaxDaySummaries)
+	held := set.Keep(func(summary mailbox.DaySummary) bool { return !summary.ExcludedBy(box.exclusions) }).Newest(mailbox.MaxDaySummaries)
 	listing := daysListing{Entries: []dayEntry{}}
 	for _, summary := range held {
 		listing.Entries = append(listing.Entries, dayEntry{Day: summary.Day, Text: summary.Text, Covered: len(summary.Covered), Written: summary.Written})

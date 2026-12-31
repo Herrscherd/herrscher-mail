@@ -29,7 +29,7 @@ type DaySummary struct {
 // DaySet holds at most one summary per day.
 type DaySet []DaySummary
 
-// ParseDay reads a day written AAAA-MM-JJ, and reports false when it is not a real date.
+// ParseDay reads a day written YYYY-MM-DD, and reports false when it is not a real date.
 func ParseDay(raw string) (string, bool) {
 	if !dayPattern.MatchString(raw) {
 		return "", false
@@ -74,11 +74,6 @@ func (s DaySet) Newest(limit int) DaySet {
 		newest = newest[:limit]
 	}
 	return newest
-}
-
-// Holds reports whether every message the summary covers is still visible.
-func (d DaySummary) Holds(visible map[string]Message) bool {
-	return allVisible(d.Covered, visible)
 }
 
 // ExcludedBy reports whether an exclusion covers a message of the summary, even one that has left the store.

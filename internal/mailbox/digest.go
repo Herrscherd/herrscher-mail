@@ -59,15 +59,6 @@ func coveredDomains(messages []Message) ([]string, bool) {
 	return slices.Compact(domains), cut
 }
 
-func allVisible(covered []string, visible map[string]Message) bool {
-	for _, identifier := range covered {
-		if _, found := visible[identifier]; !found {
-			return false
-		}
-	}
-	return true
-}
-
 func pointsFit(points []string) bool {
 	return !slices.ContainsFunc(points, func(point string) bool { return len(point) > MaxPointBytes })
 }
@@ -128,7 +119,12 @@ func (d Digest) ExcludedBy(exclusions Exclusions) bool {
 
 // Holds reports whether every message the summary covers is still visible.
 func (d Digest) Holds(visible map[string]Message) bool {
-	return allVisible(d.Covered, visible)
+	for _, identifier := range d.Covered {
+		if _, found := visible[identifier]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 // Stale reports whether a visible message of the thread is not covered by the summary.
